@@ -6,7 +6,7 @@ shared counter, so the role, the time to the second and four random
 characters keep ids apart. The id goes in the file name, and a file that
 already exists is never replaced (spec: "Ids are made without coordination").
 
-Short numbers Puspesh types (R-, L-, P-numbers) are not made here; they are
+Short numbers the owner types (R-, L-, P-numbers) are not made here; they are
 given out through the ledger by numbers.py.
 """
 

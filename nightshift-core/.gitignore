@@ -13,3 +13,8 @@ dist/
 # Local secrets, never committed
 .env
 *.secret
+
+# The repo root ignores CLAUDE.md and plans/ (for nightshift's own target
+# repos). This folder needs both committed.
+!CLAUDE.md
+!docs/plans/

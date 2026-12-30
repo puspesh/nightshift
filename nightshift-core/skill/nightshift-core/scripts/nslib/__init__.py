@@ -53,11 +53,11 @@ class NotFound(NsError):
     name = "not_found"
 
 
-class NeedsPuspesh(NsError):
-    """Only Puspesh can settle it: an unapproved config hash, an effect that can't be recovered."""
+class NeedsOwner(NsError):
+    """Only the owner can settle it: an unapproved config hash, an effect that can't be recovered."""
 
     code = 5
-    name = "needs_puspesh"
+    name = "needs_owner"
 
 
 class OutsideFailure(NsError):

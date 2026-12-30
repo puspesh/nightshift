@@ -77,12 +77,15 @@ def test_tree_hash_sees_renames_and_new_files(tmp_path):
     assert hashing.digest_tree(root) != renamed
 
 
-def test_tree_hash_skips_hidden(tmp_path):
+def test_tree_hash_includes_hidden(tmp_path):
     root = tmp_path / "t"
     make_tree(root, {"one.md": b"x\n"})
     before = hashing.digest_tree(root)
-    make_tree(root, {".DS_Store": b"junk", ".git/HEAD": b"ref"})
-    assert hashing.digest_tree(root) == before
+    make_tree(root, {".hidden/extra.md": b"sneaky\n"})
+    with_dir = hashing.digest_tree(root)
+    assert with_dir != before
+    make_tree(root, {".env": b"X=1\n"})
+    assert hashing.digest_tree(root) not in (before, with_dir)
 
 
 def test_tree_hash_needs_a_folder(tmp_path):

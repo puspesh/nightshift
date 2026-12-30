@@ -48,9 +48,17 @@ CHECK_KINDS = ("path_exists", "config_set")
 
 
 def _inside(root: Path, rel) -> Path:
-    if not isinstance(rel, str) or not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+    """The path under nightshift/, refused if it is absolute, climbs out, or resolves outside through a link."""
+    bad = not isinstance(rel, str) or not rel or Path(rel).is_absolute() or ".." in Path(rel).parts
+    if not bad:
+        path = Path(root) / rel
+        try:
+            path.resolve().relative_to(Path(root).resolve())
+        except ValueError:
+            bad = True
+    if bad:
         raise records.BadRecord(f"a setup check names a path outside nightshift/: {rel!r}")
-    return root / rel
+    return path
 
 
 def run_check(root: Path, check: dict) -> tuple[bool, str]:
@@ -68,10 +76,10 @@ def run_check(root: Path, check: dict) -> tuple[bool, str]:
     value = eff.read_yaml_if(_inside(root, rel))
     for part in key.split("."):
         value = value.get(part) if isinstance(value, dict) else None
+    # The output names the key, never its value: it may end up as a ledger reason.
     if value in (None, "", [], {}):
         return False, f"{rel} {key} is not set"
-    shown = value if isinstance(value, (str, int, float, bool)) else "a value"
-    return True, f"{rel} {key} is set: {shown}"
+    return True, f"{rel} {key} is set"
 
 
 def _adapter_name(ns: dict, rules: dict, role: str):
@@ -97,10 +105,11 @@ def _steps(root: Path, factory: str | None, raised=()) -> list[dict]:
     ns = eff.read_yaml(root / "nightshift.yaml") or {}
     out = []
 
-    def add(scope, step, source):
+    def add(scope, step, source, result=None):
         out.append({"step": step["id"], "scope": scope, "topic": f"setup:{scope}:{step['id']}",
                     "text": step["text"], "done_check": step["done_check"], "from": source,
-                    **({"check": step["check"]} if step.get("check") else {})})
+                    **({"check": step["check"]} if step.get("check") else {}),
+                    **({"_result": result} if result else {})})
 
     if factory is None:
         for step in CORE_PROJECT:
@@ -117,7 +126,9 @@ def _steps(root: Path, factory: str | None, raised=()) -> list[dict]:
                           "text": f"Choose the adapter for the {role.replace('_', ' ')} in nightshift.yaml "
                                   "(a /factory change).",
                           "done_check": f"nightshift.yaml services.{role} names an adapter.",
-                          "check": {"config_set": f"services.{role}"}}, "core")
+                          "check": {"config_set": f"services.{role}"}}, "core",
+                # an adapter named by a tools entry also passes: the same lookup that raised the to-do
+                result=(True, f"an adapter is chosen for the {role.replace('_', ' ')}") if name else None)
         if name:
             try:
                 man = adapters.manifest(adapters.find(role, name))
@@ -178,7 +189,11 @@ def todos(ctx, factory: str | None = None) -> dict:
     for t in steps:
         t["request"] = asked.get(t["topic"])
         if "check" in t:
-            t["check_passed"], t["check_output"] = run_check(root, t["check"])
+            passed, output = run_check(root, t["check"])
+            if not passed and t.get("_result"):
+                passed, output = t["_result"]  # the adapter was found where the to-do's lookup looks
+            t["check_passed"], t["check_output"] = passed, output
+        t.pop("_result", None)
         t["done"] = bool(t["request"] and (t["request"] in answered or (
             t.get("check_passed") and t["request"] in withdrawn)))
     return {"todos": steps, "incomplete": sum(1 for t in steps if not t["done"])}

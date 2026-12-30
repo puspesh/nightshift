@@ -23,3 +23,15 @@
 - decided_at:
 - supersedes: none
 - source: reviews/drift-check-2026-12-30.md, finding B1
+
+## D3: A plain reply counts when exactly one approval is open
+
+- size: major
+- status: settled
+- options: as in D2
+- choice: yes. When exactly one approval is open and the owner's meaning is clear, a reply without a number counts; the orchestrator records it for that request's exact hash and says what it recorded. In every other case it asks.
+- why: the owner's decision.
+- decided_by: owner
+- decided_at: 2026-12-30T14:03:47Z
+- supersedes: D2
+- source: card answer recorded in the project's context/answers.md, "Plain replies as approvals"

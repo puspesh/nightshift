@@ -18,7 +18,7 @@ Each gap, with where it showed and the fix:
 
 | # | Gap | Fix | Task |
 |---|---|---|---|
-| 1 | steward.md: an approval given in a message that names no R-number isn't covered | steward.md cites replies.md's existing rule: a reply that names no number approves nothing, and the orchestrator asks which item it meant. Whether a plain reply may count when only one approval is open is the owner's decision (D2, open); this task waits for it | T7 |
+| 1 | steward.md: an approval given in a message that names no R-number isn't covered | The owner decided (D3): when exactly one approval is open and the owner's meaning is clear, a reply without a number counts; the orchestrator records it for that request's exact hash and says what it recorded; in every other case it asks. replies.md states the rule (T1, replacing "a reply that names no number approves nothing"); steward.md cites it (T7) | T1, T7 |
 | 2 | `steward run` drops `confirmed` from its report | Keep `confirmed` in the report, so it shows which approvals were checked at their source | T3 |
 | 3 | The platform can't create a scheduled task switched off, and adds a few minutes of drift | Say both are expected: create, then switch off at once; drift of minutes is normal and nothing depends on the exact minute | T1 |
 | 4 | checkpoint.md calls `last_event` a ledger event; steward.md puts its report id there | steward.md writes the last ledger event it covered, and the report id goes in `pointers` | T3 |
@@ -33,7 +33,7 @@ Each gap, with where it showed and the fix:
 
 ## Changes after the drift check
 
-This PR's first head (cf13a308) was checked for drift (reviews/drift-check-2026-12-30.md, part 2). This head follows it: gap 1 no longer loosens the approval rule and waits for the owner (B1); gap 8b withdraws a to-do rather than answering it (B2); gap 7 is kept and put to the owner (B3); each task has its own branch; docs go in the PR that makes them stale and the CHANGELOG entry is written once, by T6; the generic schema names no host id form.
+This PR's first head (cf13a308) was checked for drift (reviews/drift-check-2026-12-30.md, part 2). This head follows it: gap 1 no longer loosens the approval rule on the lead's own say; the owner has since decided it (D3), and the plan writes exactly that rule (B1); gap 8b withdraws a to-do rather than answering it (B2); gap 7 is kept and put to the owner (B3); each task has its own branch; docs go in the PR that makes them stale and the CHANGELOG entry is written once, by T6; the generic schema names no host id form.
 
 ## Out of scope
 
@@ -44,10 +44,10 @@ This PR's first head (cf13a308) was checked for drift (reviews/drift-check-2026-
 
 All paths are in `nightshift-core/`. Each fix is the smallest text or code change that makes the rule match what works. Generic throughout: "coordinator" is the role's route, not a product name; schedules, threads and branches are described by what the host allows, not by a vendor.
 
-- **T1** (skill text): SKILL.md "Running ns.py" (8a); roles/orchestrator.md, matching lines (8a, 6, 7, and the withdraw step of 8b); replies.md (5); commands/factory.md apply steps (3, 7); docs/config.md, the schedule note (3).
+- **T1** (skill text): SKILL.md "Running ns.py" (8a); roles/orchestrator.md, matching lines (8a, 6, 7, and the withdraw step of 8b); replies.md (1, 5); commands/factory.md apply steps (3, 7); docs/config.md, the schedule note (3).
 - **T2** (role routes): `schemas/records/common.json` `thread` accepts a thread id or the route word `coordinator`; `nslib/status.py` `agents set --thread coordinator`; templates/schedule-run.md uses the coordinator route when the role's thread is `coordinator`; actions.md's answers section says the same in one line.
 - **T3** (steward): roles/steward.md (4) and `nslib/steward.py` (2).
-- **T7** (steward, after the owner's decision D2): roles/steward.md (1).
+- **T7** (steward): roles/steward.md cites replies.md's rule (1).
 - **T4** (setup to-dos): each to-do in `nslib/setup_todos.py` gains an optional machine check (`path_exists`, `config_set`); `setup todos` reports `check_passed` with the check output; docs/cli.md says so. The orchestrator's withdraw step is written in orchestrator.md by T1, which waits for T4.
 - **T6** (integration): one CHANGELOG entry and the whole suite on the merged base branch.
 - **T5** (development type): types/development/roles/dev-lead.md, start routine and "Writing a plan" (9, 10); coder.md gets the branch line (10).
@@ -60,7 +60,7 @@ Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The p
 
 Frozen for version 1 (P7).
 
-1. Each of gaps 1 to 10 is fixed where the table says, and the text cites the rule once (others refer to it). No approval or answer rule is loosened.
+1. Each of gaps 1 to 10 is fixed where the table says, and the text cites the rule once (others refer to it). No approval or answer rule is loosened beyond the owner's decision D3.
 2. `steward run` writes `confirmed` into its report; a test shows an approval confirmed at source listed there.
 3. `agents set --thread coordinator` is accepted and validates; a schedule-run prompt filled for such a role uses the coordinator route; a test shows both.
 4. `setup todos` reports `check_passed` for a to-do whose machine check passes and nothing for an owner-only one; it writes no ledger event; tests show both.
@@ -76,4 +76,4 @@ P1, P3, P5, P6, P7, P8, P9, P11, P12; the development type's principles D1 to D7
 
 ## Open decisions
 
-D2 is open, for the owner: may a plain reply approve when only one approval is open? T7 waits for it. D1 is minor and settled; the owner may prefer letting the setup PR add exceptions to `.gitignore`, which would add `.gitignore` to the factory's scope (a change through /factory).
+D2 was settled by the owner as D3. D1 is minor and settled; the owner may prefer letting the setup PR add exceptions to `.gitignore`, which would add `.gitignore` to the factory's scope (a change through /factory).

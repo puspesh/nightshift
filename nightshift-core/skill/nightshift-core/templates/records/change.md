@@ -18,6 +18,8 @@ validator: null  # required once approved; {passed: ..., run: ..., output: ...}
 status: null  # required; proposed | approved | applying | active | rolled-back | rejected | expired
 steps: []  # required; each {step: ..., done_at: null}, each safe to repeat
 approval: null  # required once an approved loosening: the approval event id
+end: null  # for /factory <name> end: the end block (docs/formats.md, "Ending a factory")
+remove: null  # for /factory remove: the remove block (docs/formats.md, "Ending a factory")
 ---
 
 ## Proposed files

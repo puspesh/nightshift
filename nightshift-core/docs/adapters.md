@@ -77,6 +77,8 @@ Branches, pull requests, merges and the commit log.
 
 Capabilities: `merge_methods` (must include `merge`), `deploy_event` (name of the production deploy event, or null), `protected_branches`, `app_scope` (`selected` or `all`), `pr_watch`, `noreply_author`, `reached_via`.
 
+Tool options (`tools.<name>.options` in a factory's definition): `base_branch`, a map from a repo name in `repos` to the branch that factory's branches start from and its PRs go into. A repo it doesn't name uses its default branch. The repo's `address` and `visibility` come from nightshift.yaml `repo_settings`; `pr_watch` applies only to a private repo.
+
 ## uptime
 
 Outside checks of a live target. Stage 2.

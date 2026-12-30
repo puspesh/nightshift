@@ -1,0 +1,15 @@
+# A made-up task store that keeps no actor, so the steward compares it with the lead's status.json.
+adapter: noactor
+role: task_store
+version: "0.1"
+summary: Test double for a task store without actor history.
+operations: [list, get]
+capabilities:
+  lives_in: project_files
+  needs_private_repo: false
+  sync: none
+  records_actor: false
+  single_writer_check: false
+  reached_via: files
+setup: []
+limits: []

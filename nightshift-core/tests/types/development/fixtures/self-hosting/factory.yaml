@@ -1,0 +1,18 @@
+# The development factory that builds nightshift: its repo, area and base branch.
+# Everything else comes from the development type.
+factory: nightshift-dev
+scope:
+  nightshift: [nightshift-core/**]
+areas:
+  - name: core
+    lead: dev-lead
+    scope:
+      nightshift: [nightshift-core/**]
+tools:
+  code:
+    role: code_host
+    options:
+      base_branch:
+        nightshift: nightshift-core
+  tasks:
+    role: task_store

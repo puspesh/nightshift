@@ -19,3 +19,7 @@ models:
   default: opus
   reviewer: fable
 factories: [development]
+repo_settings:
+  app:
+    address: example-owner/app
+    visibility: public

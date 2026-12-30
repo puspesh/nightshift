@@ -36,6 +36,36 @@
       "uniqueItems": true,
       "x-merge": "shrink"
     },
+    "repo_settings": {
+      "description": "Facts about each repo in repos that every factory using it needs: its address on the code host and whether strangers can read it. A public repo changes how agents work (nothing watches its PRs, and everything pushed is visible to anyone). See docs/config.md.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "address",
+          "visibility"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The repo's address in the code host's own form, e.g. owner/name.",
+            "type": "string",
+            "minLength": 1
+          },
+          "visibility": {
+            "description": "public: anyone can read it. private: only those given access.",
+            "enum": [
+              "public",
+              "private"
+            ]
+          }
+        }
+      },
+      "x-merge": "replace"
+    },
     "services": {
       "description": "The adapter behind each service role. null = not chosen yet. A string is the adapter name; an object adds adapter options.",
       "type": "object",

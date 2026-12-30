@@ -1,0 +1,95 @@
+# The development factory type: changes code in a repo through a code host.
+# Fields: docs/config.md. Roles extend the core skill's generic roles. A project
+# pins a copy of this folder in factories/<name>/type/ and overrides fields in
+# factory.yaml. Everything repo-specific is a setting, never a special case:
+#   - which repo: the factory's scope and area name a repo from nightshift.yaml repos;
+#   - its address and whether it is public: nightshift.yaml repo_settings;
+#   - which branch PRs go into: tools.code.options.base_branch (unset = the repo's default branch).
+# The type's own scope uses the tool name `code` as its place, so the type is
+# complete on its own; every real factory sets scope and areas to its repo.
+type: development
+version: "0.1.0"
+skill_major: 0
+description: "Changes code in one repo: a lead plans in plan PRs, coders build on branches, a reviewer on another model checks, and the owner approves every merge."
+services:
+  required: [code_host, task_store]
+  optional: [host]
+mode: hands-on
+lifetime: always-on
+plan_home:
+  where: repo
+  path: docs/plans/{slug}/
+  approved_by: merge
+principle_pack: principles.md
+registry: registry.yaml
+setup:
+  service:code_host:
+    - id: checkpoint-section
+      text: "Merge the lead's setup PR, which adds the checkpoint section (templates/claude-checkpoint.md in the type) to the repo's CLAUDE.md."
+      done_check: "The section is on the factory's base branch, between its two nightshift markers."
+scope:
+  code: ["**"]
+areas:
+  - name: code
+    lead: dev-lead
+    scope:
+      code: ["**"]
+envelope:
+  threads_at_once: 4
+  threads_per_day: 12
+  largest_plan: L
+  review_rounds: 2
+  deadline: "8h"
+approvals_waiting_max: 5
+asks_per_day: 5
+guardrails:
+  - "No push to the base branch or the default branch; code reaches them only through an approved merge."
+  - "No change to the repo's settings, access, secrets or billing; those are asks to the owner."
+out_of_scope: ["repo settings and access", "production data"]
+tools:
+  code:
+    role: code_host
+  tasks:
+    role: task_store
+agents:
+  dev-lead:
+    kind: lead
+    role_file: roles/dev-lead.md
+    lifetime: persistent
+    standing: true
+    tools: [code, tasks]
+  coder:
+    kind: worker
+    role_file: roles/coder.md
+    lifetime: transitory
+    max_at_once: 3
+    tools: [code]
+  code-reviewer:
+    kind: reviewer
+    role_file: roles/code-reviewer.md
+    lifetime: transitory
+    model: different-from-worker
+    max_at_once: 1
+    tools: [code]
+actions:
+  merge_code_pr: approval
+  env_var_change: approval
+triggers:
+  - kind: request
+  - kind: schedule
+    cron: CRON_TZ=UTC 0 7 * * 1-5
+    does: "The lead checks each of its PRs waiting on the owner and each blocked task, in case a reminder was lost."
+  - kind: deploy
+    source: code_host
+    does: "Check that the live deploy contains the merged commit."
+    enabled: false
+intake:
+  - kind: change-request
+    from: [owner, orchestrator]
+    needs: [what, why, done-when]
+    primary: true
+  - kind: bug-report
+    from: [owner, orchestrator]
+    needs: [what, steps, expected]
+targets: []
+provides: []

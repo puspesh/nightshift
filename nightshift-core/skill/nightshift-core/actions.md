@@ -79,7 +79,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 - **Use it** for any outside effect: an effect type in the registry (`registry/effects/`), such as a merge.
 - **Not for** drafts, previews and other internal writes, which need no approval (P3).
 - **Must contain** the effect type, its key, the content hash, and the approval event or the auto policy hash it relies on.
-- **Who** the executor the effect's registry entry names, and only within the factory's effective rules. Never a subagent.
+- **Who** the executor the effect's registry entry names, and only within the factory's effective rules. Never a subagent, with one exception: asking another model (`ask-model`, effect `other_model_request`), which a lead's subagent may call under the lead's own run. Only a lead whose role holds the tool calls it; workers, reviewers, helpers and the orchestrator never do (roles/lead.md, "Asking another model").
 - **Recorded in** the ledger, one event per step, all sharing the intent's id:
   1. `effect intent` before the call. It runs the pre-check and refuses (exit 3) without a valid approval for this exact hash, or an auto listing under the policy in force.
   2. The call itself, through the adapter the registry names.

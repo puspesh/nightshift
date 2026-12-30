@@ -16,10 +16,10 @@
 
 - size: minor
 - status: settled
-- options: add a structured reviewer field to run records; read one fixed note form in the lead's run record timeline, with each model taken from the agents list
-- choice: the lead's run records for the plan hold each review as a timeline note in one fixed form, defined once in rules.py (`plan review: <role> passed`). The first role named that way is the plan's reviewer, and any other is a fresh reviewer. Each model, the lead's included, comes from status/agents.json, ended agents included. Each named reviewer must be a reviewer kind there. The condition fails when there is no record, no fresh reviewer, a role is missing or isn't a reviewer, or a fresh reviewer's model equals the lead's or the plan reviewer's.
-- why: run records hold no model, and models live only in the agents list that the orchestrator writes. This keeps D1's check in code without a schema change. roles/lead.md states the note form in T5.
+- options: read a note the lead writes in its run record; read an event each reviewer writes itself, bound to the frozen plan's hash
+- choice: each reviewer records its own verdict as a ledger event of a new kind `review`, written with `ledger append review --factory F --hash H --set plan=<slug>/v<N> --set result=pass|fail`. H is the frozen plan's hash, the one the approval lists in `hashes`. The ledger refuses a `review` whose writer isn't a reviewer kind of that factory in status/agents.json. `rule check` reads only `review` events with result pass for the request's factory, plan and hash. The plan's reviewer is the role of the first such event, and a fresh reviewer is any other role with one. Each model, the lead's included, comes from status/agents.json, ended agents included. The condition fails when there is no passing review, no fresh reviewer, a role missing from agents.json, a review for another factory, plan or hash, or a fresh reviewer whose model equals the lead's or the plan reviewer's.
+- why: a lead's note would let a lead vouch for its own plan, and that plan would then skip the owner's card. An event the reviewer writes itself, tied to the exact frozen plan, is checked by code like every other condition and works for any factory. Its limit is the core's usual one: the writer's role comes from the `--role` its own run passes, as for every ledger writer rule. roles/reviewer.md states the step in T5.
 - decided_by: dev-lead
-- decided_at: 2026-12-30T17:31:00Z
+- decided_at: 2026-12-30T17:45:00Z
 - supersedes: none
 - source: none

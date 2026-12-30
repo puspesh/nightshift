@@ -189,7 +189,8 @@ def apply_end(root, tmp_path, monkeypatch=None, crash_at=None, **front):
 def test_apply_runs_every_step_and_archives_the_factory(tmp_path, outside_adapter, monkeypatch):
     root = build(tmp_path)
     before = end_block(root, propose_end(root, tmp_path)[1]["id"])
-    out = apply_end(root, tmp_path, monkeypatch, crash_at="agents")
+    out = apply_end(root, tmp_path, monkeypatch, crash_at="agents",
+                    docs_to={"factories/dev/context/notes.md": "editor"})
     fields, _, _, _ = read_change(root, out["id"])
     assert fields["status"] == "applying"  # stopped halfway
     resumed = ok(root, "orchestrator", "change", "resume")
@@ -199,13 +200,18 @@ def test_apply_runs_every_step_and_archives_the_factory(tmp_path, outside_adapte
     assert fields["status"] == "active"
     done = [s["do"] for s in fields["steps"]]
     assert done == ["ledger", "tasks", "requests", "effects", "announcements", "schedules-off", "tools", "outside",
-                    "docs", "agents", "report", "archive", "files", "status", "active"]
+                    "docs", "docs-hand-over", "agents", "report", "archive", "files", "status", "active"]
     assert all(s.get("done_at") for s in fields["steps"])
 
     archived = root / "archive" / "dev-2026-12-30"
     assert archived.is_dir() and not (root / "factories" / "dev").exists()
     assert (archived / "final-report.md").is_file() and (archived / "tasks").is_dir()
     assert (archived / "ended-docs" / "agents" / "lead" / "state.md").is_file()
+    # The handed-over doc left the folder before the archive move, and its new owner is told that path.
+    assert (root / "context" / "dev" / "notes.md").read_text() == "# Notes\n"
+    assert not (archived / "context" / "notes.md").exists()
+    told = next(s for s in fields["steps"] if s["do"] == "docs-hand-over")
+    assert "context/dev/notes.md to editor" in told["step"]
     assert records.parse_yaml((root / "nightshift.yaml").read_text())["factories"] == ["content"]
     # No schedule or tool grant of dev left on.
     assert not [s for s in schedules_on(root) if s.get("factory") == "dev"]

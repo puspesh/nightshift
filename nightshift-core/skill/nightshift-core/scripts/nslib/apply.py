@@ -528,7 +528,8 @@ def _load(root: Path, cid: str):
 def init(ctx, fields: dict, body: str) -> dict:
     """Create nightshift/ with its folders and empty status files, and propose the init change."""
     root = Path(ctx.root)
-    if root.exists():
+    again = root.exists()
+    if again and removed(root) is None:
         raise Refused(f"{root.name}/ already exists: nightshift is set up here")
     files = eff.files_from_body(body)
     if "nightshift.yaml" not in files:
@@ -538,10 +539,15 @@ def init(ctx, fields: dict, body: str) -> dict:
         raise UsageError(f"init carries only nightshift.yaml and principles.md, not {', '.join(extra)}")
     moves = {}
     old = root.parent / "principles.md"
-    if "principles.md" not in files and old.is_file():
-        files["principles.md"] = old.read_text(encoding="utf-8")
-    if old.is_file():
-        moves["principles.md"] = "../principles.md"
+    if again:
+        # After /factory remove, nightshift/ and its ledger stay; principles.md was moved in the first time.
+        if "principles.md" not in files and (root / "principles.md").is_file():
+            files["principles.md"] = (root / "principles.md").read_text(encoding="utf-8")
+    else:
+        if "principles.md" not in files and old.is_file():
+            files["principles.md"] = old.read_text(encoding="utf-8")
+        if old.is_file():
+            moves["principles.md"] = "../principles.md"
     created = []
     for d in ("changes", "factories", "requests", "ledger", "status", "agents", "steward", "context"):
         (root / d).mkdir(parents=True, exist_ok=True)
@@ -549,8 +555,16 @@ def init(ctx, fields: dict, body: str) -> dict:
     empty = {"agents": {"agents": []}, "schedules": {"schedules": []}, "tools": {"tools": []},
              "waiting": {"items": [], "plan_prs": [], "pending_checks": [], "queued": []}}
     for name, data in empty.items():
+        if again and (root / "status" / f"{name}.json").is_file():
+            continue  # kept from before the remove (ended agents stay listed); rebuilt on apply
         records.write_json_if_changed(root / "status" / f"{name}.json", data, ctx)
         created.append(f"status/{name}.json")
+    if again:
+        # The remove ended the steward; init starts it again under its own name.
+        from . import status
+        if any(a.get("role") == "steward" and a.get("state") == records.ENDED
+               for a in records.load_agents(root, include_ended=True)):
+            status.agents_remove(ctx, "steward")
     # nightshift.yaml is written now (docs/cli.md), so records written before the init card is
     # answered have a project policy hash. Nothing runs on it until the init change is applied:
     # no steward, no schedules, no factories. The change carries it too, as its approved copy.
@@ -756,11 +770,12 @@ def end_steps(fields: dict) -> list[tuple]:
             steps.append((f"tools{sfx}", "orchestrator",
                           f"remove the tool grants of {f} (connectors, sign-ins its threads hold): {', '.join(end['tools'])}"))
         steps.append((f"outside{sfx}", "ns", f"raise {len(end['outside'])} outside to-do(s) for the owner"))
-        steps.append((f"docs{sfx}", "ns", "move the docs and checkpoints to archive with the factory folder"))
+        steps.append((f"docs{sfx}", "ns", "move the docs and checkpoints to archive with the factory folder, "
+                                          "and handed-over docs in it to the project's context/"))
         given = [d for d in end["docs"] if d["action"] == "hand-over"]
         if given:
             steps.append((f"docs-hand-over{sfx}", "orchestrator", "tell each new owner which doc is theirs now: "
-                          + ", ".join(f"{d['path']} to {d['to']}" for d in given)))
+                          + ", ".join(f"{_handed_path(f, d['path'])} to {d['to']}" for d in given)))
         steps.append((f"agents{sfx}", "ns", f"end the agents of {f}: {', '.join(end['agents']) or 'none'}"))
         steps.append((f"report{sfx}", "ns", f"write factories/{f}/final-report.md"))
         steps.append((f"archive{sfx}", "ns", f"move factories/{f}/ to archive/{f}-<date>/"))
@@ -774,6 +789,13 @@ def end_steps(fields: dict) -> list[tuple]:
     steps.append(("status", "ns", "rebuild status/schedules.json, tools.json and waiting.json"))
     steps.append(("active", "ns", "mark the change active"))
     return steps
+
+
+def _handed_path(factory: str, path: str) -> str:
+    """Where a handed-over doc lives after the end: a doc in the factory's folder moves to the
+    project's context/<factory>/, since the folder goes to archive; any other stays where it is."""
+    inside = f"factories/{factory}/context/"
+    return f"context/{factory}/{path[len(inside):]}" if path.startswith(inside) else path
 
 
 def _block_for(fields: dict, do: str) -> tuple[str, dict | None]:
@@ -821,6 +843,8 @@ def end_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict):
     name, end = _block_for(fields, do)
     f = end["factory"] if end else None
     if name == "tasks":
+        # A task marked close isn't written: the task store has one writer, the factory's lead, who is
+        # ending. Its file is archived with the folder (the core's files store keeps tasks there).
         for t in end["tasks"]:
             if t["to"] != "close":
                 _hand_task(ctx, cid, f, t)
@@ -844,9 +868,13 @@ def end_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict):
         dest = eff.factory_dir(root, f) / "ended-docs"
         for d in end["docs"]:
             src = root / d["path"]
-            if d["action"] == "archive" and src.is_file() and not d["path"].startswith(f"factories/{f}/"):
-                (dest / d["path"]).parent.mkdir(parents=True, exist_ok=True)
-                os.replace(src, dest / d["path"])
+            if d["action"] == "archive":
+                to = None if d["path"].startswith(f"factories/{f}/") else dest / d["path"]
+            else:
+                to = root / _handed_path(f, d["path"])
+            if to is not None and to != src and src.is_file():
+                to.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(src, to)
     elif name == "agents":
         for role in end["agents"]:
             try:
@@ -890,15 +918,21 @@ def end_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict):
 
 
 def removed(root) -> str | None:
-    """The id of an applied /factory remove, or None. Its project's schedules all stay off."""
+    """The id of an applied /factory remove that no later init has undone, or None.
+
+    While it holds, every schedule of the project stays off, the steward's too; a later
+    /factory init starts over, as a resume ends a pause."""
+    found = None
     for ev in ledger.events(Path(root), kind="change"):
         try:
             fields, _, _, _ = eff.read_change(root, ev.get("change"))
         except NotFound:
             continue
         if fields.get("remove"):
-            return ev.get("change")
-    return None
+            found = ev.get("change")
+        elif found and is_init(fields):
+            found = None
+    return found
 
 
 # --------------------------------------------------------------------------

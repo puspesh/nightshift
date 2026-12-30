@@ -61,3 +61,25 @@ def test_applying_remove_leaves_no_schedule_on_and_every_factory_archived(tmp_pa
     topics = [records.read(p)[0].get("topic") for p in (root / "requests").glob("*.md")]
     undo = [t for t in topics if t and t.startswith("remove:")]
     assert undo and len(undo) == len(set(undo)) == len(fields["remove"]["todos"])
+
+
+def test_a_later_init_starts_over_and_switches_the_steward_back_on(tmp_path):
+    root = build(tmp_path)
+    out = propose_remove(root, tmp_path)[1]
+    validate(root, out["id"])
+    approve(root, out["id"], out["hash"])
+    drive(root, out["id"])
+    assert apply_mod.removed(root) == out["id"]
+    body = (tmp_path / "init.md").read_text()  # the first init's proposal, as end_support wrote it
+    again = tmp_path / "init-again.md"
+    again.write_text(body)
+    init = ok(root, "orchestrator", "init", "--from", again)
+    assert "principles.md" not in str(read_change(root, init["change"])[0].get("moves") or {})
+    validate(root, init["change"])
+    approve(root, init["change"], init["hash"])
+    drive(root, init["change"])
+    assert apply_mod.removed(root) is None
+    assert [s["role"] for s in schedules_on(root)] == ["steward"]
+    assert (root / "archive" / "dev-2026-12-30").is_dir()  # the record stays
+    code, _ = run(root, "orchestrator", "init", "--from", again)
+    assert code == 3  # set up again, so never twice

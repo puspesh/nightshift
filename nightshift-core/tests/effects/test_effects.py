@@ -241,7 +241,7 @@ def test_failed_check_on_approval_action_has_nothing_to_move(project, fake_adapt
 def test_suggest_check_from_adapter(project, fake_adapter):
     from effects_support import effects
     i = _done_merge(project)
-    assert effects.suggest_check(project.root, i)["result"] == "verified"
+    assert effects.suggest_check(project.ctx("reviewer"), i)["result"] == "verified"
 
 
 # ---------------------------------------------------------------- crash recovery
@@ -385,7 +385,7 @@ def test_failed_caller_checks_come_before_any_search_or_write(project, fake_adap
 def test_chosen_adapter_missing_is_refused(project, monkeypatch, tmp_path):
     from nslib import NotEnabled
     from effects_support import effects
-    monkeypatch.setattr(effects, "ADAPTER_DIRS", [tmp_path / "nothing-here"])
+    monkeypatch.setattr(effects._adapters, "search_dirs", lambda role: [tmp_path / "nothing-here"])
     with pytest.raises(NotEnabled, match="not installed"):
         intent_merge(project, project.approval())
     assert events(project, "intent") == []

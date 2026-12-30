@@ -137,7 +137,7 @@ def fake_adapter(tmp_path, monkeypatch):
         "def effect_check(effect_type, key, intent, done):\n"
         "    return {'result': 'verified', 'evidence': {'object_id': done['evidence'].get('object_id')}}\n"
     )
-    monkeypatch.setattr(effects, "ADAPTER_DIRS", [base])
+    monkeypatch.setattr(effects._adapters, "search_dirs", lambda role: [base / role])
 
     class World:
         def merge(self, pr, head):

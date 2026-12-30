@@ -70,13 +70,13 @@ approval's source so either check can find it.
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import NeedsOwner, NotEnabled, NotFound, Refused, UsageError
+from . import adapters as _adapters
 from . import effective as _effective
 from . import ledger as _ledger
 from . import records as _records
@@ -89,10 +89,6 @@ APPROVAL_FOR = ("effect", "merge", "plan")
 SOURCE_KINDS_FOR_OWNER = ("card", "message", "pr")
 SOURCE_KINDS_FOR_ANSWER = ("card", "message")
 
-_HERE = Path(__file__).resolve()
-SKILL_DIR = _HERE.parents[2]  # skill/nightshift-core
-# Where adapters are looked up: the packaged skill first, then the repo.
-ADAPTER_DIRS = [SKILL_DIR / "adapters", _HERE.parents[4] / "adapters"]
 
 
 # --------------------------------------------------------------------------
@@ -253,43 +249,29 @@ def _role_kind(root, rules: dict, role: str) -> str | None:
 # Adapters
 
 
-def _adapter_name(root, rules: dict, service_role: str) -> str | None:
-    for tool in (rules.get("tools") or {}).values():
-        if isinstance(tool, dict) and tool.get("role") == service_role and tool.get("adapter"):
-            return tool["adapter"]
-    project, _ = _rules(root, None)
-    chosen = (project.get("services") or {}).get(service_role)
-    if isinstance(chosen, dict):
-        return chosen.get("adapter")
-    return chosen
+def load_adapter(ctx, factory, entry: dict):
+    """The adapter module behind an entry's ``through.role``, through the one loader (nslib.adapters).
 
-
-def load_adapter(root, rules: dict, entry: dict):
-    """The adapter module behind an entry's ``through.role``, or None (by hand, a connector, none chosen)."""
-    through = entry.get("through") or {}
-    service_role = through.get("role")
+    None when the effect has no service role (done by hand, or through a
+    connector) or no adapter is chosen for the role. A chosen adapter that
+    isn't installed exits 9.
+    """
+    service_role = (entry.get("through") or {}).get("role")
     if not service_role:
         return None
-    name = _adapter_name(root, rules, service_role)
-    if not name:
-        return None
-    for base in ADAPTER_DIRS:
-        path = Path(base) / service_role / name / "adapter.py"
-        if path.is_file():
-            spec = importlib.util.spec_from_file_location(f"ns_adapter_{service_role}_{name}", path)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module
-    looked = ", ".join(str(Path(b) / service_role / name / "adapter.py") for b in ADAPTER_DIRS)
-    raise NotEnabled(f"the {service_role} adapter {name!r} is chosen but not installed (looked in {looked})")
+    try:
+        name = _adapters.name_for(ctx, service_role, factory)
+    except NotEnabled:
+        return None  # none chosen: no hooks
+    return _adapters.load(_adapters.find(service_role, name))
 
 
-def _search(root, rules: dict, entry: dict, intent: dict) -> dict:
+def _search(ctx, entry: dict, intent: dict) -> dict:
     """Ask the adapter's search hook for an earlier intent's key. found: True, False or None."""
     op = entry.get("search")
     if not op:
         return {"found": None, "why": "this effect type can't be searched for"}
-    adapter = load_adapter(root, rules, entry)
+    adapter = load_adapter(ctx, intent.get("factory"), entry)
     hook = getattr(adapter, "effect_search", None) if adapter else None
     if hook is None:
         return {"found": None, "why": "no adapter with a search hook for this effect"}
@@ -419,7 +401,7 @@ def intent(
         if result["kind"] != "not-done":
             raise Refused(f"this effect was already done ({ev['id']}); a new effect needs a new key")
 
-    adapter = load_adapter(root, rules, entry)
+    adapter = load_adapter(ctx, factory, entry)
     hook = getattr(adapter, "effect_pre_check", None) if adapter else None
     if hook is not None:
         reasons = [f"adapter: {r}" for r in hook(effect_type, dict(key_fields), {
@@ -589,15 +571,16 @@ def check(ctx, intent_id: str, result: str, evidence: dict, next_check_at: str |
     return out
 
 
-def suggest_check(root, intent_id: str) -> dict | None:
+def suggest_check(ctx, intent_id: str) -> dict | None:
     """Ask the adapter's check hook for a suggested result. None if there is no hook."""
+    root = ctx.root
     state = effect_state(root, intent_id)
     if state["result"] is None or state["result"]["kind"] == "not-done":
         raise Refused(f"{intent_id} has no done event")
     it = state["intent"]
     rules, _ = _rules(root, it.get("factory"))
     entry = _entry(rules, it["effect_type"])
-    adapter = load_adapter(root, rules, entry)
+    adapter = load_adapter(ctx, it.get("factory"), entry)
     hook = getattr(adapter, "effect_check", None) if adapter else None
     if hook is None:
         return None
@@ -621,7 +604,7 @@ def recover(ctx, intent_id: str) -> dict:
     it = _open_intent(root, intent_id)
     rules, _ = _rules(root, it.get("factory"))
     entry = _entry(rules, it["effect_type"])
-    found = _search(root, rules, entry, it)
+    found = _search(ctx, entry, it)
     if found["found"] is None:
         err = NeedsOwner(f"can't tell whether {intent_id} happened: {found['why'] or 'the search was inconclusive'}")
         err.result = {"found": None}

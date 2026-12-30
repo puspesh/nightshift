@@ -53,7 +53,7 @@ Read the generic lead role first; this file only adds to it. Commands are in doc
 
 - **Merging a code PR** is the effect `merge_code_pr`. Its key is `repo` (the address), `pr` and `head_commit` (the reviewed head, full length). Its content hash is the hash of that commit id: `printf %s <head commit> | ns.py hash -`. Request approval for it with `for: merge`. The owner either approves and you merge (`effect intent`, then `code merge --expected-head <head commit> --intent <id>`, then `effect done` with the merge commit), or merges it themselves, and the orchestrator records `effect done-by-owner` citing `pr:<number>@<merge commit>`.
 - **Merge check.** After any merge, run `code merge-check --repo <address> --pr <number> --reviewed <head commit>`, and give the result to the checker (the registry names the reviewer). A mismatch is a failed check: report it to the orchestrator at once.
-- **Expiry.** When a plan or merge request for one of your PRs expires, take the PR out of the owner's reach: close it with your own code host access (the adapter has no close operation in the core) and leave a one-line comment naming the expired request. A late merge then can't happen by accident. A fresh request reopens it as a new PR on the current head.
+- **Expiry.** When a plan or merge request for one of your PRs expires, take the PR out of the owner's reach: close it with `code close-pr --repo ADDRESS --pr N`. The `expired` ledger event names the request. A late merge then can't happen by accident. A fresh request reopens it as a new PR on the current head.
 
 ### Watching for merges
 

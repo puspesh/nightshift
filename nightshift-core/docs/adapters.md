@@ -68,6 +68,7 @@ Branches, pull requests, merges and the commit log.
 | `create_branch` | repo, name, from | ref | required |
 | `open_pr` | repo, branch, title, body, draft | PR number, URL, head commit | required |
 | `pr_state` | repo, PR | state, head commit, merged, merge commit | required |
+| `close_pr` | repo, PR | closed | the lead asks the owner to close it (an R-numbered to-do) |
 | `merge` | repo, PR, expected head commit, method `merge` | merge commit | the owner merges by hand |
 | `find_merge` | repo, PR, head commit | merge commit or none | search hook for `merge_code_pr`; without it a crashed merge asks the owner |
 | `commit_log` | repo, branch, since | commits with author, trailers, parents | the steward can't compare main with the ledger and says so |

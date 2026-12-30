@@ -29,7 +29,7 @@ reports:
 
 The steward is a standing thread running the core skill in steward mode. It reads and flags. It never fixes, approves, starts agents, writes to the task store, changes goals or policy, or writes a file it doesn't own (docs/formats.md, "The records"). Its own files are `steward/`, `context/INDEX.md`, its requests and its checkpoint. Read [actions.md](../actions.md) for how to ask; this file says when the steward does it.
 
-In the core the steward runs the checks below and generates the daily report and the weekly review, and nothing else. Proposals, doc edits from lessons, AUDIT.md and stale-doc checks come with stage 2; `proposals` in its report stays empty.
+In the core the steward runs the checks below and generates the daily report and the weekly review, and nothing else. Proposals, doc edits from lessons and AUDIT.md come with stage 2; `proposals` in its report stays empty.
 
 ### Start routine
 
@@ -69,6 +69,10 @@ If `ns.py` can't run, write the report by hand from `templates/records/steward-r
 - **`task-actors`**: task changes by anyone but the factory's lead. Read from the task store's own history when its adapter records the actor (`records_actor`); else the store is compared with the lead's `status.json`.
 - **`announcements`**: an urgent announcement still unacked after its resend; a chain renewed more than twice; an announcement whose factory is no longer in `nightshift.yaml`. The steward only reports these; resending and flagging are the orchestrator's (actions.md, "announce").
 - **`end-condition`**: a temporary factory whose `ends_when` `factory end-check` finds met, met for more than a day, with no end change for it proposed (one in `changes/` that isn't rejected, expired or rolled back, a remove included). Met since: for a date, the start of that date in the project's time zone; for `tasks_done`, the newest `stage_since` among the lead's task rows; for `goal_met`, the earlier of the reading's `measured_at` and the first run that saw it met (the check keeps that in its `met_since`, in the report). The flag goes to the orchestrator like any other; ending the factory is the orchestrator's proposal and the owner's card, never the steward's.
+- **`stale-docs`**: a context doc whose front matter `watch` names something newer than its `verified_against` (a commit, a date, or both; a date counts to the end of that day in UTC). A `watch` entry `<repo>:<path>` is a repo path, read through the code host's `commits_by_path`; `event:<kind>` is a ledger event of that kind; a plain path is in the doc's own repo when its `where` names one, else in project files, compared by file time. The flag names the doc's `owner`, who writes a lesson. A code host without `commits_by_path` is a flag "can't run: code host has no commits_by_path".
+- **`handovers`**: a hand-off intake item that no lead's status file lists in `taken` within the factory's `queue` limit (`stage_wait_limits`), or one taken or rejected only after it.
+- **`tool-grants`**: a run record entry using a tool its role isn't granted in the factory's `agents`: an `other_model_calls` entry (by ask-model's own grant rule), a `tool:<name>` in a timeline note, or an intent among its ledger events whose effect acts through a role or connector none of the writer's granted tools has. It compares with the rules in force now and says so when a change was applied after the run started.
+- **`plans-store`**: a task of a plan the lead's status shows `running` or `done` (read from its frozen `work-plan.md`) that the task store lacks, and a task in the store whose plan no status, frozen plan or run record names.
 
 A check that can't run, for example because the code host doesn't answer or answers in a form the check can't read, is itself a flag, so it never fails silently.
 

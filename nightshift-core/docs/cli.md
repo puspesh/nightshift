@@ -294,6 +294,10 @@ Only these commands touch the code host. `merge` runs only under an effect inten
 | `code merge --repo R --pr N --expected-head SHA --intent ID` | `merge` | `merge_sha` | merge commit only; exit 3 without an open intent for this PR at that head |
 | `code find-merge --repo R --pr N --head SHA` | `find_merge` | `found`, `merge_sha` | the search hook `effect recover` uses for `merge_code_pr` |
 | `code commit-log --repo R [--branch B] [--since ISO]` | `commit_log` | `commits` (sha, author, time, parents, trailers `Nightshift-Run`, `Nightshift-Role`) | read-only; default branch: the repo's default |
+| `code list-branches --repo R` | `list_branches` | `branches` (name, sha, last_commit_at), `truncated` | read-only; the steward's `cleanups` check |
+| `code list-drafts --repo R` | `list_drafts` | `drafts` (number, branch, updated_at), `truncated` | read-only; the steward's `cleanups` check |
+| `code search-code --repo R --query Q` | `search_code` | `matches` (path, line, text), `truncated` | read-only; default branch only; work proposals from TODO lines |
+| `code commits-by-path --repo R --path P [--path P ...] --since (SHA\|ISO)` | `commits_by_path` | `commits` (sha, time, paths), `truncated` | read-only; a commit given as `--since` is left out; the steward's `stale-docs` check |
 | `code merge-check --repo R --pr N --reviewed SHA` | on top: `pr_state` | `merged_head`, `matches` | exit 1 if the merged head isn't the reviewed commit |
 | `code capabilities` | on top: the adapter's manifest | `operations`, `capabilities`, `setup`, `limits` | read-only |
 

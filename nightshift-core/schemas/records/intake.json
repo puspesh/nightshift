@@ -125,7 +125,7 @@
         "why": "Release shipped",
         "done-when": "Notes page live"
       },
-      "link": "https://github.com/example/app/releases/tag/v0.2.0",
+      "link": "https://example.com/app/releases/v0.2.0",
       "filed_by": "orchestrator",
       "received_at": "2026-12-30T12:00:05+08:00",
       "from_factory": "development",

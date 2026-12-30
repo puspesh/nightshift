@@ -89,7 +89,8 @@ def test_new_factory_copies_the_type_and_starts_its_lead(files):
     assert any(a["role"] == "lead" and a["factory"] == "dev" for a in records.load_agents(root))
     assert ok(root, "orchestrator", "config", "check-hash", "--all")["matches"] is True
     todos = ok(root, "orchestrator", "setup", "todos", "--factory", "dev")["todos"]
-    assert {"morning-run", "adapter-example-host"} <= {t["step"] for t in todos}
+    assert {"morning-run", "adapter-example-host", "code-sign-in"} <= {t["step"] for t in todos}
+    assert "never-raised" not in {t["step"] for t in todos}  # tool:<name> only for a tool in tools
     assert all(t["request"] for t in todos)
 
 

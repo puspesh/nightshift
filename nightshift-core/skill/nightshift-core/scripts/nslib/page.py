@@ -165,13 +165,33 @@ def needs_you(root: Path, waiting, ns: dict) -> list:
 # blocks
 # --------------------------------------------------------------------------
 
-def _status_rel(root: Path, factory: str) -> str:
-    """The lead's status file: status.json, else the first status-<area>.json."""
-    base = root / "factories" / factory
-    if (base / "status.json").exists():
-        return f"factories/{factory}/status.json"
-    areas = sorted(base.glob("status-*.json"))
-    return f"factories/{factory}/{areas[0].name}" if areas else f"factories/{factory}/status.json"
+def _status_rels(root: Path, base: str) -> list[str]:
+    """The lead's status files under a factory folder: status.json and every status-<area>.json, as flow.py reads them.
+
+    With none, status.json, so the block names the file it is missing.
+    """
+    d = root / base
+    rels = [f"{base}/{p.name}" for p in sorted(d.glob("status.json")) + sorted(d.glob("status-*.json"))]
+    return rels or [f"{base}/status.json"]
+
+
+# The worst state first: one area blocked makes the factory's block blocked. running is
+# worse than paused and idle here because it says work is still moving somewhere.
+STATE_RANK = ("incident", "blocked", "setup", "running", "paused", "idle", "ended")
+
+
+def _merge(rels: list, statuses: list) -> dict:
+    """One status for a factory with areas. written_at is the oldest file's, so the page's
+    not-heard-from check fires when any area goes quiet; state and reason are the worst area's."""
+    rank = lambda st: STATE_RANK.index(st) if st in STATE_RANK else len(STATE_RANK)
+    pairs = list(zip(rels, statuses))
+    oldest = min(pairs, key=lambda x: str(x[1].get("written_at") or ""))
+    worst = min(pairs, key=lambda x: rank(x[1].get("state")))
+    tasks = [t for _, st in pairs for t in st.get("tasks") or [] if isinstance(t, dict)]
+    taken = [t for _, st in pairs for t in st.get("taken") or [] if isinstance(t, dict)]
+    goals = [g for _, st in pairs for g in st.get("goals") or []]
+    return {"source": oldest[0], "written_at": oldest[1].get("written_at"), "state": worst[1].get("state"),
+            "reason": worst[1].get("reason"), "tasks": tasks, "taken": taken, "goals": goals}
 
 
 def _rules(root: Path, factory: str) -> dict:
@@ -228,21 +248,21 @@ def _stuck(flow, factory: str):
             "source": FLOW}
 
 
-def _open_work(root: Path, factory: str, status: dict) -> int:
+def _open_work(root: Path, base: str, status: dict) -> int:
     tasks = [t for t in status.get("tasks") or [] if isinstance(t, dict) and t.get("stage") != "done"]
     taken = {t.get("intake") for t in status.get("taken") or [] if isinstance(t, dict)}
-    intake = [p for p in (root / "factories" / factory / "intake").glob("*.md") if p.stem not in taken]
+    intake = [p for p in (root / base / "intake").glob("*.md") if p.stem not in taken]
     return len(tasks) + len(intake)
 
 
-def _run_deadline(root: Path, factory: str, rules: dict):
+def _run_deadline(root: Path, base: str, rules: dict):
     """The open run's start plus the definition's run deadline; None when no run is open."""
     from .plans import _minutes
     minutes = _minutes(((rules.get("envelope") or {}).get("deadline")))
     if minutes is None:
         return None
     open_starts = []
-    for p in (root / "factories" / factory / "runs").glob("*/*.md"):
+    for p in (root / base / "runs").glob("*/*.md"):
         f = _record(root, p.relative_to(root).as_posix())
         if not f or f.get("result") is not None:
             continue
@@ -272,11 +292,26 @@ def _changes(root: Path) -> list:
     return out
 
 
-def _ended_at(changes: list, factory: str):
-    for e, rec in reversed(changes):
-        if e.get("factory") == factory and rec and rec.get("end"):
-            return e.get("written_at")
-    return None
+def _ends(changes: list) -> dict:
+    """factory -> (ended_at, archive folder or None) from the newest applied end of each factory.
+
+    ended_at is the end change's ledger event (apply writes it at its first step). The archive
+    folder is the path the end's archive step recorded in the change file once it moved the folder.
+    """
+    from .apply import end_blocks
+    out = {}
+    for e, rec in changes:
+        if not rec:
+            continue
+        steps = [s for s in rec.get("steps") or [] if isinstance(s, dict)]
+        for end in end_blocks(rec):
+            f = end.get("factory") if isinstance(end, dict) else None
+            if not isinstance(f, str):
+                continue
+            names = ("archive", f"archive:{f}")
+            path = next((s.get("path") for s in steps if s.get("do") in names and s.get("path")), None)
+            out[f] = (e.get("written_at"), path if isinstance(path, str) else None)
+    return out
 
 
 def _setup_todos(requests: dict, closed: set, factory: str) -> int:
@@ -300,9 +335,15 @@ def _release(releases, factory: str):
             "done_at": r.get("done_at"), "source": RELEASES}
 
 
-def factory_block(root: Path, rd: Reader, factory: str, ctx_data: dict) -> dict:
-    rel = _status_rel(root, factory)
-    status = rd.json(rel, required=True)
+def factory_block(root: Path, rd: Reader, factory: str, ctx_data: dict, base: str | None = None,
+                  ended_at=None) -> dict:
+    """The block of one factory, read from its folder (``base``: factories/<name>, or its archive folder once ended)."""
+    base = base or f"factories/{factory}"
+    rels = _status_rels(root, base)
+    statuses = [rd.json(r, required=True) for r in rels]
+    ok = all(st is not None for st in statuses)
+    status = _merge(rels, statuses) if ok else None
+    rel = status["source"] if ok else next(r for r, st in zip(rels, statuses) if st is None)
     rules = _rules(root, factory)
     waiting_items = [it for it in (ctx_data["waiting"] or {}).get("items") or []
                      if isinstance(it, dict) and it.get("factory") == factory and it.get("kind") != "lesson"
@@ -311,18 +352,17 @@ def factory_block(root: Path, rd: Reader, factory: str, ctx_data: dict) -> dict:
     order = {x["number"]: i for i, x in enumerate(ctx_data["needs_you"]) if x.get("number")}
     nums = sorted((it["number"] for it in waiting_items), key=lambda n: order.get(n, len(order)))
     agents = [_agent_row(a) for a in ctx_data["agents"] if a.get("factory") == factory]
-    tasks = [t for t in (status or {}).get("tasks") or [] if isinstance(t, dict)]
+    tasks = (status or {}).get("tasks") or []
     building = [t.get("id") for t in tasks if t.get("stage") == "build"]
     blocked = [t.get("id") for t in tasks if t.get("blocked")]
-    ok = status is not None
     return {
         "name": factory, "kind": "factory", "source": rel, "readable": ok,
         "written_at": status.get("written_at") if ok else None,
         "state": status.get("state") if ok else None,
         "reason": status.get("reason") if ok else None,
-        "open_work": _open_work(root, factory, status) if ok else 0,
-        "run_deadline": _run_deadline(root, factory, rules),
-        "ended_at": _ended_at(ctx_data["changes"], factory),
+        "open_work": _open_work(root, base, status) if ok else 0,
+        "run_deadline": _run_deadline(root, base, rules),
+        "ended_at": ended_at,
         "setup_todos_open": _setup_todos(ctx_data["requests"], ctx_data["closed"], factory),
         "goal": _goal(status, rules) if ok else None,
         "stuck": _stuck(ctx_data["flow"], factory),
@@ -336,7 +376,7 @@ def factory_block(root: Path, rd: Reader, factory: str, ctx_data: dict) -> dict:
             "in_progress": {"count": len(building), "items": building, "source": rel},
             "blocked": {"count": len(blocked), "items": blocked, "source": rel},
         },
-    }
+    }, list(zip(rels, statuses))
 
 
 def _threads(agents: list, ns: dict) -> dict:
@@ -375,13 +415,14 @@ def _health_agents(agents: list) -> list:
 
 
 def _readings(statuses: dict, leads: dict) -> list:
-    """The newest reading in each lead's status file, against the 85% line."""
+    """The newest reading in each factory's lead status files (every area's), against the 85% line."""
     out = []
-    for factory, (rel, status) in statuses.items():
-        rows = [r for r in (status or {}).get("readings") or [] if isinstance(r, dict) and r.get("at")]
+    for factory, files in statuses.items():
+        rows = [(rel, r) for rel, status in files for r in (status or {}).get("readings") or []
+                if isinstance(r, dict) and r.get("at")]
         if not rows or not leads.get(factory):
             continue
-        r = max(rows, key=lambda x: str(x["at"]))
+        rel, r = max(rows, key=lambda x: str(x[1]["at"]))
         vals = {k: _num(r.get(k)) for k in ("memory", "cpu", "disk")}
         out.append({"factory": factory, "role": leads[factory], "at": r["at"], **vals, "line": READING_LINE,
                     "over": [k for k, v in vals.items() if v is not None and v >= READING_LINE], "source": rel})
@@ -461,10 +502,20 @@ def build(ctx, ns: dict, requests: dict, notes: list) -> dict:
     factories = [f for f in ns.get("factories") or [] if isinstance(f, str)]
     blocks, statuses = [], {}
     leads = {a.get("factory"): a.get("role") for a in agents if a.get("kind") == "lead"}
+    ends = _ends(changes)
     for f in factories:
-        b = factory_block(root, rd, f, data)
+        ended_at, archived = ends.get(f, (None, None))
+        if archived and (root / "factories" / f).is_dir():
+            ended_at, archived = None, None  # made again after an earlier end: a running factory
+        b, statuses[f] = factory_block(root, rd, f, data, archived, ended_at)
         blocks.append(b)
-        statuses[f] = (b["source"], rd.cache.get(b["source"]))
+    # An ended factory leaves nightshift.yaml; its block stays, read from its archive folder.
+    # page.json keeps it with ended_at, and the page drops it 7 days after (D1: no clock here).
+    for f, (ended_at, archived) in sorted(ends.items(), key=lambda x: (str(x[1][0]), x[0])):
+        if f in factories:
+            continue
+        b, statuses[f] = factory_block(root, rd, f, data, archived, ended_at)
+        blocks.append(b)
     threads = _threads(agents, ns)
     blocks.append({"name": "orchestrator", "kind": "orchestrator", "source": AGENTS,
                    "readable": agents_file is not None,

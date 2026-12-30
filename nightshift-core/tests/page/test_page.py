@@ -328,3 +328,96 @@ def test_doc_edits_open_the_newest_report(p):
     p.md("reports/2026-12-31-2.md", {"date": "2026-12-31"})
     _, page = rebuild(p.root)
     assert page["needs_you"][-1]["command"] == "show report 2026-12-31"
+
+
+def ended(p, factory, archived=True, remove=False, at=None):
+    """The files a real end leaves: the change file in the project's changes/ with its end block and its
+    archive step's path, the change ledger event, the factory folder moved to archive/, and nightshift.yaml
+    without the factory."""
+    cid = p.rid()
+    folder = f"archive/{factory}-2026-12-29"
+    steps = [{"do": f"report{':' + factory if remove else ''}", "by": "ns", "step": "...", "done_at": ago(days=1)},
+             {"do": f"archive{':' + factory if remove else ''}", "by": "ns", "step": "...",
+              **({"done_at": ago(days=1), "path": folder} if archived else {})}]
+    end = {"factory": factory, "tasks": [], "requests": [], "effects": [], "announcements": [], "schedules": [],
+           "tools": [], "outside": [], "docs": [], "agents": []}
+    fields = {"id": cid, "short": f"end {factory}", "status": "active" if archived else "applying", "steps": steps,
+              **({"remove": {"ends": [end]}} if remove else {"factory": factory, "end": end})}
+    p.md(f"changes/{cid}.md", fields)
+    p.event("change", written=at or ago(days=1), factory=None if remove else factory, change=cid,
+            source=f"file:changes/{cid}.md")
+    if archived:
+        (p.root / folder).parent.mkdir(parents=True, exist_ok=True)
+        (p.root / f"factories/{factory}").rename(p.root / folder)
+        (p.root / "nightshift.yaml").write_text("time_zone: UTC\nthreads_max: 6\nfactories: [website]\n")
+    return cid, folder
+
+
+def test_an_ended_factory_keeps_its_block_from_the_archive(p):
+    p.status("content", state="ended", reason="ended by change", tasks=[{"id": "c/v1/T1", "stage": "build"}])
+    _, folder = ended(p, "content", at=ago(days=1))
+    _, page = rebuild(p.root)
+    assert [b["name"] for b in page["blocks"]] == ["website", "content", "orchestrator"]
+    c = block(page, "content")
+    assert c["ended_at"] == ago(days=1) and c["source"] == f"{folder}/status.json"
+    assert (c["readable"], c["state"], c["icons"]["in_progress"]["items"]) == (True, "ended", ["c/v1/T1"])
+    assert block(page, "website")["ended_at"] is None
+    # No 7-day cut here (D1): eight days on, page.json still holds it and the page drops it at view time.
+    _, later = rebuild(p.root, now=NOW + timedelta(days=8))
+    assert block(later, "content") == c
+    validate(page)
+
+
+def test_an_end_halfway_shows_ended_at_on_the_running_block(p):
+    ended(p, "content", archived=False, at=ago(minutes=20))
+    _, page = rebuild(p.root)
+    c = block(page, "content")
+    assert c["ended_at"] == ago(minutes=20) and c["source"] == "factories/content/status.json"
+    assert [b["name"] for b in page["blocks"]] == ["website", "content", "orchestrator"]
+
+
+def test_a_remove_ends_each_factory_and_a_factory_made_again_runs(p):
+    p.json("factories/website/status.json", {"written_at": ago(minutes=30), "factory": "website", "state": "idle"})
+    ended(p, "content", remove=True)
+    _, page = rebuild(p.root)
+    assert block(page, "content")["ended_at"] == ago(days=1)
+    # The same name made again after its end: a running factory, not an ended one.
+    p.definition("content", {})
+    p.status("content")
+    (p.root / "nightshift.yaml").write_text("time_zone: UTC\nthreads_max: 6\nfactories: [website, content]\n")
+    _, page = rebuild(p.root)
+    c = [b for b in page["blocks"] if b["name"] == "content"]
+    assert len(c) == 1 and c[0]["ended_at"] is None and c[0]["source"] == "factories/content/status.json"
+
+
+def test_a_factory_with_areas_reads_every_area(p):
+    (p.root / "factories/website/status.json").unlink()
+    p.json("factories/website/status-app.json", {
+        "written_at": ago(minutes=10), "factory": "website", "area": "app", "state": "running", "reason": "app work",
+        "tasks": [{"id": "w/v1/T1", "stage": "build", "blocked": True}], "taken": [],
+        "readings": [{"at": ago(minutes=40), "disk": 90}]})
+    p.json("factories/website/status-site.json", {
+        "written_at": ago(minutes=50), "factory": "website", "area": "site", "state": "blocked",
+        "reason": "site waits", "tasks": [{"id": "w/v1/T2", "stage": "build", "blocked": True},
+                                          {"id": "w/v1/T3", "stage": "done"}],
+        "readings": [{"at": ago(minutes=20), "memory": 88}]})
+    _, page = rebuild(p.root)
+    web = block(page, "website")
+    assert web["icons"]["in_progress"]["items"] == ["w/v1/T1", "w/v1/T2"]
+    assert web["icons"]["blocked"]["items"] == ["w/v1/T1", "w/v1/T2"] and web["open_work"] == 2
+    # The oldest written_at, so one quiet area shows; the worst state and its reason.
+    assert (web["written_at"], web["source"]) == (ago(minutes=50), "factories/website/status-site.json")
+    assert (web["state"], web["reason"]) == ("blocked", "site waits")
+    files = {f["path"] for f in page["health_inputs"]["status_files"]}
+    assert {"factories/website/status-app.json", "factories/website/status-site.json"} <= files
+    reading = next(r for r in page["health_inputs"]["readings"] if r["factory"] == "website")
+    assert (reading["source"], reading["over"]) == ("factories/website/status-site.json", ["memory"])
+    validate(page)
+    # One area unreadable: the whole block is unknown, and the file is listed as unreadable.
+    (p.root / "factories/website/status-app.json").write_text("{not json")
+    _, page = rebuild(p.root)
+    web = block(page, "website")
+    assert (web["readable"], web["state"], web["source"]) == (False, None, "factories/website/status-app.json")
+    assert {"path": "factories/website/status-app.json", "readable": False, "written_at": None} \
+        in page["health_inputs"]["status_files"]
+    validate(page)

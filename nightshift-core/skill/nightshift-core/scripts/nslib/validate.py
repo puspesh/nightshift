@@ -287,31 +287,37 @@ def rule_repos(p: Project):
 
     Which roles need repo settings and which options a role takes are schema
     annotations on the role (x-repo-settings, x-tool-options), never names in code.
+    Values of the wrong shape are left to the schema rule.
     """
     repos = set(p.config.get("repos") or [])
-    settings = p.config.get("repo_settings") or {}
+    settings = p.config.get("repo_settings")
+    settings = settings if isinstance(settings, dict) else {}
     for repo in settings:
         if repo not in repos:
-            p.add("names", "nightshift.yaml", f"repo_settings: {repo!r} isn't in repos")
+            p.add("repos", "nightshift.yaml", f"repo_settings: {repo!r} isn't in repos")
     for name, f in p.factories.items():
         d = f["effective"]
-        scopes = [d.get("scope") or {}] + [a.get("scope") or {} for a in d.get("areas") or []]
-        in_scope = {place for scope in scopes for place in scope if place in repos}
-        for tname, t in (d.get("tools") or {}).items():
-            contract = _role_contract(t.get("role") or "")
+        scopes = [d.get("scope")] + [a.get("scope") for a in d.get("areas") or [] if isinstance(a, dict)]
+        in_scope = {place for scope in scopes if isinstance(scope, dict) for place in scope if place in repos}
+        tools = d.get("tools")
+        for tname, t in (tools.items() if isinstance(tools, dict) else []):
+            if not isinstance(t, dict):
+                continue
+            contract = _role_contract(t.get("role") if isinstance(t.get("role"), str) else "")
             if contract.get("x-repo-settings"):
                 for repo in sorted(in_scope - set(settings)):
-                    p.add("names", _f(name, "scope"),
+                    p.add("repos", _f(name, "scope"),
                           f"repo {repo!r} has no repo_settings entry in nightshift.yaml (needed by tool {tname!r})")
             declared = contract.get("x-tool-options") or {}
-            for opt, value in (t.get("options") or {}).items():
+            options = t.get("options")
+            for opt, value in (options.items() if isinstance(options, dict) else []):
                 where = _f(name, f"tools.{tname}.options.{opt}")
                 if opt not in declared:
-                    p.add("names", where, f"{t.get('role')!r} tools take no option {opt!r}")
-                elif declared[opt].get("keys") == "repo":
-                    for repo in (value or {}) if isinstance(value, dict) else []:
+                    p.add("repos", where, f"{t.get('role')!r} tools take no option {opt!r}")
+                elif declared[opt].get("keys") == "repo" and isinstance(value, dict):
+                    for repo in value:
                         if repo not in in_scope:
-                            p.add("names", where, f"{repo!r} isn't a repo in this factory's scope")
+                            p.add("repos", where, f"{repo!r} isn't a repo in this factory's scope")
 
 
 def rule_roles(p: Project):
@@ -805,7 +811,7 @@ def rule_secrets(p: Project):
 RULES = [rule_schema, rule_names, rule_repos, rule_roles, rule_area_overlap, rule_provides, rule_primary,
          rule_principles, rule_models, rule_other_model, rule_actions, rule_registry,
          rule_schedules, rule_lock, rule_secrets]
-RULE_IDS = ["schema", "names", "roles", "area-overlap", "provides", "primary", "principles", "models",
+RULE_IDS = ["schema", "names", "repos", "roles", "area-overlap", "provides", "primary", "principles", "models",
             "other-model", "actions", "auto-effects", "registry", "schedules", "lock", "secrets"]
 
 
@@ -821,7 +827,11 @@ def validate(root, factory: str | None = None, change: str | None = None) -> dic
                 x["path"].startswith(_f(factory)) for x in p.findings):
             raise NotFound(f"no factory {factory!r}")
         for rule in RULES:
-            rule(p)
+            try:
+                rule(p)
+            except Exception as exc:  # noqa: BLE001 - one bad value must not hide the other findings
+                p.add(rule.__name__.removeprefix("rule_").replace("_", "-"), "(validator)",
+                      f"this rule couldn't finish ({type(exc).__name__}); fix the schema findings first")
         hashes = {"(project)": eff.rules_hash(p.config)}
         for name, f in p.factories.items():
             rules = dict(f["effective"])

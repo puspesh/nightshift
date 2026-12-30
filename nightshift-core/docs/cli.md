@@ -153,7 +153,7 @@ Writer: orchestrator. Records which thread holds a role, so answers are routed b
 Writer: orchestrator. Raises the role's lead number from N to N+1 for a replacement (spec, "Replacing a lead"). Exit 3 if the current number isn't N. Result: `lead_number`.
 
 `agents end <role>`
-Writer: orchestrator. Marks an agent ended: the entry stays with state `archived` and `ended_at`, so its start still counts toward `threads_per_day`. An ended agent holds no role (no kind, no writes), and `agents set` refuses to give its role to a new thread: start the new agent under a new role name. Ending twice is a no-op. Exit 3 for the orchestrator or the steward, which don't end. Result: `role`, `state`, `ended_at`.
+Writer: orchestrator. Marks an agent ended: the entry stays with state `archived` and `ended_at`, so its start still counts toward `threads_per_day`. An ended agent holds no role (no kind, no writes), and `agents set` and `agents raise-lead` refuse an ended role, even on the same thread: start the new agent under a new role name. Ending twice is a no-op. Exit 3 for the orchestrator or the steward, which don't end. Result: `role`, `state`, `ended_at`.
 
 `agents remove <role>`
 Writer: orchestrator. Drops the entry, for example an ended agent whose start is before today. Result: `role`.

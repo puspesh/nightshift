@@ -325,4 +325,12 @@ def test_agents_end_keeps_the_entry_and_its_start(run, ns_root):
     code, out = run("--role", "orchestrator", "agents", "set", "coder-1", "--thread", "cmsg_01Coder2",
                     "--model", "opus", "--factory", "development", "--kind", "worker")
     assert code == 3 and "new role name" in out["error"]["message"]
+    code, out = run("--role", "orchestrator", "agents", "set", "coder-1", "--thread", "cmsg_01Coder",
+                    "--model", "opus", "--factory", "development", "--kind", "worker")
+    assert code == 3  # the same thread doesn't bring it back either
+    run("--role", "orchestrator", "agents", "set", "dev-lead", "--thread", "cmsg_01Lead", "--model", "opus",
+        "--factory", "development", "--kind", "lead")
+    run("--role", "orchestrator", "agents", "end", "dev-lead")
+    code, out = run("--role", "orchestrator", "agents", "raise-lead", "dev-lead", "--from", "1")
+    assert code == 3 and "ended" in out["error"]["message"]
     assert run("--role", "orchestrator", "status", "rebuild", "--only", "agents")[0] == 0

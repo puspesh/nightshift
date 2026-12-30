@@ -323,8 +323,8 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
         raise UsageError(f"not a thread id: {thread!r}")
     agents = records.load_agents(ctx.root, include_ended=True)
     entry = next((a for a in agents if a.get("role") == role), None)
-    if entry is not None and entry.get("state") == records.ENDED and entry.get("thread") != thread:
-        # A new start under an ended role would hide the earlier start from the day's count.
+    if entry is not None and entry.get("state") == records.ENDED:
+        # An ended agent stays ended; a new start under its role would hide the earlier start from the day's count.
         raise Refused(f"{role} has ended; start the new agent under a new role name, "
                       f"or `agents remove {role}` once its start no longer counts")
     kind = (role if role in records.NAMED_KINDS else None) or kind or (entry or {}).get("kind") or (
@@ -361,6 +361,8 @@ def agents_raise_lead(ctx, role, from_n):
     entry = next((a for a in agents if a.get("role") == role), None)
     if entry is None:
         raise NotFound(f"no agent {role} in status/agents.json")
+    if entry.get("state") == records.ENDED:
+        raise Refused(f"{role} has ended; an ended lead gets no new lead number")
     if entry.get("kind") not in records.LONG_RUNNING:
         raise UsageError(f"{role} is a {entry.get('kind')}: only long-running roles have lead numbers")
     if int(entry.get("lead_number") or 0) != int(from_n):

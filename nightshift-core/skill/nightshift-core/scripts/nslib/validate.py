@@ -29,7 +29,7 @@ import re
 from pathlib import Path
 from urllib.parse import urldefrag, urljoin
 
-from . import CheckFailed, NeedsOwner, NotFound, UsageError
+from . import CheckFailed, NeedsOwner, NotFound, UsageError, ledger, records
 from . import effective as eff
 from .hashing import digest, digest_file, digest_tree
 from .secrets import scan as scan_secrets
@@ -861,20 +861,17 @@ def _flow_map(d: dict) -> str:
 
 
 def _approved_copies(root: Path) -> dict[str, tuple[str, str]]:
-    """{relative path: (hash of the approved copy, ledger event id)}, the latest per path."""
-    out: dict[str, tuple[str, str, str]] = {}
-    for ev in sorted((root / "ledger").glob("*/*.md")):
-        try:
-            fields, body = eff.split_front_matter(ev.read_text(encoding="utf-8"))
-        except eff.YamlError:
-            continue
-        if fields.get("kind") != "change":
-            continue
-        when = str(fields.get("written_at") or "")
+    """{relative path: (hash of the approved copy, ledger event id)}, the newest per path.
+
+    ledger.events gives change events oldest first and stops on an unreadable
+    one (exit 1), so a later approval always wins and none is skipped.
+    """
+    out: dict[str, tuple[str, str]] = {}
+    for ev in ledger.events(root, kind="change"):
+        _, body = records.read(Path(root) / ev["path"])
         for rel, text in eff.files_from_body(body).items():
-            if rel not in out or when >= out[rel][2]:
-                out[rel] = (digest(text), str(fields.get("id") or ev.stem), when)
-    return {k: (v[0], v[1]) for k, v in out.items()}
+            out[rel] = (digest(text), str(ev.get("id") or Path(ev["path"]).stem))
+    return out
 
 
 def running_skill_version() -> str | None:

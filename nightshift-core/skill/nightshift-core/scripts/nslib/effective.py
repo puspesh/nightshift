@@ -44,7 +44,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import CheckFailed, NotFound, UsageError
+from . import CheckFailed, NotFound, UsageError, records
 from .hashing import digest
 
 # --------------------------------------------------------------------------
@@ -76,249 +76,26 @@ def factory_dir(root, factory: str) -> Path:
 
 
 # --------------------------------------------------------------------------
-# YAML subset (docs/formats.md). records.py (T4) owns the one parser; until
-# it is on the branch, a private copy keeps this module working.
-
-try:  # pragma: no cover - depends on T4 having landed
-    from .records import parse_yaml as _parse_yaml  # type: ignore
-    from .records import split_front_matter as _split_front_matter  # type: ignore
-except ImportError:  # pragma: no cover - replaced by the import above
-    _parse_yaml = None
-    _split_front_matter = None
+# YAML subset: records.py holds the one parser (docs/formats.md). Its errors
+# are usage errors; in a config file they are findings, so they become YamlError.
 
 
 class YamlError(CheckFailed, ValueError):
-    """A file outside the YAML subset, or not YAML at all (exit code 1)."""
+    """A config file outside the YAML subset, or not YAML at all (exit code 1)."""
 
 
 def parse_yaml(text: str):
-    """The one parser (records.py), with its errors as YamlError: a bad config is a finding (exit 1)."""
-    if _parse_yaml is not None:
-        try:
-            return _parse_yaml(text)
-        except (ValueError, UsageError) as e:
-            raise YamlError(str(e)) from None
-    return _Subset(text).parse()
+    try:
+        return records.parse_yaml(text)
+    except (ValueError, UsageError) as e:
+        raise YamlError(str(e)) from None
 
 
 def split_front_matter(text: str) -> tuple[dict, str]:
-    if _split_front_matter is not None:
-        try:
-            return _split_front_matter(text)
-        except (ValueError, UsageError) as e:
-            raise YamlError(str(e)) from None
-    lines = text.replace("\r\n", "\n").split("\n")
-    if not lines or lines[0].strip() != "---":
-        return {}, text
-    for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
-            fields = _Subset("\n".join(lines[1:i])).parse() or {}
-            if not isinstance(fields, dict):
-                raise YamlError("front matter is not a map")
-            return fields, "\n".join(lines[i + 1:])
-    raise YamlError("front matter has no closing ---")
-
-
-_INT = re.compile(r"^[-+]?[0-9]+$")
-_FLOAT = re.compile(r"^[-+]?([0-9]+\.[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$")
-_KEY = re.compile(r"""^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s"'#\[\]{},:](?:[^:#]|:(?=[^\s,\]}]))*?)\s*:(?:\s+|$)""")
-
-
-class _Subset:
-    """Parser for the YAML subset only. Private: use parse_yaml."""
-
-    def __init__(self, text: str):
-        self.lines = []  # (indent, content, line number)
-        for n, raw in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
-            content = _strip_comment(raw).rstrip()
-            if not content.strip() or content.strip() == "---":
-                continue
-            if "\t" in raw[: len(raw) - len(raw.lstrip())]:
-                raise YamlError(f"line {n}: tab in indentation")
-            indent = len(content) - len(content.lstrip(" "))
-            self.lines.append([indent, content.strip(), n])
-        self.i = 0
-
-    def parse(self):
-        if not self.lines:
-            return None
-        value = self._block(self.lines[0][0])
-        if self.i < len(self.lines):
-            raise YamlError(f"line {self.lines[self.i][2]}: unexpected indentation")
-        return value
-
-    def _block(self, indent):
-        if self.lines[self.i][1].startswith("-") and self.lines[self.i][1][1:2] in ("", " "):
-            return self._list(indent)
-        return self._map(indent)
-
-    def _map(self, indent):
-        out = {}
-        while self.i < len(self.lines):
-            ind, content, n = self.lines[self.i]
-            if ind < indent:
-                break
-            if ind > indent:
-                raise YamlError(f"line {n}: unexpected indentation")
-            if content.startswith("- ") or content == "-":
-                break
-            m = _KEY.match(content)
-            if not m:
-                raise YamlError(f"line {n}: expected 'key: value'")
-            key = _scalar(m.group(1), n) if m.group(1)[0] in "\"'" else m.group(1).strip()
-            if key in out:
-                raise YamlError(f"line {n}: key {key!r} given twice")
-            rest = content[m.end():].strip()
-            self.i += 1
-            if rest:
-                out[key] = _value(rest, n)
-            elif self.i < len(self.lines) and self.lines[self.i][0] > indent:
-                out[key] = self._block(self.lines[self.i][0])
-            elif (self.i < len(self.lines) and self.lines[self.i][0] == indent
-                  and self.lines[self.i][1][:2] in ("- ", "-")):
-                out[key] = self._list(indent)
-            else:
-                out[key] = None
-        return out
-
-    def _list(self, indent):
-        out = []
-        while self.i < len(self.lines):
-            ind, content, n = self.lines[self.i]
-            if ind != indent or not (content.startswith("- ") or content == "-"):
-                if ind > indent:
-                    raise YamlError(f"line {n}: unexpected indentation")
-                break
-            rest = content[1:].strip()
-            if not rest:
-                self.i += 1
-                if self.i < len(self.lines) and self.lines[self.i][0] > indent:
-                    out.append(self._block(self.lines[self.i][0]))
-                else:
-                    out.append(None)
-            elif _KEY.match(rest) and not rest.startswith(("[", "{")):
-                # A map as a list item: its first key sits on the dash's line.
-                self.lines[self.i] = [indent + 2, rest, n]
-                out.append(self._map(indent + 2))
-            else:
-                self.i += 1
-                out.append(_value(rest, n))
-        return out
-
-
-def _strip_comment(line: str) -> str:
-    quote = None
-    for k, ch in enumerate(line):
-        if quote:
-            if ch == quote:
-                quote = None
-            elif ch == "\\" and quote == '"':
-                continue
-        elif ch in "\"'" and (k == 0 or line[k - 1] in " [{,:"):
-            quote = ch
-        elif ch == "#" and (k == 0 or line[k - 1] in " \t"):
-            return line[:k]
-    return line
-
-
-def _value(text: str, n: int):
-    if text[0] in "[{":
-        value, end = _flow(text, 0, n)
-        if text[end:].strip():
-            raise YamlError(f"line {n}: text after a flow value")
-        return value
-    if text[0] in "|>&*!":
-        raise YamlError(f"line {n}: outside the YAML subset ({text[0]})")
-    return _scalar(text, n)
-
-
-def _scalar(text: str, n: int):
-    text = text.strip()
-    if text.startswith('"'):
-        if len(text) < 2 or not text.endswith('"'):
-            raise YamlError(f"line {n}: unclosed quote")
-        try:
-            return json.loads(text)
-        except ValueError:
-            raise YamlError(f"line {n}: bad escape in a quoted string") from None
-    if text.startswith("'"):
-        if len(text) < 2 or not text.endswith("'"):
-            raise YamlError(f"line {n}: unclosed quote")
-        return text[1:-1].replace("''", "'")
-    if text in ("null", "~", "Null", "NULL"):
-        return None
-    if text in ("true", "True", "TRUE"):
-        return True
-    if text in ("false", "False", "FALSE"):
-        return False
-    if _INT.match(text):
-        return int(text)
-    if _FLOAT.match(text):
-        return float(text)
-    return text
-
-
-def _flow(text: str, k: int, n: int):
-    """Parse a flow list or map starting at text[k]; return (value, index after it)."""
-    open_ch = text[k]
-    close_ch = "]" if open_ch == "[" else "}"
-    out = [] if open_ch == "[" else {}
-    k += 1
-    while True:
-        while k < len(text) and text[k] == " ":
-            k += 1
-        if k >= len(text):
-            raise YamlError(f"line {n}: unclosed {open_ch}")
-        if text[k] == close_ch:
-            return out, k + 1
-        if open_ch == "{":
-            m = _KEY.match(text[k:])
-            if not m:
-                raise YamlError(f"line {n}: expected 'key: value' in a flow map")
-            raw = m.group(1)
-            key = _scalar(raw, n) if raw[0] in "\"'" else raw.strip()
-            k += m.end()
-            item, k = _flow_item(text, k, n, close_ch)
-            out[key] = item
-        else:
-            item, k = _flow_item(text, k, n, close_ch)
-            out.append(item)
-        while k < len(text) and text[k] == " ":
-            k += 1
-        if k < len(text) and text[k] == ",":
-            k += 1
-        elif k < len(text) and text[k] == close_ch:
-            continue
-        else:
-            raise YamlError(f"line {n}: expected , or {close_ch}")
-
-
-def _flow_item(text: str, k: int, n: int, close_ch: str):
-    while k < len(text) and text[k] == " ":
-        k += 1
-    if k < len(text) and text[k] in "[{":
-        return _flow(text, k, n)
-    if k < len(text) and text[k] in "\"'":
-        q = text[k]
-        j = k + 1
-        while j < len(text):
-            if text[j] == "\\" and q == '"':
-                j += 2
-                continue
-            if text[j] == q:
-                if q == "'" and text[j + 1:j + 2] == "'":
-                    j += 2
-                    continue
-                break
-            j += 1
-        return _scalar(text[k:j + 1], n), j + 1
-    j = k
-    while j < len(text) and text[j] not in ",]}":
-        j += 1
-    raw = text[k:j].strip()
-    if not raw:
-        raise YamlError(f"line {n}: empty item in a flow value")
-    return _scalar(raw, n), j
+    try:
+        return records.split_front_matter(text)
+    except (ValueError, UsageError) as e:
+        raise YamlError(str(e)) from None
 
 
 # --------------------------------------------------------------------------

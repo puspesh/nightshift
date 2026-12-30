@@ -24,10 +24,14 @@ def root(tmp_path):
     return r
 
 
-def factory(root, ends_when=None, lifetime="temporary", name="launch"):
+def factory(root, ends_when=None, lifetime="temporary", name="launch", targets=None):
     lines = [f"factory: {name}", f"lifetime: {lifetime}"]
     if ends_when is not None:
         lines.append(f"ends_when: {ends_when}")
+    if targets:
+        goals = [{"id": gid, "what": f"made-up goal {gid}", "measure": "a made-up dashboard", "target": t}
+                 for gid, t in targets.items()]
+        lines.append(f"goals: {json.dumps(goals)}")
     (root / f"factories/{name}/factory.yaml").write_text("\n".join(lines) + "\n")
 
 
@@ -87,20 +91,55 @@ def goal(value, target, at, gid="G1"):
 
 
 def test_goal_is_met_when_its_latest_reading_reaches_the_target(root, capsys):
-    factory(root, "{goal_met: G1}")
+    factory(root, "{goal_met: G1}", targets={"G1": ">= 100 signups", "G2": ">= 1"})
     status(root, goals=[goal(120, 100, "2026-12-29T09:00:00Z"), goal(80, 100, "2026-12-30T09:00:00Z"),
                         goal(500, 100, "2026-12-30T09:30:00Z", gid="G2")])
     code, out = run(root, "launch", capsys=capsys)
     assert code == 0 and out["met"] is False and out["ends_when"] == "goal_met"
-    assert out["evidence"] == "G1 reads 80 of target 100, measured 2026-12-30T09:00:00Z"  # the latest, not the best
+    # the latest reading, not the best one
+    assert out["evidence"] == "G1 reads 80 against its target >= 100 signups, measured 2026-12-30T09:00:00Z"
     status(root, area="web", goals=[goal(101, 100, "2026-12-30T09:45:00Z")])  # a later reading in another area
     code, out = run(root, "launch", capsys=capsys)
-    assert out["met"] is True and "101 of target 100" in out["evidence"]
+    assert out["met"] is True and "101 against its target >= 100 signups" in out["evidence"]
     condition_validator().validate(out["condition_met"])
 
 
+@pytest.mark.parametrize("target, value, met", [
+    (">= 99.9%", 99.9, True), (">= 99.9%", 99.8, False),
+    ("> 10", 10, False), ("> 10", 11, True),
+    ("< 1 day", 0.5, True), ("< 1 day", 1, False), ("< 1 day", 3, False),
+    ("<= 2 hours", 2, True), ("<= 2 hours", 2.5, False),
+    ("= 0 open incidents", 0, True), ("= 0 open incidents", 1, False),
+    ("\u2265 1,000 readers", 1000, True), ("\u2264 5", 6, False),
+])
+def test_the_comparison_comes_from_the_goal_target(root, capsys, target, value, met):
+    factory(root, "{goal_met: G1}", targets={"G1": target})
+    # the reading's own numeric target never decides: a lower-is-better goal at its worst stays unmet
+    status(root, goals=[goal(value, 0, "2026-12-30T09:00:00Z")])
+    code, out = run(root, "launch", capsys=capsys)
+    assert code == 0 and out["met"] is met, out
+    assert f"against its target {target}," in out["evidence"]
+
+
+@pytest.mark.parametrize("target", ["99.9% uptime", "about 100", "fast", "more than 10", ">= ten", ">="])
+def test_an_unreadable_target_is_not_met(root, capsys, target):
+    factory(root, "{goal_met: G1}", targets={"G1": target})
+    status(root, goals=[goal(10**6, 0, "2026-12-30T09:00:00Z")])
+    code, out = run(root, "launch", capsys=capsys)
+    assert code == 0 and out["met"] is False
+    assert out["evidence"].startswith(f"G1's target {target!r} can't be read as a comparison")
+    condition_validator().validate(out["condition_met"])
+
+
+def test_a_goal_the_factory_doesnt_define_is_not_met(root, capsys):
+    factory(root, "{goal_met: G2}", targets={"G1": ">= 1"})
+    status(root, goals=[goal(5, 1, "2026-12-30T09:00:00Z", gid="G2")])
+    code, out = run(root, "launch", capsys=capsys)
+    assert out["met"] is False and out["evidence"].startswith("G2 isn't one of the factory's goals")
+
+
 def test_goal_without_a_reading_is_not_met(root, capsys):
-    factory(root, "{goal_met: G3}")
+    factory(root, "{goal_met: G3}", targets={"G3": ">= 1"})
     status(root, goals=[goal(5, 1, "2026-12-30T09:00:00Z")])
     code, out = run(root, "launch", capsys=capsys)
     assert out["met"] is False and out["evidence"] == "no reading of G3 in the lead's status"
@@ -121,6 +160,16 @@ def test_tasks_done_counts_open_tasks_in_every_area(root, capsys):
     status(root, area="web", tasks=[{"id": "b/v1/T1", "stage": "done", "stage_since": "2026-12-30T09:30:00Z"}])
     code, out = run(root, "launch", capsys=capsys)
     assert out["met"] is True and out["evidence"] == "0 open task(s) of 2 in the lead's status"
+    condition_validator().validate(out["condition_met"])
+
+
+def test_tasks_done_with_no_task_rows_is_not_met(root, capsys):
+    factory(root, "{tasks_done: true}")
+    status(root, tasks=[])
+    status(root, area="web", goals=[])
+    code, out = run(root, "launch", capsys=capsys)
+    assert code == 0 and out["met"] is False
+    assert out["evidence"] == "no task rows in the lead's status, so nothing shows the tasks are done"
     condition_validator().validate(out["condition_met"])
 
 

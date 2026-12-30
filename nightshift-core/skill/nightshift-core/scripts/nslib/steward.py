@@ -1003,21 +1003,25 @@ def _named(name: str, keys: list[str]) -> bool:
     return any(k in low for k in keys)
 
 
-def _default_tip(call, address):
-    """The default branch's tip sha (never listed as a cleanup), read only when an old branch is found."""
+def _default_branch(call, address):
+    """(name or None, tip sha) of the repo's default branch, read through the code host's commit_log, or
+    None when it can't be read (an error, or no tip). A branch on that tip, or of that name, is the default."""
     try:
-        return ((main_line(call(["commit-log", "--repo", address]).get("commits") or []) or [{}])[0]).get("sha")
+        answer = call(["commit-log", "--repo", address])
     except NsError:
         return None
+    tip = ((main_line(answer.get("commits") or []) or [{}])[0]).get("sha")
+    return (answer.get("branch"), tip) if tip else None
 
 
 def check_cleanups(ctx, ns, since):
     """Branches and draft PRs older than 14 days with no open task naming them: one flag listing all.
 
-    Read through the code host's list_branches and list_drafts (and, once an old branch is found,
-    commit_log for the default branch's tip, which is never listed); the factory's base branches
-    aren't listed either.
-    Nothing is deleted: the orchestrator raises one owner to-do with the list (decision D1)."""
+    Read through the code host's list_branches and list_drafts. A protected branch is never listed
+    (decision D3): the repo's default branch (its name and tip, from commit_log, read once an old
+    branch or draft is found) and the factory's base branches. When the default branch can't be read,
+    nothing in that repo is listed and a "can't run" flag names the repo: a protected branch is never
+    guessed. Nothing is deleted: the orchestrator raises one owner to-do with the list (decision D1)."""
     repos, notes = code_repos(ctx, ns)
     if not repos:
         return {"result": "skipped", "detail": "; ".join(notes) or "no factory declares a code host"}, [], {}
@@ -1037,7 +1041,8 @@ def check_cleanups(ctx, ns, since):
             notes.append(f"{r['factory']}: its task store can't be read, so {r['repo']} wasn't checked")
             continue
         _, call = adapter(ctx, "code_host", r["factory"])
-        keep = {b for b in _base_branches(_rules_or_none(ctx, r["factory"]) or {}).values()}
+        keep = set(_base_branches(_rules_or_none(ctx, r["factory"]) or {}).values())
+        found = []  # (branch name, its sha or None, the line)
         for op, argv in (("list_branches", ["list-branches"]), ("list_drafts", ["list-drafts"])):
             try:
                 answer = call(argv + ["--repo", r["address"]])
@@ -1051,18 +1056,26 @@ def check_cleanups(ctx, ns, since):
                 continue
             read += 1
             if op == "list_branches":
-                found = [b for b in answer.get("branches") or []
-                         if b.get("last_commit_at") and b.get("name") not in keep
-                         and records.parse_time(b["last_commit_at"]) < cutoff and not _named(b.get("name"), keys)]
-                tip = _default_tip(call, r["address"]) if found else None
-                for b in found:
-                    if tip is None or b.get("sha") != tip:
-                        old.append((r, f"branch {b.get('name')} (last commit {b['last_commit_at']})"))
+                found += [(b.get("name"), b.get("sha"), f"branch {b.get('name')} (last commit {b['last_commit_at']})")
+                          for b in answer.get("branches") or []
+                          if b.get("last_commit_at") and b.get("name") not in keep
+                          and records.parse_time(b["last_commit_at"]) < cutoff and not _named(b.get("name"), keys)]
             else:
-                for d in answer.get("drafts") or []:
-                    when = d.get("updated_at")
-                    if when and records.parse_time(when) < cutoff and not _named(d.get("branch"), keys):
-                        old.append((r, f"draft PR {d.get('number')} on {d.get('branch')} (updated {when})"))
+                found += [(d.get("branch"), None, f"draft PR {d.get('number')} on {d.get('branch')} "
+                                                  f"(updated {d.get('updated_at')})")
+                          for d in answer.get("drafts") or []
+                          if d.get("updated_at") and d.get("branch") not in keep
+                          and records.parse_time(d["updated_at"]) < cutoff and not _named(d.get("branch"), keys)]
+        if not found:
+            continue
+        default = _default_branch(call, r["address"])
+        if default is None:
+            flags.append(_flag("cleanups", f"can't run: {r['repo']}'s default branch can't be read",
+                               f"nothing in {r['repo']} was listed, so the default branch is never guessed "
+                               "(code host commit_log)", r["factory"]))
+            continue
+        name, tip = default
+        old += [(r, line) for b, s, line in found if (name is None or b != name) and s != tip]
     if old:
         factories = {r["factory"] for r, _ in old}
         listed = [f"{r['repo']}: {what}" for r, what in old]

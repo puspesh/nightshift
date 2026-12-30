@@ -60,7 +60,7 @@ def test_old_branch_and_draft_with_no_open_task_are_one_request(project):
 
 
 def test_one_request_is_raised_and_a_second_run_reuses_it(project):
-    host(project, branches=[branch("spike/old-idea", "2")])
+    host(project, branches=[branch("spike/old-idea", "2")], commits=[commit(sha("1"), [sha("0")], OLD)])
     c = ctx(project)
     _, flags, _ = steward.run_checks(c, ["cleanups"])
     assert steward.raise_requests(c, flags) == 1
@@ -77,7 +77,8 @@ def test_an_open_task_naming_the_branch_or_draft_keeps_it_quiet(project):
     task(project, "steward-full/v1/T6")
     task(project, "fix-login/v1/T2", stage="done")  # a done task names nothing
     host(project, branches=[branch("task/steward-full-t6", "2"), branch("task/fix-login-t2", "4")],
-         drafts=[{"number": 9, "branch": "Task/Steward-Full-T6", "updated_at": OLD}])
+         drafts=[{"number": 9, "branch": "Task/Steward-Full-T6", "updated_at": OLD}],
+         commits=[commit(sha("1"), [sha("0")], OLD)])
     entry, flags = only(project)
     assert [f["what"] for f in flags] == [
         f"1 branch(es) and draft PR(s) older than 14 days with no open task: app: branch task/fix-login-t2 "

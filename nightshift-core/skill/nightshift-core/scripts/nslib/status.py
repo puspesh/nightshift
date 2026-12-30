@@ -256,25 +256,44 @@ def build_schedules(ctx, notes, findings) -> dict:
     return {"schedules": out}
 
 
+def tool_key(tool: dict) -> str | None:
+    """What a factory's tool is behind its name: its service role, or ``connector:<name>``.
+
+    tools.json is keyed by this, so two factories that name a tool the same never
+    share an entry, and two names for one service share theirs.
+    """
+    if not isinstance(tool, dict):
+        return None
+    if tool.get("role"):
+        return tool["role"]
+    if tool.get("connector"):
+        return f"connector:{tool['connector']}"
+    return None
+
+
 def build_tools(ctx, notes) -> dict:
     ns = _nightshift(ctx)
     prev = {t.get("name"): t for t in
             (records.read_json(_status_dir(ctx) / "tools.json", {}) or {}).get("tools", [])}
-    found = {}
+    found, used_by = {}, {}
     for role, adapter in (ns.get("services") or {}).items():
         if adapter is not None:
             found.setdefault(role, role)
     for f in ns.get("factories") or []:
         eff = _effective(ctx, f, notes)
-        for name, tool in ((eff or {}).get("tools") or {}).items():
-            if isinstance(tool, dict):
-                found.setdefault(name, tool.get("role"))
+        for tname, tool in ((eff or {}).get("tools") or {}).items():
+            key = tool_key(tool)
+            if key:
+                found.setdefault(key, tool.get("role"))
+                used_by.setdefault(key, []).append(f"{f}:{tname}")
     out = []
     for name in sorted(found):
         old = prev.get(name, {})
         entry = {"name": name}
         if found[name]:
             entry["role"] = found[name]
+        if used_by.get(name):
+            entry["used_by"] = sorted(used_by[name])
         entry.update({k: old.get(k) for k in ("last_success_at", "last_error_at", "last_error")})
         out.append(entry)
     return {"tools": out}
@@ -397,9 +416,20 @@ def agents_remove(ctx, role):
     return {"role": role}
 
 
-def tool_result(ctx, name, ok, error=None):
-    """Record one use of a tool: success, or the error kind and a short reason."""
+def tool_result(ctx, name, ok, error=None, factory=None):
+    """Record one use of a tool: success, or the error kind and a short reason.
+
+    ``name`` is a tools.json key (a service role or ``connector:<name>``), or with
+    ``factory`` that factory's tool name, which is looked up to its key.
+    """
     _orchestrator(ctx)
+    if factory is not None:
+        records.check_name(factory, "factory")
+        notes: list[str] = []
+        tool = ((_effective(ctx, factory, notes) or {}).get("tools") or {}).get(name)
+        if tool_key(tool) is None:
+            raise NotFound(f"factory {factory} has no tool {name!r}" + (f" ({notes[0]})" if notes else ""))
+        name = tool_key(tool)
     path = _status_dir(ctx) / "tools.json"
     data = records.read_json(path, {"tools": []}) or {"tools": []}
     entry = next((t for t in data.get("tools", []) if t.get("name") == name), None)
@@ -514,8 +544,9 @@ def cli(argv, ctx) -> dict:
         g = p.add_mutually_exclusive_group(required=True)
         g.add_argument("--ok", action="store_true")
         g.add_argument("--error")
+        p.add_argument("--factory")
         a = records._parse(p, rest)
-        return tool_result(ctx, a.name, a.ok, a.error)
+        return tool_result(ctx, a.name, a.ok, a.error, a.factory)
     if sub == "write":
         p = records._parser("status write")
         p.add_argument("--factory", required=True)

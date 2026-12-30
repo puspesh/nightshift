@@ -106,10 +106,10 @@
       "pattern": "^[A-Za-z0-9_./-]+\\.ya?ml$"
     },
     "setup": {
-      "description": "Extra to-dos this type needs, keyed by service:<role> or trigger:<kind>. Raised only when that service or trigger is used. Adapters bring their own steps; these are additions.",
+      "description": "Extra to-dos this type needs, keyed by service:<role>, trigger:<kind> or tool:<name> (a tools entry, such as a connector that needs a sign-in). Raised only when that service, trigger or tool is used. Adapters bring their own steps; these are additions.",
       "type": "object",
       "propertyNames": {
-        "pattern": "^(service|trigger):[a-z_]+$"
+        "pattern": "^((service|trigger):[a-z_-]+|tool:[a-z][a-z0-9_]*(-[a-z0-9_]+)*)$"
       },
       "additionalProperties": {
         "type": "array",

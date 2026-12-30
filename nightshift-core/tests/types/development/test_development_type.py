@@ -99,12 +99,14 @@ def test_self_hosting_factory_matches_factory_schema():
 
 
 def test_bare_type_validates(ns_root):
-    """A factory.yaml with only its name: the type alone is a complete definition."""
+    """A factory.yaml with only its name: the type alone is a complete definition, except that
+    its plans are approved by merge, so a real factory must put a repo in its area's scope."""
     write(ns_root / "nightshift.yaml", (FIX / "nightshift.yaml").read_text()
           .replace("factories: [nightshift-dev]", "factories: [dev]"))
     write(ns_root / "principles.md", PROJECT_PRINCIPLES + "\n")
     pin(ns_root, "dev", "factory: dev\n")
-    assert v.validate(ns_root)["findings"] == []
+    assert [f["message"] for f in v.validate(ns_root)["findings"]] == [
+        "plan_home approved_by merge needs a repo in area 'code''s scope"]
 
 
 def test_effective_base_branch_is_a_tool_option(self_hosting):

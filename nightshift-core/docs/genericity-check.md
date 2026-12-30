@@ -42,6 +42,8 @@ One more walk, because it is the hardest case for a core built around merges: **
 | 7 | Two record fields are named after a code host object: `source.kind: pr` and `plan_prs` in `status/waiting.json`. They follow the spec. A plan or approval that the owner gives by a step in another kind of service can't be cited the same way. | `schemas/records/common.json`, `schemas/records/waiting.json`, `nslib/status.py`, `nslib/ledger.py` | Decide with the spec's owner before changing: a generic source for "the owner's step in an outside service" (service role, object id, version), with `pr` kept as the code host's form. Until then a non-code factory uses `card`, `message` and `url`, which cover the sketches. | No |
 | 8 | The validator accepts a plan home that can never be approved: `approved_by: merge` with `where: project_files`, or with `where: repo` in a factory that has no repo in scope and no code host. | `nslib/validate.py`, `schemas/config/factory-type.schema.json` | `approved_by: merge` needs `where: repo`, a repo in the area's scope and a tool with the `code_host` role. | No |
 
+Fixed since (the small fixes in the work plan): gaps 1, 2, 4, 5 and 8, and the intake example, by items 10 to 15, and their tests in tests/sketches/ no longer carry an xfail mark. Gap 3 is item 9 (its own PR). Gaps 6 and 7 stay open for stage 2.
+
 Carried from the wave 1 gate and still open for stage 2: `incident.rollback_window` is one effect's setting kept in the shared definition (S15 moves it to per-effect settings).
 
 A trivial one for the same fix thread: the example in `schemas/records/intake.json` links to a code host by name. Use an `example.com` address.

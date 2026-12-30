@@ -85,7 +85,54 @@ def read_table(text: str) -> list[dict]:
     raise UsageError("no task table under '## Tasks' with the header | " + " | ".join(HEADER) + " |")
 
 
-def check_table(rows: list[dict], globs_overlap, kinds=KINDS) -> list[dict]:
+def split_touch(entry: str, places) -> tuple[str | None, str]:
+    """(place, path) for a touches entry: ``<place>:<path>``, or a bare path (place None)."""
+    place, sep, path = entry.partition(":")
+    if sep and place in (places or ()):
+        return place, path
+    return None, entry
+
+
+def touches_overlap(a: str, b: str, globs_overlap, places=()) -> bool:
+    """Two touches overlap when they can name one path in one place (a bare path is in any place)."""
+    pa, xa = split_touch(a, places)
+    pb, xb = split_touch(b, places)
+    return (pa is None or pb is None or pa == pb) and globs_overlap(xa, xb)
+
+
+def check_limits(rows: list[dict], scope: dict, provides, glob_within) -> list[dict]:
+    """Touches inside the area's scope, and other factories' names they really provide.
+
+    ``scope`` maps a place to its patterns (None: touches aren't checked); with
+    more than one place, each touch names its place. ``provides(factory)`` is that factory's provides list, or
+    None if there is no such factory.
+    """
+    findings = []
+    places = list(scope or {})
+    for r in rows:
+        rid = r["id"] or "?"
+        for entry in _list(r["touches"]) if scope is not None else []:
+            place, path = split_touch(entry, places)
+            if place is None:
+                if len(places) != 1:
+                    findings.append({"row": rid, "problem": f"touch {entry!r} must name its place "
+                                                            f"(<place>:<path>, places {', '.join(places) or 'none'})"})
+                    continue
+                place = places[0]
+            if not any(glob_within(path, pat) for pat in scope.get(place) or []):
+                findings.append({"row": rid, "problem": f"touch {entry!r} is outside the area's scope"})
+        for dep in _list(r["depends"]):
+            if PROVIDED.match(dep):
+                other, name = dep.split(":", 1)
+                given = provides(other)
+                if given is None:
+                    findings.append({"row": rid, "problem": f"depends on {dep}: no factory {other!r}"})
+                elif name not in given:
+                    findings.append({"row": rid, "problem": f"depends on {dep}: {other} doesn't provide {name!r}"})
+    return findings
+
+
+def check_table(rows: list[dict], globs_overlap, kinds=KINDS, places=()) -> list[dict]:
     """Every refusal in docs/plan-tasks.md, as findings {row, problem}."""
     findings = []
     ids = [r["id"] for r in rows]
@@ -152,7 +199,8 @@ def check_table(rows: list[dict], globs_overlap, kinds=KINDS) -> list[dict]:
         for b in keyed[i + 1:]:
             if reaches(a["id"], b["id"]) or reaches(b["id"], a["id"]):
                 continue
-            hits = [f"{x} and {y}" for x in _list(a["touches"]) for y in _list(b["touches"]) if globs_overlap(x, y)]
+            hits = [f"{x} and {y}" for x in _list(a["touches"]) for y in _list(b["touches"])
+                    if touches_overlap(x, y, globs_overlap, places)]
             if hits:
                 add(a["id"], f"touches the same path as {b['id']} with no dependency between them: {hits[0]}")
     return findings
@@ -200,10 +248,14 @@ def _parent_row(row: str, rows: set) -> str | None:
 SAME = ("title", "kind", "size", "touches", "checks", "done_when", "depends", "waits_on")
 
 
-def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_number, extra_kinds=()) -> dict:
+def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_number, extra_kinds=(),
+              scope: dict | None = None, provides=None) -> dict:
     """Create, carry, pause and supersede tasks for plan ``slug`` version ``version``.
 
     ``extra_kinds`` are the factory type's ``task_kinds`` (docs/config.md).
+    ``scope`` (the lead's area scope) and ``provides`` (factory -> its provides,
+    or None) come from the effective rules; without a factory config they are
+    None and only the table itself is checked.
     """
     if not SLUG.match(slug or ""):
         raise UsageError(f"bad slug {slug!r}: lowercase letters, digits and single hyphens")
@@ -214,10 +266,12 @@ def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_numb
         raise NotFound(f"no such plan file: {plan}")
     rows = read_table(path.read_text(encoding="utf-8"))
     try:
-        from nslib.validate import globs_overlap
+        from nslib.validate import glob_within, globs_overlap
     except ImportError:
         raise UsageError("the path overlap check (nslib.validate) isn't installed") from None
-    findings = check_table(rows, globs_overlap, KINDS + tuple(extra_kinds or ()))
+    findings = check_table(rows, globs_overlap, KINDS + tuple(extra_kinds or ()), list(scope or {}))
+    if provides is not None:  # the factory has a config: check against its rules
+        findings += check_limits(rows, scope, provides, glob_within)
     if findings:
         err = CheckFailed(f"{len(findings)} problem(s) in the task table; nothing created")
         err.result = {"findings": findings}

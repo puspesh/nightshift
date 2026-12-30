@@ -113,7 +113,7 @@ Only you start threads. A lead asks with a request of kind `ask-orchestrator` th
 - **Done** reports from leads: check the run record's `result` and its effect checks (`effect open --factory NAME` shows what is still pending), then tell the owner in one line if the work was theirs.
 - **Links across factories**: when one factory's task waits on another's (a `provides` name), you decide the link and tell the waiting lead, which adds it in its task store. When the providing lead reports the task done, tell the waiting lead.
 - **Hand-offs**: a lead hands work off with a request carrying the receiver's fields. Route it as above, write the receiver's intake file, then `ledger append hand-off --set intake=ID --set to_factory=NAME`.
-- **Tool results**: after your own adapter calls, and when a report names a tool problem or success, record it with `status tool-result`.
+- **Tool results**: after your own adapter calls, and when a report names a tool problem or success, record it with `status tool-result`. An agent names a tool by its factory's name for it, so pass `--factory NAME` and it is looked up to what is behind it.
 
 ### Replacing a lead
 

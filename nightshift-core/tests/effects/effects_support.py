@@ -51,7 +51,7 @@ NIGHTSHIFT = {
 
 TYPE = {
     "type": "devtype", "version": "0.1.0", "skill_major": 0, "description": "A made-up type for tests.",
-    "services": {"required": ["code_host"]}, "mode": "hands-on", "lifetime": "always-on",
+    "services": {"required": ["code_host"], "optional": ["host"]}, "mode": "hands-on", "lifetime": "always-on",
     "registry": "registry.yaml",
     "tools": {"code": {"role": "code_host"}},
     "agents": {

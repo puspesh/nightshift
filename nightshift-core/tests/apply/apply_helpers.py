@@ -61,7 +61,11 @@ def make_type(where: Path, **over) -> Path:
     """A factory type folder, as it would sit in the master repo's types/<type>/."""
     tdef = copy.deepcopy(t6.DEV_TYPE)
     tdef["setup"] = {"trigger:schedule": [{"id": "morning-run", "text": "Allow the morning run.",
-                                           "done_check": "The run shows in the schedule list."}]}
+                                           "done_check": "The run shows in the schedule list."}],
+                     "tool:code": [{"id": "code-sign-in", "text": "Sign in to the code tool once.",
+                                    "done_check": "A read through the tool works."}],
+                     "tool:unused": [{"id": "never-raised", "text": "Not in tools, so never raised.",
+                                      "done_check": "-"}]}
     tdef.update(over)
     where.mkdir(parents=True, exist_ok=True)
     (where / "roles").mkdir(exist_ok=True)

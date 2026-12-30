@@ -18,7 +18,16 @@
         "type": "object",
         "properties": {
           "name": {
-            "$ref": "common.json#/$defs/name"
+            "description": "What the tool is behind a factory's name for it: a service role (code_host), or connector:<name>. So two factories that name a tool the same never share an entry.",
+            "type": "string",
+            "pattern": "^(connector:)?[a-z][a-z0-9_]*(-[a-z0-9_]+)*$"
+          },
+          "used_by": {
+            "description": "The factory tool names behind which it is used, as <factory>:<tool name>.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "role": {
             "type": "string",

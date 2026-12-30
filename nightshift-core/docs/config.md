@@ -45,11 +45,11 @@ A type is a reusable factory: its defaults for every shared field, plus fields o
 | `type`, `version`, `description` | Name, version and one line. |
 | `skill_major` | The core skill major version the type is written for. |
 | `services` | Service roles it uses (`required`, `optional`). Setup to-dos are built only from these and from the triggers in use. |
-| `plan_home` | Where plans live and what approves them: `{where: repo, path: "docs/plans/{slug}/", approved_by: merge}` or `{where: project_files, path: "plans/{slug}/v{version}/", approved_by: card}`. |
+| `plan_home` | Where plans live and what approves them: `{where: repo, path: "docs/plans/{slug}/", approved_by: merge}` or `{where: project_files, path: "plans/{slug}/v{version}/", approved_by: card}`. `approved_by: merge` needs `where: repo`, a repo in every area's scope, and a tool whose service role has a `merge` operation (the validator's `plan-home` rule), or the plan could never be approved. |
 | `task_kinds` | Optional. Task kinds the type adds to the six every work plan has (docs/plan-tasks.md), such as `draft` for a content type. It can't remove the base ones. `tasks from-plan` accepts these in the `kind` column for this factory's plans. |
 | `principle_pack` | File in the type with its principles, each with an id. |
 | `registry` | File in the type that tightens core effect entries (see Effect registry). |
-| `setup` | Extra to-dos, keyed `service:<role>` or `trigger:<kind>`, raised only when that service or trigger is used. |
+| `setup` | Extra to-dos, keyed `service:<role>`, `trigger:<kind>` or `tool:<name>` (a `tools` entry, such as a connector that needs a sign-in), raised only when that service, trigger or tool is used. |
 
 A type must also give `mode`, `lifetime`, `agents`, `areas`, `envelope`, `actions` and `triggers`, so every factory starts from a complete definition. Role files sit in the type's `roles/` and are named by `agents.<name>.role_file`. Each agent's `kind` is its generic role kind as docs/formats.md defines it; a factory holds only `lead`, `worker` and `reviewer` (the orchestrator's helpers are project-level). Rules key on the kind, never on the agent's name.
 
@@ -101,6 +101,8 @@ A change that mixes directions is a loosening. These annotations are the field-l
 `registry/effect.schema.json` describes one effect type; the core entries are `registry/effects/<name>.yaml` (in the core: `merge_code_pr` and `env_var_change`). The generic effect steps read only these fields: `through` and `executor.operation` (what acts: a service role's adapter operation, or a connector, named as `tools` name them; null for an effect done by hand), `pre_check`, `key`, `search` (the adapter operation that finds an effect by key after a crash, or null: then never retry, ask the owner), `verified_when`, `verifiable`, `undo`, `checker` (never the agent that acted), `release_kind`, `may_duplicate`, `never_auto`.
 
 **A key names one effect, not the object it acts on.** The fields in `key` must tell this occurrence apart from every later effect of the same type on the same object, because a key that was done once is refused for good and an open one blocks its key. So a key adds what makes one occurrence unique: a commit (`merge_code_pr`: `repo`, `pr` and `head_commit`, so two repos never share a key, new commits make a new merge, and a revert is a new PR), or the request that asked for it (`env_var_change`: `variable`, `target` and `request`, so the same variable can be changed again and its undo is its own effect). The key is put inside the effect where the service allows, so `search` can find it.
+
+A core entry applies to a factory only when the factory may use the service role it acts on: its `service` field, else `through.role` (the type's `services`, required or optional, or a `tools` entry's role). So a factory with no code host has no `merge_code_pr`, and one that may use no host has no `env_var_change`. An entry with neither applies to every factory.
 
 `release_kind` is an open name (`deploy`, `rollback`, `post`, `email`, `store`, or `none`), so a new kind of work needs no schema change. Whether one run of an effect is a release is read from its done evidence, not from the entry: a merge whose evidence holds a deploy is a deploy release; a merge into a repo that doesn't deploy has none.
 

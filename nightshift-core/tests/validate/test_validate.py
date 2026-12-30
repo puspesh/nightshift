@@ -50,6 +50,19 @@ def _names_service(s):
     s["nightshift"]["services"]["code_host"] = None
 
 
+def _plan_home_files(s):
+    s["factories"]["dev"]["type"]["plan_home"]["where"] = "project_files"
+
+
+def _plan_home_no_repo(s):
+    s["factories"]["dev"]["type"]["areas"][0]["scope"] = {"code": ["**"]}
+    s["factories"]["dev"]["type"]["scope"] = {"code": ["**"]}
+
+
+def _plan_home_no_merge(s):
+    s["factories"]["dev"]["type"]["tools"]["code"] = {"role": "task_store"}
+
+
 def _repos_missing(s):
     s["nightshift"].pop("repo_settings")
 
@@ -186,6 +199,7 @@ CASES = [
     ("schema", _schema), ("schema", _schema_effective),
     ("names", _names_place), ("names", _names_service),
     ("repos", _repos_missing),
+    ("plan-home", _plan_home_files), ("plan-home", _plan_home_no_repo), ("plan-home", _plan_home_no_merge),
     ("roles", _roles_lead), ("roles", _roles_file), ("roles", _roles_tool), ("roles", _roles_no_reviewer),
     ("area-overlap", _area_inside), ("area-overlap", _area_across), ("area-overlap", _area_outside),
     ("area-overlap", _scope_escape),

@@ -9,8 +9,8 @@ services and triggers its type uses. Where each step comes from:
   entries), plus "choose an adapter" for a service role a factory uses that
   nightshift.yaml hasn't chosen yet;
 - each used service role's adapter: its manifest's ``setup`` steps;
-- the type: its ``setup`` steps keyed ``service:<role>`` or ``trigger:<kind>``,
-  raised only when that service is used or that trigger is switched on.
+- the type: its ``setup`` steps keyed ``service:<role>``, ``trigger:<kind>`` or ``tool:<name>``,
+  raised only when that service is used, that trigger is switched on, or that tool is in tools.
 
 A service role is used when the type requires it, or a ``tools`` entry of
 the factory names it. Every to-do has a ``topic`` (``setup:<scope>:<id>``,
@@ -93,6 +93,9 @@ def _steps(root: Path, factory: str | None) -> list[dict]:
     for kind in kinds:
         for step in setup.get(f"trigger:{kind}") or []:
             add(factory, step, f"type, trigger:{kind}")
+    for tool in rules.get("tools") or {}:
+        for step in setup.get(f"tool:{tool}") or []:
+            add(factory, step, f"type, tool:{tool}")
     urls = [t.get("url") or t.get("name") for t in rules.get("targets") or [] if isinstance(t, dict)]
     if urls:
         add(factory, {"id": "allowlist",

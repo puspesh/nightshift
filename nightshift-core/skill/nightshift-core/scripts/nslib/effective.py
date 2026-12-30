@@ -349,10 +349,30 @@ def type_registry(type_dir: Path, type_def: dict) -> dict:
     return data
 
 
-def merge_registry(core: dict, own: dict) -> dict:
-    """Core entries, tightened by the type's entries for core names, plus the type's own entries."""
-    out = {k: dict(v) for k, v in core.items()}
+def entry_role(entry: dict) -> str | None:
+    """The service role an effect entry acts on: its ``service``, else ``through.role``; None = any factory."""
+    return entry.get("service") or (entry.get("through") or {}).get("role")
+
+
+def service_roles(type_def: dict, rules: dict) -> set[str]:
+    """Service roles a factory may use: the type's required and optional services, and its tools' roles."""
+    services = type_def.get("services") or {}
+    roles = set(services.get("required") or []) | set(services.get("optional") or [])
+    roles |= {t["role"] for t in (rules.get("tools") or {}).values() if isinstance(t, dict) and t.get("role")}
+    return roles
+
+
+def merge_registry(core: dict, own: dict, roles: set | None = None) -> dict:
+    """Core entries, tightened by the type's entries for core names, plus the type's own entries.
+
+    With ``roles`` (service_roles), a core entry applies only when the factory may
+    use the service role it acts on, so a factory with no code host has no merge.
+    """
+    out = {k: dict(v) for k, v in core.items()
+           if roles is None or entry_role(v) is None or entry_role(v) in roles}
     for name, entry in (own or {}).items():
+        if name in core and name not in out:
+            continue  # a tightening of a core entry this factory doesn't get
         if name in out and isinstance(entry, dict) and "name" not in entry:
             merged = out[name]
             for field in ("pre_check", "verified_when"):
@@ -416,7 +436,8 @@ def effective(root, factory: str | None = None, change: str | None = None) -> tu
         else:
             parts = factory_parts(r, factory)
             rules = merge_definition(parts["type"], parts["factory"])
-            rules["effects"] = merge_registry(core_registry(), parts["type_registry"])
+            rules["effects"] = merge_registry(core_registry(), parts["type_registry"],
+                                              service_roles(parts["type"], rules))
     return rules, rules_hash(rules)
 
 

@@ -17,7 +17,7 @@ touches: []  # required unless kind is lead
 deadline: null  # required unless kind is lead
 tools: []  # required
 principles: []  # required; principle ids in force, e.g. P3
-announcements: []  # required; active announcements for this agent (stage 2: always [] in the core)
+announcements: []  # required; ids of the active announcements for this agent, from `announce list --for ROLE` (actions.md, "announce")
 report_to: null  # required; the role it reports to
 model: null
 ---

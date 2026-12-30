@@ -62,6 +62,7 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Releases | `status/releases.json` | the orchestrator (`releases`, `status rebuild`) | `releases.json` |
 | Announcement | `announcements/<id>/announcement.md` | the orchestrator | `announcement.json` |
 | Ack | `announcements/<id>/acks/<thread>.md` | the thread that read it | `ack.json` |
+| Approval rule | `rules/AR-<n>.md` | the orchestrator, applying a change the owner approved, or recording a suspension or the owner's revoke | `rule.json` |
 
 Notes on single records:
 
@@ -75,6 +76,7 @@ Notes on single records:
 - **Steward report.** In the core, `proposals` is always empty; proposals come with stage 2.
 - **status.json.** `readings` (at most 24) and `agents` are optional; `taken` records each intake item taken or rejected, which is how the Queue stage is counted.
 - **Announcement and ack.** See "Announcements" below.
+- **Approval rule.** See "Approval rules" below.
 - **tools.json.** The core fills `tools` only. `relay`, `triage` and `last_alert_test` are filled once those exist in stage 2.
 
 ## Ledger events
@@ -84,7 +86,7 @@ One file per event, never edited, moved or deleted. Every event has `id`, `kind`
 | Kind | Written by | `source` | `hash` | Adds |
 |---|---|---|---|---|
 | `asked` | the orchestrator, when it gives out a number | the card or message that asked | the request's approval hash, else the request file's hash | `number`, `request`, and `card` when it went on a card |
-| `approval` | the orchestrator | the owner's card decision, message, or PR and merge commit | what was approved: content, change or plan hash | `request`, `for`, `approved_by` (`owner` in the core), `hashes` when one card covers several effects |
+| `approval` | the orchestrator | the owner's card decision, message, or PR and merge commit; under a rule, the rule file (`rules/AR-<n>.md`) | what was approved: content, change or plan hash | `request`, `for`, `approved_by` (`owner`, or `AR-<n>` for a plan approved under a rule: then also `conditions` and `sampled`, see "Approval rules"), `hashes` when one card covers several effects |
 | `answer` | the orchestrator | the owner's card decision or message | the answer text | `request`, `answer` |
 | `withdrawn`, `expired` | the orchestrator | the request file | the request file | `request`, `reason` |
 | `change` | the orchestrator | the change file | the change's hash | `change`; the body holds a copy of the approved files |
@@ -95,6 +97,7 @@ One file per event, never edited, moved or deleted. Every event has `id`, `kind`
 | `verified`, `failed`, `unverifiable`, `pending-check` | the checking agent | what it read, such as the live URL or deploy | what it read | the effect fields, `checker`, `evidence`; `pending-check` also `next_check_at` |
 | `numbered` | the orchestrator, through `number give P` (run by `releases`) | the release's `done` or `done-by-owner` event | that event's `hash` | `number` (`P-<n>`), `effect_id` (the release's intent); one per release |
 | `announcement` | the orchestrator, through `announce` | `sent` and `resent`: the announcement file; `ended`: why it ends early, such as the owner's message or the effect that lifts a freeze | the announcement file | `action` (`sent`, `resent` or `ended`), `announcement` (its id); `factory` is the audience's factory, else `null` |
+| `rule` | the orchestrator | `added`, `changed`: the change's ledger event; `suspended`: the bad outcome's evidence; `revoked`: the owner's own card or message | the rule file as written | `action` (`added`, `changed`, `suspended` or `revoked`), `rule` (`AR-<n>`); `change` (the change's id) for `added` and `changed`, `reason` for `suspended` and `revoked`; `factory` is `null` |
 
 All steps of one effect share its `effect_id`, which is the id of its `intent` event. `source` always points to something that can be opened again: an approval cites the card's decision id, the owner's message id, or the PR number and merge commit.
 
@@ -142,6 +145,27 @@ A plan whose home is project files (`plan_home.approved_by: card`) has no merge 
 - **Class.** An end always needs the owner's approval on a card (`class: loosen`), except when the approved definition's `ends_when` is met: then the lead reports it, the orchestrator checks it with `factory end-check`, and the end is a tightening, because it only switches things off. The schema refuses a tightening end whose `condition_met` isn't `met: true`.
 - **Remove block** (`remove`, a project-level change, `factory: null`). `ends`: one end block per factory in nightshift.yaml; `schedules`: every project schedule to switch off, the steward's included; `agents`: the project roles to end, such as the steward; `todos`: the setup to-dos init raised, reversed (`topic` and what to `undo` outside). `/factory remove` always needs the owner's approval: the schema refuses it as a tightening. `nightshift/` and the ledger stay as the record.
 - One change holds an `end` or a `remove` block, never both.
+
+## Approval rules
+
+A rule (AR-n) lets the orchestrator approve a class of similar plans without a card each time. Plans approved by merge prove their own approval, so rules are for plans approved on a card ("Plans approved on a card" above); a rule never approves an effect. Commands: docs/cli.md, "rule".
+
+- **Record.** `rules/AR-<n>.md` (schema `rule.json`): `id`, `covers` (the class of plans, one line), `factories` (names, or `all`), `when` (its conditions), `reviewer` (`fresh_different_model`), `sample` (N), `expires` (a date) and `status` (`active`, `suspended` or `revoked`). Optional `short`.
+- **Policy, the owner's.** A rule is project-level policy, like principles.md. It is added or changed only through a change the owner approves, whose card shows its exact text; lifting a suspension is such a change too. The owner's own word to revoke (a card or message) applies at once, as a tightening: the orchestrator sets `status: revoked` and writes the event citing it, with no change waiting. A suspension also applies at once. No other edit is allowed: the steward's config check finds one.
+- **Conditions.** Each entry of `when` is a kind with a value, checked by code against the frozen plan (`v<N>/`) and its request, never by a factory name. Each kind appears at most once:
+
+  | kind | value | passes when |
+  |---|---|---|
+  | `max_size` | `S`, `M` or `L` | every task's size is at most the value |
+  | `touches_only` | path globs | every task's touches match one of the globs |
+  | `no_new_effect_types` | `true` | every effect type the plan's Effects section names is in the factory's effective registry |
+  | `inside_envelope` | `true` | the plan's envelope table is inside the factory's envelope (the reader `tasks from-plan` uses) |
+  | `trusted_input` | `true` | the plan's input (its intake item, if any) came from a trusted source (intake `trust`) |
+
+  `reviewer: fresh_different_model` passes when a reviewer other than the plan's own reviewer checked the plan, on a model different from both the lead's and the plan reviewer's, read from their run records.
+- **Fixed exclusions.** A rule never covers these, whatever its `when` says; each is checked for every rule, and one the rule's `when` omits is still checked: `plan_only` (the request is `for: plan`); `no_product_decision` (the frozen decisions.md holds no decision that is `major`, `open` or decided by the owner, and design.md has no open decision: product decisions are the owner's, P5); `no_policy_change` (the plan names no change to goals, policy, guardrails, roles or limits, and its touches include none of nightshift.yaml, principles.md, rules/, factory.yaml or policy-kind context docs); `trusted_input`; `inside_envelope`. A plan that fails any of them goes to the owner on a card.
+- **Approval under a rule.** An `approval` event with `approved_by: AR-<n>`, written by the orchestrator only, after `plan check` and `rule check` both pass. It has `for: plan`, the `request`, the plan's `hashes`, and `conditions`: every condition the rule check evaluated (each `when` kind, `reviewer`, and every fixed exclusion; a name that is both a kind and an exclusion is listed once), each with `name`, `result` (`pass`) and `evidence`, as `rule check` printed them. The rule must be `active` and unexpired at the event's time. `sampled` is true on every Nth approval under the rule, counted in ledger order (N is the rule's `sample`); for each the orchestrator raises a request to the owner that needs no answer. `conditions` and `sampled` appear only on approvals under a rule.
+- **Events.** One ledger kind, `rule` (table above): `added` and `changed` when an approved change writes the rule, `suspended` on a bad outcome, `revoked` on the owner's word. Expiry needs no event: `rule check` refuses after `expires`.
 
 ## Files carried by a change
 

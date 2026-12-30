@@ -81,6 +81,7 @@ Library calls other modules share, so there is one of each:
 | `plan freeze`, `plan check` | `nslib.plans` | S4 (card-plans T1) |
 | `flow`, `releases` | `nslib.flow`, `nslib.releases`; exit 9 until they are wired | S2 (status-generators T2 to T4) |
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
+| `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
 | `report`, `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
@@ -335,6 +336,16 @@ Ending a factory is a change, like a pause: `change propose` builds the record, 
 
 `factory end-check NAME`
 Anyone. Reads the factory's effective `ends_when` and says whether it is met: a `date` (met on or after it, in the project's time zone), `goal_met` (the goal's latest reading in the lead's status, compared with the goal's `target` in the definition, such as `>= 99.9%`; a target that can't be read that way is not met) or `tasks_done` (the lead's status has task rows and none is open; no task rows is not met). Writes nothing. Result: `factory`, `temporary`, `met`, `ends_when` (the form), `evidence` (the date and today, the goal reading, or the open task count), `checked_at`; the block an end change carries as `condition_met`. A factory that isn't temporary gives `temporary: false` and `met: false`. Exit 4 if there is no such factory.
+
+### rule (S7)
+
+Approval rules (AR-n): the orchestrator approves a plan under an active rule instead of putting it on a card. Defined here; both commands exit 9 until approval-rules T2 builds them. The rule record, its conditions, the fixed exclusions and the `rule` ledger kind are in docs/formats.md, "Approval rules". A rule's text is added or changed only through `change propose` and the owner's approval, never by these commands.
+
+`rule check --rule AR-n --request ID`
+Writer: orchestrator, before it writes an approval under the rule (after `plan check` passes). Reads `rules/AR-n.md`, the request and its frozen plan (`v<N>/`, from the request's `plan`), and evaluates every condition in the rule's `when`, its `reviewer` condition (D1: from the run records of the plan's lead, its reviewer and a fresh reviewer) and every fixed exclusion, whatever `when` says. Result: `rule`, `request`, `passed` (true when all pass) and `conditions`, each `name`, `result` (`pass` or `fail`) and one line of `evidence`, in the shape an approval under the rule records them. Exit 1 when any fails (`passed` false, the failed names in the message); the plan then goes to the owner on a card. Exit 3 for another role, a rule that isn't `active` or whose `expires` date has passed, a rule whose `factories` doesn't cover the request's factory, or a request that isn't `for: plan`. Exit 4 if there is no such rule, request or frozen plan.
+
+`rule suspend --rule AR-n --reason R --source S`
+Writer: orchestrator, on a bad outcome (a failed acceptance check on a plan approved under it, more than 2 review rounds on one of its tasks, a rollback of one of its effects, or the owner overturning one of its approvals); `--source` is that evidence, in the form `ledger append` takes. Sets the rule's `status` to `suspended` and writes a `rule` event with action `suspended`, `reason` and the source. It applies at once: later `rule check` runs exit 3. Result: `rule`, `event`. Exit 3 for another role or a rule that isn't `active`; 4 if there is no such rule. Lifting a suspension is a change the owner approves (action `changed`); the owner's revoke is recorded by the orchestrator at once, citing the owner's card or message (action `revoked`).
 
 ### Stage 2 (exit 9 in the core)
 

@@ -11,3 +11,15 @@
 - decided_at: 2026-12-30T13:10:00Z
 - supersedes: none
 - source: none
+
+## D2: May a plain reply approve when only one approval is open?
+
+- size: major
+- status: debating
+- options: no, a reply must name the number (replies.md today); yes, when exactly one approval is open and the reply names none
+- choice:
+- why: an approval rule is a product decision (P5), and the second option loosens it (P3). The orchestrator is asking the owner. T7 waits for this.
+- decided_by: owner
+- decided_at:
+- supersedes: none
+- source: reviews/drift-check-2026-12-30.md, finding B1

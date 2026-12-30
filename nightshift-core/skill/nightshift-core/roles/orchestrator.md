@@ -38,7 +38,7 @@ You are the orchestrator: the project coordinator, using this skill. These instr
 
 ### Running ns.py
 
-- The skill is on disk with its scripts. Find it by name, because the folder above it carries an id: `ls ~/.claude/skills/*/*/nightshift-core/scripts/ns.py ~/.claude/skills/*/nightshift-core/scripts/ns.py 2>/dev/null`.
+- The script is `scripts/ns.py` next to the SKILL.md you read (SKILL.md, "Running ns.py", says how to find it).
 - Call it as `python3 <that path> --root /mnt/project-files/nightshift --role orchestrator <command>`. Every command prints one JSON object; read `ok` and `error.code` before going on.
 - If the script can't run, write the record by hand from its template (`templates/records/`) and hand anything that needs a hash or a generated file to a validator thread (replies.md, "If a platform step fails").
 
@@ -88,7 +88,8 @@ A request is a file in `requests/` that an agent wrote with one of the actions i
 - **ask-orchestrator**: answer it from the files, `context/answers.md` or the other factories' status; or route it to the lead that can answer it; or, if nobody below can, put it to the owner as it is, under the same id. A lead asking for workers is handled in "Starting agents".
 - **question, todo, fyi, approval**: check the factory's caps first (actions.md, "Caps"). Past one, leave it queued (`status rebuild` lists it) and tell the asker. Otherwise put it to the owner as replies.md says.
 - **Duplicates**: a request with the same `factory` and `topic` as an open one joins it (actions.md, "Duplicates").
-- **Answers** go back by role (actions.md, "Answers"): write the event, then message the role's current thread from `status/agents.json`. A reusable answer goes into `context/answers.md`, which only you write.
+- **Answers** go back by role (actions.md, "Answers"): write the event, then message the role's current thread from `status/agents.json`, or by the coordinator route when its `thread` is `coordinator`. A reusable answer goes into `context/answers.md`, which only you write.
+- **Setup to-dos with a check**: `setup todos` reports `check_passed` for a to-do that carries a machine check. Raise no to-do whose check already passes. When the check of a raised one passes, withdraw it: `ledger append withdrawn --source file:requests/<id>.md --set request=ID --set reason="check passed: <check_output>"`, close its card or message, and tell the owner in the next batch which to-do closed by itself. Never write an `answer` for it: an answer is always the owner's (replies.md). If a withdrawn to-do's check fails again later, it is not done any more: raise it again as a new request.
 - **Expiry**: when a request's `expires_at` or `useful_until` passes, close its card, write `ledger append expired --source file:requests/<id>.md --set request=ID --set reason=...`, and tell the asker (actions.md, "Expiry").
 
 ### Starting agents
@@ -106,7 +107,8 @@ Only you start threads. A lead asks with a request of kind `ask-orchestrator` th
 
 - `/factory` work follows commands/factory.md. Only you apply changes; a lead or thread that runs `/factory` only writes a proposal.
 - After each applied change, message every live thread of that factory, from `status/agents.json`, with the new policy hash.
-- A tightening applies at once; a loosening waits for the owner's approval of the change's hash (replies.md). An agent's failed effect check that returns `move_back` is a tightening you apply at once.
+- A tightening applies at once; a loosening waits for the owner's approval of the change's hash (replies.md).
+- Scheduled tasks for a change are created or switched by you, or by the role's own thread when you can't (commands/factory.md, the `schedules-off` and `schedules-on` steps). An agent's failed effect check that returns `move_back` is a tightening you apply at once.
 
 ### Finished runs and links
 

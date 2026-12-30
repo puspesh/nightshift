@@ -321,6 +321,38 @@ def rule_repos(p: Project):
                             p.add("repos", where, f"{repo!r} isn't a repo in this factory's scope")
 
 
+def _merges(role) -> bool:
+    """Does this service role's interface have a merge operation (its schema's operations)?"""
+    ops = ((_role_contract(role if isinstance(role, str) else "").get("properties") or {})
+           .get("operations") or {}).get("items") or {}
+    return "merge" in (ops.get("enum") or [])
+
+
+def rule_plan_home(p: Project):
+    """A plan approved by merge lives in a repo every area's scope reaches, through a tool that can merge.
+
+    Otherwise such a plan could never be approved. Which roles merge is read
+    from the role schemas' operations, not named here.
+    """
+    repos = set(p.config.get("repos") or [])
+    for name, f in p.factories.items():
+        home = f["type"].get("plan_home")
+        if not isinstance(home, dict) or home.get("approved_by") != "merge":
+            continue
+        where = _f(name, "type/type.yaml")
+        if home.get("where") != "repo":
+            p.add("plan-home", where, f"plan_home approved_by merge needs where: repo, not {home.get('where')!r}")
+        d = f["effective"]
+        tools = d.get("tools") if isinstance(d.get("tools"), dict) else {}
+        if not any(isinstance(t, dict) and _merges(t.get("role")) for t in tools.values()):
+            p.add("plan-home", where, "plan_home approved_by merge needs a tool whose service role can merge")
+        areas = [a for a in d.get("areas") or [] if isinstance(a, dict)]
+        for label, scope in ([(f"area {a.get('name')!r}", a.get("scope")) for a in areas]
+                             or [("the factory", d.get("scope"))]):
+            if not (isinstance(scope, dict) and any(place in repos for place in scope)):
+                p.add("plan-home", where, f"plan_home approved_by merge needs a repo in {label}'s scope")
+
+
 def rule_roles(p: Project):
     """Every area's lead is a lead agent; role files exist; each lead leads an area."""
     for name, f in p.factories.items():
@@ -809,10 +841,10 @@ def rule_secrets(p: Project):
         p.add("secrets", f"{f['path']}:{f['line']}", f"looks like a secret ({f['kind']})")
 
 
-RULES = [rule_schema, rule_names, rule_repos, rule_roles, rule_area_overlap, rule_provides, rule_primary,
+RULES = [rule_schema, rule_names, rule_repos, rule_plan_home, rule_roles, rule_area_overlap, rule_provides, rule_primary,
          rule_principles, rule_models, rule_other_model, rule_actions, rule_registry,
          rule_schedules, rule_lock, rule_secrets]
-RULE_IDS = ["schema", "names", "repos", "roles", "area-overlap", "provides", "primary", "principles", "models",
+RULE_IDS = ["schema", "names", "repos", "plan-home", "roles", "area-overlap", "provides", "primary", "principles", "models",
             "other-model", "actions", "auto-effects", "registry", "schedules", "lock", "secrets"]
 
 

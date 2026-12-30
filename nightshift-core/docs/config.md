@@ -45,7 +45,7 @@ A type is a reusable factory: its defaults for every shared field, plus fields o
 | `type`, `version`, `description` | Name, version and one line. |
 | `skill_major` | The core skill major version the type is written for. |
 | `services` | Service roles it uses (`required`, `optional`). Setup to-dos are built only from these and from the triggers in use. |
-| `plan_home` | Where plans live and what approves them: `{where: repo, path: "docs/plans/{slug}/", approved_by: merge}` or `{where: project_files, path: "plans/{slug}/v{version}/", approved_by: card}`. |
+| `plan_home` | Where plans live and what approves them: `{where: repo, path: "docs/plans/{slug}/", approved_by: merge}` or `{where: project_files, path: "plans/{slug}/v{version}/", approved_by: card}`. `approved_by: merge` needs `where: repo`, a repo in every area's scope, and a tool whose service role has a `merge` operation (the validator's `plan-home` rule), or the plan could never be approved. |
 | `task_kinds` | Optional. Task kinds the type adds to the six every work plan has (docs/plan-tasks.md), such as `draft` for a content type. It can't remove the base ones. `tasks from-plan` accepts these in the `kind` column for this factory's plans. |
 | `principle_pack` | File in the type with its principles, each with an id. |
 | `registry` | File in the type that tightens core effect entries (see Effect registry). |

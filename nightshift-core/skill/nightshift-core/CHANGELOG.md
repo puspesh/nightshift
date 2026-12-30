@@ -4,6 +4,13 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Control page (plan control-page v1)
+
+- A control page (S6) shows the project on one screen, often a phone: a status line (an open incident first, then setup incomplete, then health problems, else running normally), the top three Needs you items, each factory and the orchestrator as a block with icons, and a Latest feed. Health and the daily report open as side panels, and each factory opens its own page with stage tiles, agents and goals. It reads `nightshift/` live as the viewer, makes no outside request, holds no controls, and shows "unknown", never "ok", for a file it can't read. Its buttons only copy chat commands.
+- `status rebuild` writes `status/page.json` last, with counts, orders and inputs but never a state that depends on the clock. The page decides each block's state, the health problems and the status line when it is viewed, so a lead that went silent after the rebuild still shows as silent. Fields in docs/formats.md, "Control page data".
+- `show <id>` in chat brings an item back: R- and P-numbers, an agent, a task, an incident, a report or `/factory <name> status`. An open request's card goes up again; anything else is posted. Nothing is approved from the page or from `show` (replies.md).
+- The release zip carries `control-page/` with its four sample days, and `--check` refuses a zip without the page. The orchestrator publishes it as a private artifact once a version holding it is approved and in use; the owner allows it once, and later versions republish the same artifact (roles/orchestrator.md, "The control page").
+
 ### Daily report and weekly review (plan daily-report v1)
 
 - `report daily` (S5): the steward writes one report a day to `reports/<date>.md` from records already written, and the orchestrator posts it as written. It has seven parts in order: Needs you (every open request, numbered, with its card or command, never cut); Done since the last report; At risk or blocked (including a merge with no matching approval); Bottleneck; Goals, off track first, judged by each goal's own target; Next; and a Health line with each factory's status age, the steward's last run and one Also line. Outside Needs you it keeps to 15 lines and counts what it cuts. A quiet day is one line, and a source that can't be read shows "unknown". A rerun the same day writes `<date>-2.md` and never overwrites (decision D2).

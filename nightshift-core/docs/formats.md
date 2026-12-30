@@ -52,7 +52,7 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Checkpoint | `agents/<role>/state.md` | the agent that holds the role | `checkpoint.json` |
 | Role file | `type/roles/<role>.md` in a factory type; generic roles in the core skill | the type's author | `role.json` |
 | Brief | none: the opening message to an agent | the lead, or the orchestrator for a new lead | `brief.json` |
-| Steward report | `steward/<date>.md` and `steward/latest.json` (same fields) | the steward | `steward-report.json` |
+| Steward report | `steward/<date>.md`; a later run the same day writes `steward/<date>-2.md`, `-3.md` and so on, and `steward/latest.json` (same fields) is the newest | the steward | `steward-report.json` |
 | Factory status | `factories/<name>/status.json` (`status-<area>.json` with several areas) | that area's lead | `status.json` |
 | Waiting on the owner | `status/waiting.json` | the orchestrator | `waiting.json` |
 | Agents | `status/agents.json` | the orchestrator | `agents.json` |

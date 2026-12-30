@@ -150,6 +150,16 @@ def _source_from_git(type_dir: Path) -> dict | None:
     return src
 
 
+def _source_from_package(type_dir: Path) -> dict | None:
+    """A type taken from a packaged skill: the SOURCE.yaml tools/package.py wrote beside SKILL.md."""
+    for d in list(type_dir.resolve().parents)[:3]:
+        if (d / "SKILL.md").is_file() and (d / "SOURCE.yaml").is_file():
+            src = eff.parse_yaml((d / "SOURCE.yaml").read_text(encoding="utf-8")) or {}
+            if isinstance(src, dict) and src.get("repo") and src.get("commit"):
+                return {k: str(v) for k, v in src.items() if k in ("repo", "commit", "tag")}
+    return None
+
+
 def type_copy(ctx, factory: str, type_dir, source: dict | None = None, change_id: str | None = None,
               excluded=None) -> dict:
     """The files a factory's pinned type copy is made of: type/** plus type.lock.yaml.
@@ -180,7 +190,7 @@ def type_copy(ctx, factory: str, type_dir, source: dict | None = None, change_id
     tdef = eff.parse_yaml(out[f"factories/{factory}/type/type.yaml"]) or {}
     if not isinstance(tdef, dict) or not tdef.get("type") or not tdef.get("version"):
         raise UsageError("type.yaml needs type and version")
-    source = source or _source_from_git(type_dir)
+    source = source or _source_from_package(type_dir) or _source_from_git(type_dir)
     if not source:
         raise UsageError("can't tell where the type comes from: give type_source {repo, commit} "
                          "(the master repo and its commit)")

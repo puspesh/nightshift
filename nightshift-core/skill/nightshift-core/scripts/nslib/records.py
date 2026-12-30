@@ -1118,12 +1118,16 @@ def cli(argv, ctx) -> dict:
         p.add_argument("--set", action="append", default=[])
         a = _parse(p, rest)
         fields, _ = load_input(a.from_path, a.set)
+        # The fields the template says ns.py stamps are stamped here too, as record write does,
+        # so a brief filled from its template passes; the result carries them for the brief.
+        stamps = {"skill": skill_version(), "written_at": now_iso(ctx), "role": ctx.role}
+        fields = {**fields, **{k: v for k, v in stamps.items() if fields.get(k) in (None, "") and v}}
         findings = [{"path": a.from_path, "field": f, "problem": "missing"} for f in missing_fields("brief", fields)]
         if findings:
             err = CheckFailed(f"{len(findings)} finding(s)")
             err.result = {"findings": findings}
             raise err
-        return {"findings": []}
+        return {"findings": [], "stamped": {k: fields[k] for k in stamps if k in fields}}
     if sub == "show":
         if len(rest) != 1:
             raise UsageError("record show needs one id")

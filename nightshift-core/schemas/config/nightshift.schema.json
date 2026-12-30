@@ -137,12 +137,12 @@
       "x-merge": "replace"
     },
     "daily_report": {
-      "description": "The one summary a day (stage 2).",
+      "description": "When the steward generates the daily report, after its daily run.",
       "$ref": "common.schema.json#/$defs/clock",
       "x-merge": "replace"
     },
     "weekly_review": {
-      "description": "Stage 2.",
+      "description": "When the steward generates the weekly review.",
       "$ref": "common.schema.json#/$defs/weekly",
       "x-merge": "replace"
     },

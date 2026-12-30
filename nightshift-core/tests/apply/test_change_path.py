@@ -68,7 +68,7 @@ def test_init_sets_up_and_moves_principles(files):
     for name in ("agents", "waiting", "schedules", "tools"):
         assert (root / "status" / f"{name}.json").is_file()
     sched = records.read_json(root / "status" / "schedules.json")["schedules"]
-    assert [s["role"] for s in sched] == ["steward"]  # the steward's daily run only
+    assert [s["role"] for s in sched] == ["steward", "steward"]  # the daily run and the daily report
     events = ledger.events(root, kind="change")
     assert len(events) == 1
     _, body = records.read(root / events[0]["path"])
@@ -302,3 +302,26 @@ def test_class_and_status_in_the_file_are_not_trusted(files, edit):
     code, err = run(root, "orchestrator", "change", "apply", out["id"])
     assert code == 3, err  # no validator output, or no approval for a loosening
     assert "asks_per_day: 5" in (root / "factories/dev/factory.yaml").read_text()
+
+
+def _steward_schedules(root):
+    return [(s["when"], s["on"]) for s in records.read_json(root / "status/schedules.json")["schedules"]
+            if s["role"] == "steward"]
+
+
+def test_report_schedules_come_with_init_and_with_a_later_change(files):
+    """Init creates the steward's report schedules; a project initialised without one gets it by a change."""
+    root = init_project(files)
+    assert _steward_schedules(root) == [("07:00", True), ("09:00", True)]  # daily run and daily report
+    cfg = records.parse_yaml((root / "nightshift.yaml").read_text())
+    cfg["weekly_review"] = "Mon 09:30"
+    req = write(files.parent / "review.md", {"command": "set weekly_review", "short": "Add the weekly review"},
+                block("nightshift.yaml", records.dump_yaml(cfg)))
+    p = ok(root, "orchestrator", "change", "propose", "--project", "--from", req)
+    assert validate(root, p["id"])[0] == 0
+    steps = [s["do"] for s in read_change(root, p["id"])[0]["steps"]]
+    assert "schedules-off" in steps and "schedules-on" in steps
+    assert p["class"] == "loosen"  # the owner approves it on its card
+    approve(root, p["id"], p["hash"])
+    drive(root, p["id"])
+    assert _steward_schedules(root) == [("07:00", True), ("09:00", True), ("Mon 09:30", True)]

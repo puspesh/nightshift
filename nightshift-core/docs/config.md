@@ -34,7 +34,9 @@ The **effective definition** of a factory is its pinned type with factory.yaml c
 | `commit_author` | when a code host is used | Name and the code host's noreply address. Never a private email. Agent commits add `Nightshift-Run` and `Nightshift-Role` trailers. |
 | `request_expiry` | no | How long a request or card to the owner stays open. Default `7d`. |
 | `stage_wait_limits` | no | Per stage (`in`, `triage`, `queue`, `plan`, `build`, `review`, `waiting_on_owner`): how long work may wait before it shows as stuck. Defaults 5m, 5m, 2h, 4h, 4h, 2h, 4h. A factory may set its own. |
-| `daily_report`, `weekly_review`, `triage`, `relay` | no | Stage 2. Defined now so the format only gains fields later. |
+| `daily_report` | no | When the steward generates the daily report (HH:MM), after its daily run (roles/steward.md). |
+| `weekly_review` | no | When the steward generates the weekly review (`Mon 09:00`: day and HH:MM). |
+| `triage`, `relay` | no | Stage 2. Defined now so the format only gains fields later. |
 
 ## Factory type (type.yaml)
 

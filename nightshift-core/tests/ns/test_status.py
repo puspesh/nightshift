@@ -148,6 +148,35 @@ def test_schedules_and_tools_from_config(run, ns_root, effective_stub):
     assert tools[0]["last_success_at"] is None
 
 
+@pytest.mark.parametrize("removed", [None, "orchestrator-20261230T100000Z-remove"])
+def test_steward_schedules_for_report_and_review(run, ns_root, monkeypatch, removed):
+    """The steward's daily run, daily report and weekly review are three schedules, all off after a remove."""
+    from nslib import apply
+    monkeypatch.setattr(apply, "removed", lambda root: removed)
+    (ns_root / "nightshift.yaml").write_text(
+        "time_zone: UTC\nsteward: \"07:00\"\ndaily_report: \"07:30\"\nweekly_review: \"Mon 08:00\"\n"
+        "factories: []\n")
+    ledger.append(make_ctx(ns_root, role="orchestrator"), "change", factory=None, source="file:changes/x.md",
+                  hash="c" * 64, fields={"change": "orchestrator-20261230T090000Z-init", "policy_hash": "a" * 64})
+    code, out = run("--role", "orchestrator", "status", "rebuild", "--only", "schedules")
+    assert code == 0, out
+    sched = json.loads((ns_root / "status/schedules.json").read_text())["schedules"]
+    assert [(s["id"], s["role"], s["factory"], s["when"], s["on"]) for s in sched] == [
+        ("project:steward:07:00", "steward", None, "07:00", removed is None),
+        ("project:steward:07:30", "steward", None, "07:30", removed is None),
+        ("project:steward:Mon 08:00", "steward", None, "Mon 08:00", removed is None)]
+
+
+def test_no_report_schedules_when_unset(run, ns_root):
+    (ns_root / "nightshift.yaml").write_text("time_zone: UTC\nsteward: \"07:00\"\nfactories: []\n")
+    ledger.append(make_ctx(ns_root, role="orchestrator"), "change", factory=None, source="file:changes/x.md",
+                  hash="c" * 64, fields={"change": "orchestrator-20261230T090000Z-init", "policy_hash": "a" * 64})
+    code, out = run("--role", "orchestrator", "status", "rebuild", "--only", "schedules")
+    assert code == 0, out
+    sched = json.loads((ns_root / "status/schedules.json").read_text())["schedules"]
+    assert [s["id"] for s in sched] == ["project:steward:07:00"]
+
+
 def test_parts_needing_config_skip_with_a_note(run, ns_root, monkeypatch):
     import sys
     import nslib

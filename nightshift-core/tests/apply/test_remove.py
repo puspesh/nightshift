@@ -79,7 +79,7 @@ def test_a_later_init_starts_over_and_switches_the_steward_back_on(tmp_path):
     approve(root, init["change"], init["hash"])
     drive(root, init["change"])
     assert apply_mod.removed(root) is None
-    assert [s["role"] for s in schedules_on(root)] == ["steward"]
+    assert [s["role"] for s in schedules_on(root)] == ["steward", "steward"]
     assert (root / "archive" / "dev-2026-12-30").is_dir()  # the record stays
     code, _ = run(root, "orchestrator", "init", "--from", again)
     assert code == 3  # set up again, so never twice

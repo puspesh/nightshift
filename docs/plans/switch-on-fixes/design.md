@@ -64,7 +64,7 @@ Frozen for version 1 (P7).
 2. `steward run` writes `confirmed` into its report; a test shows an approval confirmed at source listed there.
 3. `agents set --thread coordinator` is accepted and validates; a schedule-run prompt filled for such a role uses the coordinator route; a test shows both.
 4. `setup todos` reports `check_passed` for a to-do whose machine check passes and nothing for an owner-only one; it writes no ledger event; tests show both.
-5. No vendor names outside adapters and types/development (genericity check); `secrets scan` passes; the whole suite passes (`python3 -m pytest -q` in nightshift-core/), output cited in each done report (D5).
+5. No vendor names outside adapters and types/development (genericity check); `secrets scan` passes; the whole suite passes (`python3 -m pytest -q` in nightshift-core/), output cited in each done report (type principle D5).
 
 ## Risks and rollback
 

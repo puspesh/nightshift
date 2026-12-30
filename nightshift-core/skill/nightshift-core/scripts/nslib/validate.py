@@ -328,18 +328,32 @@ def _merges(role) -> bool:
     return "merge" in (ops.get("enum") or [])
 
 
+CARD_PLAN_ROOT = "factories/{factory}/plans/"
+
+
 def rule_plan_home(p: Project):
     """A plan approved by merge lives in a repo every area's scope reaches, through a tool that can merge.
 
     Otherwise such a plan could never be approved. Which roles merge is read
-    from the role schemas' operations, not named here.
+    from the role schemas' operations, not named here. A plan approved on a
+    card lives in project files, under the factory's own plans folder, where
+    plan freeze makes its frozen copy.
     """
     repos = set(p.config.get("repos") or [])
     for name, f in p.factories.items():
         home = f["type"].get("plan_home")
+        where = _f(name, "type/type.yaml")
+        if isinstance(home, dict) and home.get("approved_by") == "card":
+            if home.get("where") != "project_files":
+                p.add("plan-home", where, f"plan_home approved_by card needs where: project_files, "
+                                          f"not {home.get('where')!r}")
+            path = home.get("path")
+            if not (isinstance(path, str) and path.startswith(CARD_PLAN_ROOT) and ".." not in path.split("/")):
+                p.add("plan-home", where, f"plan_home approved_by card needs a path under {CARD_PLAN_ROOT}, "
+                                          f"not {path!r}")
+            continue
         if not isinstance(home, dict) or home.get("approved_by") != "merge":
             continue
-        where = _f(name, "type/type.yaml")
         if home.get("where") != "repo":
             p.add("plan-home", where, f"plan_home approved_by merge needs where: repo, not {home.get('where')!r}")
         d = f["effective"]

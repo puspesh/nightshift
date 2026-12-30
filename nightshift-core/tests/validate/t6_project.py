@@ -110,7 +110,7 @@ CONTENT_TYPE = {
     "services": {"required": [], "optional": []},
     "mode": "hands-on",
     "lifetime": "always-on",
-    "plan_home": {"where": "project_files", "path": "plans/{slug}/v{version}/", "approved_by": "card"},
+    "plan_home": {"where": "project_files", "path": "factories/{factory}/plans/{slug}/", "approved_by": "card"},
     "principle_pack": "principles.md",
     "registry": "registry.yaml",
     "scope": {"drive": ["Content/**"]},

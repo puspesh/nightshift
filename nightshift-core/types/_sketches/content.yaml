@@ -21,7 +21,7 @@ type:
   lifetime: always-on
   plan_home:
     where: project_files
-    path: "plans/{slug}/v{version}/"
+    path: "factories/{factory}/plans/{slug}/"
     approved_by: card
   principle_pack: principles.md
   registry: registry.yaml

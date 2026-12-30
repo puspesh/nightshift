@@ -366,7 +366,7 @@ def test_cli_exit_codes(p, capsys):
     base = ["--root", str(p.root), "--now", iso(NOW)]
     assert ns.main(base + ["--role", "web-lead", "report", "daily"]) == 3
     assert ns.main(base + ["--role", "steward", "report", "daily", "--date", "30-12-2026"]) == 2
-    assert ns.main(base + ["--role", "steward", "report", "weekly"]) == 9  # daily-report T3
+    assert ns.main(base + ["--role", "steward", "report", "weekly", "--week", "2026-W60"]) == 2
     capsys.readouterr()
     assert ns.main(base + ["--role", "steward", "report", "daily"]) == 0
     out = json.loads(capsys.readouterr().out)

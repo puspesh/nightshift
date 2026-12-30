@@ -145,11 +145,11 @@ def test_formats_describes_both_once_in_order():
     assert "`daily-report.json`" in text and "`weekly-review.json`" in text
 
 
-def test_cli_lists_report_daily_and_weekly_exit_9_until_built():
+def test_cli_lists_report_daily_and_weekly():
     cli = (ROOT / "docs" / "cli.md").read_text()
     sec = section(cli, "### report (S5)")
     assert "`report daily [--date D]`" in sec and "`report weekly [--week W]`" in sec
-    assert "Exit 9 until daily-report T2" in sec and "Exit 9 until daily-report T3" in sec
+    assert "until daily-report T2" not in cli and "until daily-report T3" not in cli  # both are built
     assert sec.count("Writer: steward.") == 2
     assert "`report daily`, `report weekly` | `nslib.report`" in cli
     stage2 = section(cli, "### Stage 2 (exit 9 in the core)")

@@ -5,7 +5,7 @@ import json
 import pytest
 
 from nslib import NeedsOwner, NotFound, Refused, UsageError
-from effects_support import HASH_A, HASH_B, ledger, make_rules
+from effects_support import HASH_A, HASH_B, fake_adapter, ledger, project  # noqa: F401 (fixtures)
 
 KEY = "pr=42,head_commit=9f8e7d6,repo=app"
 
@@ -33,7 +33,7 @@ def test_intent_with_approval_writes_event(project, fake_adapter):
     assert ev["approval"] == a and ev["approval_source"] == {"kind": "card", "id": "decision-1"}
     assert ev["hash"] == HASH_A and ev["executor"] == "lead"
     assert ev["source"] == {"kind": "ledger", "id": a}
-    assert ev["pre_check"] == ["reviewed-head"]
+    assert ev["pre_check"] == ["reviewed-head", "checks-passed"]  # from the core registry file
 
 
 @pytest.mark.parametrize(
@@ -118,7 +118,7 @@ def test_auto_needs_current_policy_and_auto_action(project):
 
 
 def test_never_auto_wins_over_actions(project):
-    project.set_rules(make_rules(actions={"env_var_change": "auto"}))
+    project.set_factory({"actions": {"env_var_change": "auto"}})
     with pytest.raises(Refused, match="never auto"):
         project.run("orchestrator", "intent", "env_var_change", "--factory", "dev",
                     "--key", "variable=API_URL,target=site,request=dev-lead-20261230T090000Z-req1", "--content-hash", HASH_A, "--auto", project.policy_hash)

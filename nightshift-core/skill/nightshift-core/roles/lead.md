@@ -116,3 +116,4 @@ Run it on every wake, in this order, and skip a step whose input hasn't changed 
 - If an approval request expires, take the waiting artifact out of the owner's reach as your type's lead file says, and leave the task blocked (actions.md, "Expiry").
 - A failed check moves the action back to approval; report it.
 - When every task is done and checked, close the tasks, set the run record's `result`, report done to the orchestrator, and write your checkpoint.
+- **A temporary factory** (`lifetime: temporary`): at the start of each run, run `factory end-check NAME`. When it says met, report done to the orchestrator, citing the result (its `ends_when`, `evidence` and `checked_at`); ending the factory is the orchestrator's change and the owner's (commands/factory.md). Report each goal's value in `status.json` in the unit of its `target`, since end-check compares the value with the definition's target as written (`< 2 days` is compared in days).

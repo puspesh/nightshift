@@ -323,6 +323,9 @@ def _save_agents(ctx, agents):
 
 
 SETTABLE_KINDS = ("lead", "worker", "reviewer", "steward", "validator")
+# The route word for a role reached by the coordinator route rather than a thread of its own
+# (the orchestrator has none); agents message it with message_coordinator.
+COORDINATOR_ROUTE = "coordinator"
 
 
 def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
@@ -338,8 +341,8 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
         raise UsageError(f"the {role} role is always kind {role}")
     if kind in records.NAMED_KINDS and role != kind:
         raise UsageError(f"only the role named {kind} is kind {kind}")
-    if not re.match(r"^cmsg_[A-Za-z0-9]+$", thread or ""):
-        raise UsageError(f"not a thread id: {thread!r}")
+    if thread != COORDINATOR_ROUTE and not re.match(r"^cmsg_[A-Za-z0-9]+$", thread or ""):
+        raise UsageError(f"not a thread id or {COORDINATOR_ROUTE!r}: {thread!r}")
     agents = records.load_agents(ctx.root, include_ended=True)
     entry = next((a for a in agents if a.get("role") == role), None)
     if entry is not None and entry.get("state") == records.ENDED:

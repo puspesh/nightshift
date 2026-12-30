@@ -89,8 +89,8 @@
     },
     "thread": {
       "type": "string",
-      "pattern": "^cmsg_[A-Za-z0-9]+$",
-      "description": "Thread id that messages are sent to (cmsg_...)."
+      "pattern": "^(cmsg_[A-Za-z0-9]+|coordinator)$",
+      "description": "Where messages to the role go: the id of its thread, or the route word coordinator for a role reached by the coordinator route (the orchestrator has no thread of its own), which agents message with message_coordinator."
     },
     "lead_number": {
       "type": "integer",

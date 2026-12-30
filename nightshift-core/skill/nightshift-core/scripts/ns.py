@@ -58,7 +58,8 @@ TABLE = {
     "factory end-check": "nslib.endcheck",
     "flow": "stage2",
     "releases": "stage2",
-    "report": "stage2",
+    "report daily": "nslib.report",
+    "report": "stage2",  # report weekly: daily-report T3
     "plan": "stage2",
 }
 

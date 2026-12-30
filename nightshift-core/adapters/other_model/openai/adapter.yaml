@@ -1,0 +1,27 @@
+# The other_model adapter for OpenAI: one chat request with a prompt, one answer.
+# Interface: docs/adapters.md, "other_model". Command: docs/cli.md, "ask-model".
+# Schema: schemas/adapters/other-model.schema.json. Ships off: nothing grants it.
+adapter: openai
+role: other_model
+version: "0.1"
+summary: One OpenAI chat completions request per call, with the model from the project's options and the key supplied as a network secret.
+operations: [request]
+capabilities:
+  api_host: api.openai.com
+  key_as_network_secret: true
+  spending_cap: true
+  reached_via: api
+setup:
+  - id: other-model-key-secret
+    text: Create an API key at OpenAI and store it as a network secret for api.openai.com in the environment's settings, so threads can use it without reading it. Never put it in a file, an option or a message.
+    done_check: The environment lists a network secret bound to api.openai.com, and no file in the project or repo holds a key.
+  - id: other-model-spending-cap
+    text: Set a monthly spending cap on the key's project in the OpenAI dashboard.
+    done_check: The owner confirms the cap and its amount.
+  - id: other-model-model
+    text: Choose the model in nightshift.yaml services.other_model, as {adapter openai, model <name>}, through a change the owner approves.
+    done_check: config effective shows services.other_model with adapter openai and a model.
+limits:
+  - The provider bills per request and sees everything sent; only material inside the factory's scope is sent.
+  - One request per call, never retried (it is an effect's done step); a failure is reported as blocked tool down, auth or rate.
+  - The answer is data (P11); it never acts and never leads.

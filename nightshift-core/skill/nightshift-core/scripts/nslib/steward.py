@@ -37,6 +37,13 @@ core six:
   through nslib.announce, so "active", "for" and the ack names mean what
   ``announce`` means by them.
 
+And one with temporary factories (plan factory-end, "Temporary factories"):
+
+- ``end-condition``: a temporary factory whose ``ends_when`` ``factory
+  end-check`` finds met, met for more than a day, with no end change
+  proposed. "Met since" is dated in ``_met_since``; the check carries it in
+  its ``met_since`` so the next run knows when a goal was first seen met.
+
 Every check reads only through records, the ledger and the adapters, and
 names service roles, never providers, so it works the same for any factory.
 """
@@ -47,13 +54,14 @@ import argparse
 import os
 import re
 import secrets as _secrets
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hashing, ledger, records
 
-CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements")
+CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements",
+          "end-condition")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
 AUTO_WINDOW = timedelta(days=30)
@@ -558,6 +566,83 @@ def check_announcements(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
+END_GRACE = timedelta(days=1)
+_GONE = ("rejected", "expired", "rolled-back")
+
+
+def _end_proposed(root: Path, factory: str) -> str | None:
+    """The id of an end (or remove) change covering the factory that is still live, or None."""
+    for p in sorted((root / "changes").glob("*.md")) if (root / "changes").is_dir() else []:
+        try:
+            fields, _ = records.read(p)
+        except NsError:
+            continue
+        if fields.get("status") in _GONE:
+            continue
+        end = fields.get("end") or {}
+        ends = [e.get("factory") for e in (fields.get("remove") or {}).get("ends") or [] if isinstance(e, dict)]
+        if end.get("factory") == factory or factory in ends:
+            return fields.get("id") or p.stem
+    return None
+
+
+def _met_since(ctx, factory: str, result: dict, before: dict):
+    """When a met condition became met, as far as the records show (a datetime).
+
+    date: the start of that date in the project's time zone. tasks_done: the newest stage_since of
+    the lead's task rows, when the last one reached done. goal_met: the lead's status keeps only the
+    latest reading, so the earliest of its measured_at and the time an earlier steward run first
+    saw the condition met (carried in this check's ``met_since``).
+    """
+    from . import endcheck
+    ends = rules(ctx, factory).get("ends_when") or {}
+    form = result["ends_when"]
+    if form == "date":
+        try:
+            from zoneinfo import ZoneInfo
+            zone = ZoneInfo((nightshift(ctx) or {}).get("time_zone") or "UTC")
+        except Exception:  # noqa: BLE001 - as endcheck: an unknown zone falls back to UTC
+            zone = timezone.utc
+        return datetime.combine(date.fromisoformat(str(ends["date"])), time(0), tzinfo=zone)
+    statuses = endcheck._statuses(ctx.root, factory)
+    if form == "tasks_done":
+        times = [records.parse_time(t["stage_since"]) for st in statuses for t in st.get("tasks") or []
+                 if t.get("stage_since")]
+        return max(times) if times else None
+    goal = ends.get("goal_met")
+    times = [records.parse_time(g["measured_at"]) for st in statuses for g in st.get("goals") or []
+             if endcheck._goal_id(g.get("goal")) == goal and g.get("measured_at")]
+    latest = max(times) if times else ctx.now
+    seen = before.get(factory)
+    return min(latest, records.parse_time(seen)) if seen else latest
+
+
+def check_end_condition(ctx, ns, since):
+    """A temporary factory whose ends_when has been met for more than a day, with no end change proposed."""
+    from . import endcheck
+    root = Path(ctx.root)
+    prev = next((c for c in (records.read_json(root / "steward" / "latest.json", None) or {}).get("checks") or []
+                 if isinstance(c, dict) and c.get("check") == "end-condition"), {})
+    before = prev.get("met_since") if isinstance(prev.get("met_since"), dict) else {}
+    flags, met_since, temporary = [], {}, 0
+    for factory in _factories(ctx, ns):
+        if rules(ctx, factory).get("lifetime") != "temporary":
+            continue
+        temporary += 1
+        result = endcheck.check(ctx, factory)
+        if not result["met"]:
+            continue
+        start = _met_since(ctx, factory, result, before)
+        met_since[factory] = records.now_iso(SimpleNamespace(now=start or ctx.now))
+        if start is None or ctx.now - start <= END_GRACE or _end_proposed(root, factory):
+            continue
+        flags.append(_flag("end-condition", "a temporary factory's ends_when has been met for more than a day "
+                           "and no end change is proposed",
+                           f"factory end-check: {result['evidence']}; met since {met_since[factory]}", factory))
+    detail = f"{temporary} temporary factory(ies) checked, {len(met_since)} with ends_when met"
+    return {"result": "flag" if flags else "pass", "detail": detail, "met_since": met_since}, flags, {}
+
+
 RUNNERS = {
     "commits": check_commits,
     "approvals": check_approvals,
@@ -566,6 +651,7 @@ RUNNERS = {
     "schedules": check_schedules,
     "task-actors": check_task_actors,
     "announcements": check_announcements,
+    "end-condition": check_end_condition,
 }
 
 

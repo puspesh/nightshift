@@ -109,6 +109,7 @@ Only you start threads. A lead asks with a request of kind `ask-orchestrator` th
 - After each applied change, message every live thread of that factory, from `status/agents.json`, with the new policy hash.
 - A tightening applies at once; a loosening waits for the owner's approval of the change's hash (replies.md). An agent's failed effect check that returns `move_back` is a tightening you apply at once.
 - Scheduled tasks for a change are created or switched by you, or by the role's own thread when you can't (commands/factory.md, the `schedules-off` and `schedules-on` steps).
+- **Ending a factory and removing nightshift** follow commands/factory.md, "End and remove"; you propose and apply both, and the steps are listed there, not here. Propose an end when the owner asks, or when a temporary factory's lead reports its `ends_when` met (or the steward flags it): the proposal runs `factory end-check` itself, and only a met result makes the end a tightening that applies at once; never take the lead's report as the check. Any other end, and every `/factory remove`, waits for the owner's card, which shows the end block: every open task and where it goes, the requests withdrawn, the pending checks you take over, the schedules and tool grants switched off, the outside to-dos, the docs, announcements and agents. A stopped end or remove finishes with `change resume` on your next wake, from its last recorded step.
 
 ### Finished runs and links
 

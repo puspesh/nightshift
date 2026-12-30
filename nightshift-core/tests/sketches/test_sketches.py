@@ -115,7 +115,7 @@ def test_a_post_published_by_hand_goes_through_the_same_effect_steps(project):
     assert left["open"] == [] and left["unchecked"] == []
 
 
-def test_scenario_2_auto_action_stops_at_the_missing_host_adapter(project):
+def test_scenario_3_auto_rollback_stops_at_the_missing_host_adapter(project):
     """The website's auto rollback passes the generic checks; only the stage 2 adapter is missing."""
     rules = S.ok(project, "orchestrator", "policy", "render", "--factory", "website")
     code, out = S.run(project, "website-lead", "effect", "intent", "rollback_previous", "--factory", "website",
@@ -139,6 +139,23 @@ def test_scenario_6_hand_off_between_factories(project):
     code, _ = S.run(project, "website-lead", "tasks", "update", "launch-post/v1/T1", "--stage", "build",
                     "--lead-number", "1")
     assert code == 3, "another factory's lead can't write this factory's tasks"
+    # The development lead has the release task; the waiting lead writes the link.
+    rel = S.record_file(project, "release.md", {
+        "id": "release-1/v1/T1", "title": "Ship release 1", "kind": "build", "stage": "build", "size": "S",
+        "done_when": ["release notes list the changes"]})
+    S.ok(project, "dev-lead", "tasks", "create", "--factory", "dev", "--from", rel, "--lead-number", "1")
+    links = S.ok(project, "content-lead", "tasks", "link", "launch-post/v1/T1", "--waits-on", "dev:release-1/v1/T1",
+                 "--lead-number", "1")["links"]
+    assert "release-1/v1/T1" in json.dumps(links)
+    # When development reports the release, the orchestrator files a hand-off and records it.
+    item = S.record_file(project, "hand-off.md", {
+        "kind": "hand-off", "intake_kind": "post-request", "source": {"kind": "file", "id": "factories/dev/tasks/release-1__v1__T1.md"},
+        "trust": "trusted", "fields": {"what": "launch post for release 1", "audience": "users", "publish-by": "2027-01-05"},
+        "filed_by": "orchestrator", "received_at": S.NOW, "from_factory": "dev", "from_task": "release-1/v1/T1"})
+    intake = S.ok(project, "orchestrator", "record", "write", "intake", "--factory", "content", "--from", item)
+    S.ok(project, "orchestrator", "ledger", "append", "hand-off", "--factory", "content",
+         "--source", "file:factories/dev/tasks/release-1__v1__T1.md", "--hash", intake["hash"],
+         "--set", f"intake={intake['id']}", "--set", "to_factory=content")
 
 
 def test_scenario_22_one_to_do_per_tool(project):
@@ -178,7 +195,7 @@ def test_steward_skips_the_commit_check_for_a_factory_with_no_code_host(project)
 @pytest.mark.xfail(reason="gap 1: setup to-dos can't be declared for a connector")
 def test_gap_1_setup_to_do_for_a_connector():
     t = S.sketch("content")["type"]
-    t["setup"] = {"connector:design_tool": [{"id": "sign-in", "text": "Sign in to the design tool.",
+    t["setup"] = {"tool:design": [{"id": "sign-in", "text": "Sign in to the design tool.",
                                              "done_check": "A worker opened a design."}]}
     schema_validator(BASE + "schemas/config/factory-type.schema.json").validate(t)
 
@@ -194,3 +211,44 @@ def test_gap_2_policy_lists_only_effects_the_factory_can_do(project):
 def test_gap_3_steward_reads_the_repo_address(project):
     out = S.run(project, "steward", "steward", "check", "--only", "commits")[1]
     assert not [f for f in out["flags"] if "owner/name" in str(f.get("evidence"))]
+
+
+@pytest.mark.xfail(reason="gap 3: the steward's approvals check passes the repo's short name too")
+def test_gap_3_a_plan_merge_is_checked_on_the_code_host(project, monkeypatch):
+    """An approval given by a merge is re-read from the code host, at the repo's address."""
+    from nslib import steward
+
+    asked = []
+
+    def fake_adapter(ctx, role, factory):
+        def call(argv):
+            repo = argv[argv.index("--repo") + 1]
+            asked.append(repo)
+            if "/" not in repo:
+                raise steward.NsError("repo must be owner/name")
+            return {"state": "merged", "merged": True, "merge_sha": "9" * 40}
+        return {}, call
+
+    monkeypatch.setattr(steward, "adapter", fake_adapter)
+    req = S.record_file(project, "plan.md", {
+        "short": "Merge the plan", "kind": "todo", "factory": "dev", "what": "Merge the plan PR",
+        "why": "The merge approves the plan", "urgency": "today", "deadline": None, "safe_default": "not started",
+        "blocks": [], "for": "plan", "evidence": ["pr:7"], "useful_until": "2027-01-06T10:00:00Z"})
+    rid = S.ok(project, "dev-lead", "record", "write", "request", "--factory", "dev", "--from", req)["id"]
+    S.ok(project, "orchestrator", "number", "give", "R", "--for", rid, "--hash", HASH)
+    S.ok(project, "orchestrator", "ledger", "append", "approval", "--factory", "dev",
+         "--source", "pr:7@" + "9" * 40, "--hash", HASH, "--set", f"request={rid}",
+         "--set", "for=plan", "--set", "approved_by=owner")
+    out = S.run(project, "steward", "steward", "check", "--only", "approvals", "--since", "2026-12-30T00:00:00Z")[1]
+    assert "example-owner/app" in asked
+    assert out["to_confirm"] == [], "a merge the code host can show is never left for the steward to read"
+
+
+@pytest.mark.xfail(reason="gap 8: a plan home that can never be approved passes the validator")
+def test_gap_8_a_plan_approved_by_merge_needs_a_repo_and_a_code_host(project):
+    f = project / "factories" / "content" / "type" / "type.yaml"
+    t = yaml.safe_load(f.read_text())
+    t["plan_home"]["approved_by"] = "merge"
+    f.write_text(S.dump(t))
+    S.lock(f.parent.parent, "content")
+    assert S.ok(project, "validator", "config", "validate", "--all")["findings"] != []

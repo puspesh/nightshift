@@ -79,7 +79,8 @@ Library calls other modules share, so there is one of each:
 | `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
 | `announce` | `nslib.announce` | S1 (announcements T2) |
 | `plan freeze`, `plan check` | `nslib.plans` | S4 (card-plans T1) |
-| `flow`, `releases`, `report`, `plan graph` | none in core: exit 9 | stage 2 |
+| `flow`, `releases` | `nslib.flow`, `nslib.releases`; exit 9 until they are wired | S2 (status-generators T2 to T4) |
+| `report`, `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
 
@@ -121,10 +122,13 @@ Result: `events` (id, kind, role, factory, written_at, path), oldest first; with
 
 ### number (T4)
 
-Short numbers the owner types: R- (requests and to-dos), L- (doc edits), P- (releases). Never reused; each is given once in an `asked` ledger event, and the map is always rebuilt from the ledger.
+Short numbers the owner types: R- (requests and to-dos), L- (doc edits), P- (releases). Never reused; each is given once in a ledger event (`asked` for R and L, `numbered` for P), and the map is always rebuilt from the ledger.
 
 `number give R --for ID --hash H [--card ID]`
-Writer: orchestrator. Writes the `asked` event and returns the next free number. Result: `number` (such as `R-88`), `event`. Exit 3 if `--for` already has an R-number (the existing one is in the error message). L-numbers (doc edits) and P-numbers (releases) come with their stage-2 items, so `number give L` and `number give P` exit 9 in the core; `find` and `rebuild` already read all three kinds.
+Writer: orchestrator. Writes the `asked` event and returns the next free number. Result: `number` (such as `R-88`), `event`. Exit 3 if `--for` already has an R-number (the existing one is in the error message). L-numbers (doc edits) come with their stage-2 item, so `number give L` exits 9 in the core; `find` and `rebuild` already read all three kinds.
+
+`number give P --for EFFECT_ID`
+Writer: orchestrator; `releases` calls it for each new release, so it is rarely run by hand. Writes a `numbered` event (docs/formats.md, "Ledger events") for the effect whose intent id is EFFECT_ID, citing its `done` or `done-by-owner` event, and returns the next free P-number. Result: `number` (such as `P-12`), `event`. Exit 3 if the effect already has a P-number (named in the error message) or isn't done; 4 if there is no such effect. Exits 9 until status-generators T3 is merged.
 
 `number find <number>`
 Result: `for`, `hash`, `event`. Exit 4 if never given.
@@ -308,6 +312,18 @@ Writer: a lead of factory F in `status/agents.json`, with its current lead numbe
 `plan check --factory F --slug S --version N --request ID`
 Anyone (the orchestrator runs it before it writes the approval for a plan card). Hashes `v<N>/design.md` and `v<N>/work-plan.md` again and compares them with the request's `hashes` entries `design` and `work-plan`. Result: `matches` (true), `plan`, `request`, `hashes`. Exit 1 when a file changed or the request has no hash for it: `matches` false, `changed` (each `file`, `problem`, and `asked` and `now` hashes), `hashes` (the current ones, for asking again); the approval is void and nothing is written. A change to decisions.md never fails it. Exit 3 if the request isn't `for: plan`, or names another factory or plan version. Exit 4 if there is no such request or no `v<N>/`.
 
+### flow and releases (S2)
+
+Defined here; both exit 9 until status-generators T4 wires them. Formats: docs/formats.md, "Work stages and releases", and `schemas/records/flow.json` and `releases.json`.
+
+`flow`
+Anyone may run it; it only reads records. Writes `status/flow.json` when its content changed and prints that content. Every stage is read from the record its owner writes, the limits from the effective `stage_wait_limits` (as `config effective` reads them), and stage times from run record timelines of the last 7 days, never from a task store. Result: the file's fields (`stages`, `bottleneck`, `factories`) and `written` or `unchanged`. Exit 1 if a record it reads can't be read (naming the file).
+
+`releases`
+Writer: orchestrator, because it gives P-numbers (`number give P`, which writes a `numbered` event) to releases that have none. Writes `status/releases.json` when its content changed and prints that content: the releases of the last 48 hours, newest first. Result: `releases`, `numbered` (the P-numbers given in this run) and `written` or `unchanged`. Exit 3 for another role; 1 if a ledger event can't be read.
+
+`status rebuild` runs both after the other status files once they are wired.
+
 ### Stage 2 (exit 9 in the core)
 
-`flow` (`status/flow.json`), `releases` (`status/releases.json`), `report` (daily report, weekly review), `plan graph`. They are listed so nobody builds them under another name.
+`report` (daily report, weekly review), `plan graph`. They are listed so nobody builds them under another name.

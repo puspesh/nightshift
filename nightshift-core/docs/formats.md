@@ -2,7 +2,7 @@
 
 This file says how nightshift's records are written and where each one lives. The JSON schemas in `schemas/records/` are the authority for fields; this page explains them and does not repeat every field. Each record's format follows the spec's appendix ("Appendix: formats, registry and tables", record formats and status files).
 
-Only the records the core writes are here. Stage-2 records (lesson, doc edit, incident, daily report, weekly review, `flow.json`, `releases.json`, `lessons/seen.json`) are added by the stage-2 items that need them. Announcements and acks (S1) are the first of them, below.
+Only the records the core writes are here. Stage-2 records (lesson, doc edit, incident, daily report, weekly review, `lessons/seen.json`) are added by the stage-2 items that need them. Announcements and acks (S1) were the first of them; the work stages and releases files (S2) follow, below.
 
 ## How a record is stored
 
@@ -24,7 +24,7 @@ Shared types are defined once in `schemas/records/common.json` and referenced fr
 
 - **id**: the writer's role, the UTC time to the second with `Z`, and four random characters from `a-z0-9`, such as `dev-lead-20261230T031207Z-k3fq` (made by `ids.py`). `ns.py` makes it, puts it in the file name and refuses to overwrite an existing file. Ids need no coordination between agents.
 - **hash**: sha256 over normalized bytes, 64 lower-case hex characters (one function, in `hashing.py`). People see its first 4 characters, such as `4f2c`.
-- **typed numbers**: `R-<n>` for requests and to-dos. `L-` (doc edits) and `P-` (releases) come with stage 2. A number is given once, in an `asked` ledger event, and never reused. The number lives in that event, never in the request file.
+- **typed numbers**: `R-<n>` for requests and to-dos, `P-<n>` for releases; `L-` (doc edits) comes with stage 2. A number is given once and never reused: an R-number in an `asked` ledger event, a P-number in a `numbered` one. The number lives in that event, never in the request file or in `status/releases.json`, which only shows it.
 - **task id**: `<slug>/v<N>/T<n>`, with `.n` for a split (`pricing-toggle/v2/T3.1`). The slug is lower-case letters, digits and single hyphens. Where a task id is a file name, each `/` becomes `__`: `tasks/pricing-toggle__v2__T3.1.md`.
 - **role kind**: the generic role a named role is: `orchestrator`, `steward`, `validator`, `triage`, `lead`, `worker` or `reviewer`. It is stored in a field called `kind` (in `agents.json`, role files and briefs). A factory may call its lead `editor`; it is still `kind: lead`. Rules key on the role kind, never on the role's name.
 - **source**: something anyone can open again to check a claim: a decision card id, a chat message id, a PR number with a commit, an earlier ledger event, a project file, or a `url` for something read outside, such as a live page or post.
@@ -58,6 +58,8 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Agents | `status/agents.json` | the orchestrator | `agents.json` |
 | Schedules | `status/schedules.json` | the orchestrator | `schedules.json` |
 | Tools | `status/tools.json` | the orchestrator | `tools.json` |
+| Work stages | `status/flow.json` | the orchestrator (`flow`, `status rebuild`) | `flow.json` |
+| Releases | `status/releases.json` | the orchestrator (`releases`, `status rebuild`) | `releases.json` |
 | Announcement | `announcements/<id>/announcement.md` | the orchestrator | `announcement.json` |
 | Ack | `announcements/<id>/acks/<thread>.md` | the thread that read it | `ack.json` |
 
@@ -91,6 +93,7 @@ One file per event, never edited, moved or deleted. Every event has `id`, `kind`
 | `done`, `done-by-owner` | the agent doing the effect; the orchestrator for `done-by-owner`, citing the owner's message | the result, such as the merge commit or object | the content applied | the effect fields and `evidence` |
 | `not-done` | the orchestrator, citing the owner; or the agent whose search was certain (`effect recover`) | the owner's card or message, or the intent | the intent's content | the effect fields and `evidence`; closes an intent whose effect never happened, so a new intent with the same key may go ahead |
 | `verified`, `failed`, `unverifiable`, `pending-check` | the checking agent | what it read, such as the live URL or deploy | what it read | the effect fields, `checker`, `evidence`; `pending-check` also `next_check_at` |
+| `numbered` | the orchestrator, through `number give P` (run by `releases`) | the release's `done` or `done-by-owner` event | that event's `hash` | `number` (`P-<n>`), `effect_id` (the release's intent); one per release |
 | `announcement` | the orchestrator, through `announce` | `sent` and `resent`: the announcement file; `ended`: why it ends early, such as the owner's message or the effect that lifts a freeze | the announcement file | `action` (`sent`, `resent` or `ended`), `announcement` (its id); `factory` is the audience's factory, else `null` |
 
 All steps of one effect share its `effect_id`, which is the id of its `intent` event. `source` always points to something that can be opened again: an approval cites the card's decision id, the owner's message id, or the PR number and merge commit.
@@ -104,6 +107,14 @@ An announcement tells every agent in an audience something for a while, and may 
 - **Events.** One ledger kind, `announcement`, with `action` `sent`, `resent` or `ended` and the announcement's id (table above). The record is never edited: sending, resending and ending are only events.
 - **Active** means sent, `expires_at` in the future and no `ended` event for it. An announcement is **for** an agent when its audience is `all`, the agent's factory or the agent's role, from `status/agents.json`.
 - **Only inform or tighten.** An announcement never loosens a rule, changes a goal or lasts for good. `holds` is the only field a script acts on, and it can only add a refusal.
+
+## Work stages and releases
+
+Two status files that S5 (daily report, weekly review) and S6 (control page) read. Both are generated, never written by hand, and rewritten only when their content changed. Commands: docs/cli.md, "flow and releases".
+
+- **`status/flow.json`.** Per stage, for all factories (`stages`, `bottleneck`) and for each (`factories.<name>`). The eight stages are the keys of `stage_wait_limits` plus `live`: `in`, `triage`, `queue`, `plan`, `build`, `review`, `waiting_on_owner`, `live`. Each stage has `count`, `oldest_wait`, `blocked`, `oldest_blocked_wait`, `limit`, `median`, `finished_24h` and `state`. Times are whole seconds, null when there is nothing to measure; `limit` comes from the effective `stage_wait_limits`, and is null for `live`. Each stage is read from the record its owner writes (intake items, the lead's status.json, run record timelines, status/waiting.json, ledger effect events); blocked is a flag counted in the stage where the item stopped, never a stage. `state` and `bottleneck` follow the field descriptions in the schema.
+- **`status/releases.json`.** `releases`, newest first: each effect with a `done` or `done-by-owner` event in the last 48 hours whose type's `release_kind` isn't `none` and whose done evidence shows a release. Each entry has its P-number, the effect id, `title`, `short`, `kind`, `factory`, `done_at`, the `approval` event or `auto_policy` hash its intent cited, `check` (state from the latest check event, `waiting` until one has a result), `undo`, `limits` (only for a release through a host, from the host adapter's declared capabilities) and `incident`.
+- **P-numbers.** Given once per release by `number give P` inside `releases`, recorded in a `numbered` ledger event (table above), rebuilt from the ledger like R-numbers, never reused. Only the orchestrator runs `releases`, since it writes that event.
 
 ## Plans approved on a card
 

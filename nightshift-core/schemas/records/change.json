@@ -51,6 +51,66 @@
           "approval"
         ]
       }
+    },
+    {
+      "if": {
+        "required": [
+          "remove"
+        ]
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "loosen"
+          },
+          "factory": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "end",
+          "class"
+        ],
+        "properties": {
+          "class": {
+            "const": "tighten"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "end": {
+            "required": [
+              "condition_met"
+            ],
+            "properties": {
+              "condition_met": {
+                "type": "object",
+                "required": [
+                  "met"
+                ],
+                "properties": {
+                  "met": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "not": {
+        "required": [
+          "end",
+          "remove"
+        ]
+      }
     }
   ],
   "properties": {
@@ -144,6 +204,14 @@
     },
     "approval": {
       "$ref": "common.json#/$defs/id"
+    },
+    "end": {
+      "$ref": "#/$defs/end",
+      "description": "For /factory <name> end: the end block."
+    },
+    "remove": {
+      "$ref": "#/$defs/remove",
+      "description": "For /factory remove (a project-level change): the remove block."
     }
   },
   "required": [
@@ -192,6 +260,681 @@
         }
       ],
       "approval": "orchestrator-20261230T120512Z-c4d1"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2027-01-15T09:05:00Z",
+      "id": "orchestrator-20270115T090500Z-k2m4",
+      "short": "End the launch factory",
+      "factory": "launch",
+      "command": "/factory launch end",
+      "requested_by": "orchestrator",
+      "diff": "launch: ended; 1 task handed to content, 1 closed; 2 requests withdrawn",
+      "class": "tighten",
+      "class_rule": "ends_when met (factory end-check)",
+      "hash": "1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a",
+      "status": "proposed",
+      "steps": [
+        {
+          "step": "hand over tasks",
+          "done_at": null
+        },
+        {
+          "step": "withdraw requests",
+          "done_at": null
+        },
+        {
+          "step": "hand over effects",
+          "done_at": null
+        },
+        {
+          "step": "end announcements",
+          "done_at": null
+        },
+        {
+          "step": "schedules off",
+          "done_at": null
+        },
+        {
+          "step": "remove tool grants",
+          "done_at": null
+        },
+        {
+          "step": "raise outside to-dos",
+          "done_at": null
+        },
+        {
+          "step": "hand over or archive docs",
+          "done_at": null
+        },
+        {
+          "step": "end agents",
+          "done_at": null
+        },
+        {
+          "step": "final report",
+          "done_at": null
+        },
+        {
+          "step": "archive the factory folder",
+          "done_at": null
+        },
+        {
+          "step": "rebuild status",
+          "done_at": null
+        }
+      ],
+      "end": {
+        "factory": "launch",
+        "condition_met": {
+          "met": true,
+          "ends_when": "date",
+          "evidence": "ends_when date 2027-01-14 has passed (today 2027-01-15)",
+          "checked_at": "2027-01-15T09:00:00Z"
+        },
+        "tasks": [
+          {
+            "task": "launch-post/v1/T3",
+            "to": "content"
+          },
+          {
+            "task": "launch-post/v1/T4",
+            "to": "close"
+          }
+        ],
+        "requests": [
+          {
+            "request": "launch-lead-20270114T101500Z-a1b2",
+            "number": "R-40",
+            "kind": "approval",
+            "card": "card-example-1"
+          },
+          {
+            "request": "launch-lead-20270113T080000Z-c3d4",
+            "number": "R-37",
+            "kind": "todo",
+            "card": null
+          }
+        ],
+        "effects": [
+          {
+            "effect": "launch-lead-20270114T120000Z-e5f6",
+            "effect_type": "publish_post",
+            "to": "content"
+          }
+        ],
+        "schedules": [
+          "launch:daily-run"
+        ],
+        "tools": [
+          "social",
+          "drive"
+        ],
+        "outside": [
+          {
+            "kind": "service-row",
+            "what": "Remove the launch row from the relay's route table",
+            "service": "relay",
+            "ref": null
+          },
+          {
+            "kind": "branch",
+            "what": "Delete the branch if it isn't needed",
+            "service": "code_host",
+            "ref": "launch/landing-page"
+          },
+          {
+            "kind": "look",
+            "what": "Look for open draft PRs from this factory",
+            "service": null,
+            "ref": null
+          }
+        ],
+        "docs": [
+          {
+            "path": "context/launch-brief.md",
+            "action": "hand-over",
+            "to": "content-lead"
+          },
+          {
+            "path": "agents/launch-lead/state.md",
+            "action": "archive",
+            "to": null
+          }
+        ],
+        "announcements": [
+          "orchestrator-20270110T090000Z-g7h8"
+        ],
+        "agents": [
+          "launch-lead",
+          "writer-1"
+        ]
+      }
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2027-01-15T09:10:00Z",
+      "id": "orchestrator-20270115T091000Z-p6q8",
+      "short": "Remove nightshift",
+      "factory": null,
+      "command": "/factory remove",
+      "requested_by": "orchestrator",
+      "diff": "every factory ended; all schedules off; steward ended",
+      "class": "loosen",
+      "class_rule": "remove: always the owner's approval",
+      "hash": "2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b",
+      "status": "proposed",
+      "steps": [
+        {
+          "step": "end each factory",
+          "done_at": null
+        },
+        {
+          "step": "schedules off",
+          "done_at": null
+        },
+        {
+          "step": "end the steward",
+          "done_at": null
+        },
+        {
+          "step": "raise the undo to-dos",
+          "done_at": null
+        },
+        {
+          "step": "rebuild status",
+          "done_at": null
+        }
+      ],
+      "remove": {
+        "ends": [
+          {
+            "factory": "launch",
+            "condition_met": {
+              "met": true,
+              "ends_when": "date",
+              "evidence": "ends_when date 2027-01-14 has passed (today 2027-01-15)",
+              "checked_at": "2027-01-15T09:00:00Z"
+            },
+            "tasks": [
+              {
+                "task": "launch-post/v1/T3",
+                "to": "content"
+              },
+              {
+                "task": "launch-post/v1/T4",
+                "to": "close"
+              }
+            ],
+            "requests": [
+              {
+                "request": "launch-lead-20270114T101500Z-a1b2",
+                "number": "R-40",
+                "kind": "approval",
+                "card": "card-example-1"
+              },
+              {
+                "request": "launch-lead-20270113T080000Z-c3d4",
+                "number": "R-37",
+                "kind": "todo",
+                "card": null
+              }
+            ],
+            "effects": [
+              {
+                "effect": "launch-lead-20270114T120000Z-e5f6",
+                "effect_type": "publish_post",
+                "to": "content"
+              }
+            ],
+            "schedules": [
+              "launch:daily-run"
+            ],
+            "tools": [
+              "social",
+              "drive"
+            ],
+            "outside": [
+              {
+                "kind": "service-row",
+                "what": "Remove the launch row from the relay's route table",
+                "service": "relay",
+                "ref": null
+              },
+              {
+                "kind": "branch",
+                "what": "Delete the branch if it isn't needed",
+                "service": "code_host",
+                "ref": "launch/landing-page"
+              },
+              {
+                "kind": "look",
+                "what": "Look for open draft PRs from this factory",
+                "service": null,
+                "ref": null
+              }
+            ],
+            "docs": [
+              {
+                "path": "context/launch-brief.md",
+                "action": "hand-over",
+                "to": "content-lead"
+              },
+              {
+                "path": "agents/launch-lead/state.md",
+                "action": "archive",
+                "to": null
+              }
+            ],
+            "announcements": [
+              "orchestrator-20270110T090000Z-g7h8"
+            ],
+            "agents": [
+              "launch-lead",
+              "writer-1"
+            ]
+          },
+          {
+            "factory": "content",
+            "condition_met": null,
+            "tasks": [
+              {
+                "task": "newsletter/v2/T1",
+                "to": "close"
+              }
+            ],
+            "requests": [],
+            "effects": [],
+            "schedules": [
+              "content:daily-run"
+            ],
+            "tools": [
+              "drive"
+            ],
+            "outside": [],
+            "docs": [],
+            "announcements": [],
+            "agents": [
+              "content-lead"
+            ]
+          }
+        ],
+        "schedules": [
+          "steward:daily"
+        ],
+        "agents": [
+          "steward"
+        ],
+        "todos": [
+          {
+            "topic": "setup:project:code-host-sign-in",
+            "undo": "Revoke the code host sign-in nightshift used"
+          }
+        ]
+      }
     }
-  ]
+  ],
+  "$defs": {
+    "end": {
+      "type": "object",
+      "description": "What ending one factory does, built when the end is proposed and shown on the card, so the owner approves exactly this list. Applying it acts on these lists and nothing else.",
+      "additionalProperties": false,
+      "required": [
+        "factory",
+        "condition_met",
+        "tasks",
+        "requests",
+        "effects",
+        "schedules",
+        "tools",
+        "outside",
+        "docs",
+        "announcements",
+        "agents"
+      ],
+      "properties": {
+        "factory": {
+          "$ref": "common.json#/$defs/factory_name"
+        },
+        "condition_met": {
+          "description": "The factory end-check result for a temporary factory's ends_when; null for a factory that isn't temporary.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "met",
+                "ends_when",
+                "evidence",
+                "checked_at"
+              ],
+              "properties": {
+                "met": {
+                  "type": "boolean"
+                },
+                "ends_when": {
+                  "enum": [
+                    "date",
+                    "goal_met",
+                    "tasks_done"
+                  ],
+                  "description": "Which of the three ends_when forms was checked."
+                },
+                "evidence": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The date, the goal reading, or the open task count."
+                },
+                "checked_at": {
+                  "$ref": "common.json#/$defs/timestamp"
+                }
+              }
+            }
+          ]
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task",
+              "to"
+            ],
+            "properties": {
+              "task": {
+                "$ref": "common.json#/$defs/task_id"
+              },
+              "to": {
+                "description": "The factory that receives it (through a provides link), or close.",
+                "anyOf": [
+                  {
+                    "$ref": "common.json#/$defs/factory_name"
+                  },
+                  {
+                    "const": "close"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Every open task of the factory, each handed to the receiving factory's intake or closed."
+        },
+        "requests": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "request",
+              "kind"
+            ],
+            "properties": {
+              "request": {
+                "$ref": "common.json#/$defs/id"
+              },
+              "number": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^R-[0-9]+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "ask-orchestrator",
+                  "question",
+                  "todo",
+                  "fyi",
+                  "approval"
+                ]
+              },
+              "card": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The card to close, if one is open."
+              }
+            }
+          },
+          "description": "Open requests and their cards, to withdraw; approved to-dos the owner hasn't done yet are listed too."
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "effect",
+              "effect_type",
+              "to"
+            ],
+            "properties": {
+              "effect": {
+                "$ref": "common.json#/$defs/id"
+              },
+              "effect_type": {
+                "$ref": "common.json#/$defs/name"
+              },
+              "to": {
+                "description": "The receiving factory, whose lead takes the check, or orchestrator.",
+                "anyOf": [
+                  {
+                    "$ref": "common.json#/$defs/factory_name"
+                  },
+                  {
+                    "const": "orchestrator"
+                  }
+                ]
+              }
+            }
+          },
+          "description": "Effects still waiting for a check, each handed over."
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Its schedules to switch off, by id as status/schedules.json lists them."
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "description": "Its tool grants to remove, by the factory's tool name."
+        },
+        "outside": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "what"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "service-row",
+                  "branch",
+                  "draft-pr",
+                  "look"
+                ],
+                "description": "service-row: a row outside nightshift a service of the factory declares; branch and draft-pr: from the code host's list where its adapter has one; look: a to-do to look where it hasn't."
+              },
+              "what": {
+                "type": "string",
+                "minLength": 1
+              },
+              "service": {
+                "anyOf": [
+                  {
+                    "$ref": "common.json#/$defs/name"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The service role, when one declares it."
+              },
+              "ref": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The branch name or PR number, when known."
+              }
+            }
+          },
+          "description": "To-dos for the owner outside nightshift, raised when the end is applied."
+        },
+        "docs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "action"
+            ],
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "hand-over"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "to"
+              ],
+              "properties": {
+                "to": {
+                  "$ref": "common.json#/$defs/role"
+                }
+              }
+            },
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Relative to nightshift/."
+              },
+              "action": {
+                "enum": [
+                  "hand-over",
+                  "archive"
+                ]
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "$ref": "common.json#/$defs/role"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The named owner, for a hand-over."
+              }
+            }
+          },
+          "description": "Its context docs and checkpoint files: each handed to a named owner or archived."
+        },
+        "announcements": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "description": "Its active announcements to end."
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/role"
+          },
+          "description": "Its agents to end."
+        }
+      }
+    },
+    "remove": {
+      "type": "object",
+      "description": "What /factory remove does: ends every factory, switches off every schedule, ends the steward and lists the setup to-dos to undo outside. nightshift/ and the ledger stay as the record.",
+      "additionalProperties": false,
+      "required": [
+        "ends",
+        "schedules",
+        "agents",
+        "todos"
+      ],
+      "properties": {
+        "ends": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/end"
+          },
+          "description": "One end block per factory in nightshift.yaml."
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The project's schedules to switch off, the steward's included."
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/role"
+          },
+          "description": "Project roles to end, such as the steward."
+        },
+        "todos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "topic",
+              "undo"
+            ],
+            "properties": {
+              "topic": {
+                "type": "string",
+                "pattern": "^setup:"
+              },
+              "undo": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the owner undoes outside, such as a sign-in to revoke."
+              }
+            }
+          },
+          "description": "The setup to-dos init raised, reversed (from setup todos)."
+        }
+      }
+    }
+  }
 }

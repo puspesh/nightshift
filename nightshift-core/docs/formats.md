@@ -125,6 +125,24 @@ A plan whose home is project files (`plan_home.approved_by: card`) has no merge 
 - **Hashes.** The request for approval is `for: plan`, with `plan: <slug>/v<N>` and `hashes` holding two entries: `{effect: design, hash: ...}` and `{effect: work-plan, hash: ...}`, the hashes of `v<N>/design.md` and `v<N>/work-plan.md`. decisions.md is not hashed, so decisions logged while the card waits don't void it.
 - **Checked again.** Before writing the approval, the orchestrator runs `plan check`; if a frozen file no longer matches, the approval is void, nothing is written and it asks again with the fresh hashes.
 
+## Ending a factory
+
+`/factory <name> end` and `/factory remove` are changes like a pause (docs/cli.md, "factory end and remove"): the record is built when the change is proposed, the card shows it, and applying it acts on its lists and nothing else, each step safe to repeat. An ended factory is archived, never deleted. Fields: `schemas/records/change.json`, `$defs` `end` and `remove`.
+
+- **End block** (`end`, one factory). Every field is present, as an empty list when there is nothing:
+  - `factory`: the factory ended.
+  - `condition_met`: for a temporary factory, the result of `factory end-check`: `met`, which `ends_when` form was checked (`date`, `goal_met` or `tasks_done`), the `evidence` (the date, the goal reading, or the open task count) and `checked_at`. `null` for a factory that isn't temporary.
+  - `tasks`: every open task, each with `to`: the factory that receives it through a `provides` link, or `close`.
+  - `requests`: open requests and their cards, to withdraw (a `withdrawn` event citing the change). Approved to-dos the owner hasn't done yet are listed here too.
+  - `effects`: effects still waiting for a check, each with `to`: the receiving factory, whose lead takes the check, or `orchestrator`.
+  - `schedules`, `tools`: its schedules to switch off (by id, as `status/schedules.json` has them) and its tool grants to remove (by tool name).
+  - `outside`: to-dos for the owner outside nightshift: `service-row` (a row a service of the factory declares), `branch` and `draft-pr` (from the code host's list where its adapter has one), or `look` (a to-do to look where it hasn't).
+  - `docs`: its context docs and checkpoint files, each `hand-over` to a named role or `archive`.
+  - `announcements`: its active announcements to end. `agents`: its agents to end.
+- **Class.** An end always needs the owner's approval on a card (`class: loosen`), except when the approved definition's `ends_when` is met: then the lead reports it, the orchestrator checks it with `factory end-check`, and the end is a tightening, because it only switches things off. The schema refuses a tightening end whose `condition_met` isn't `met: true`.
+- **Remove block** (`remove`, a project-level change, `factory: null`). `ends`: one end block per factory in nightshift.yaml; `schedules`: every project schedule to switch off, the steward's included; `agents`: the project roles to end, such as the steward; `todos`: the setup to-dos init raised, reversed (`topic` and what to `undo` outside). `/factory remove` always needs the owner's approval: the schema refuses it as a tightening. `nightshift/` and the ledger stay as the record.
+- One change holds an `end` or a `remove` block, never both.
+
 ## Files carried by a change
 
 A change file proposes files, and a `change` ledger event keeps its copy of the approved files, in the same form: the body holds one fenced block per file, with the file's path relative to `nightshift/` after `path=`. The text inside the fence is the whole file.

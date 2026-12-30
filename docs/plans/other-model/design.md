@@ -35,8 +35,10 @@ All paths are in `nightshift-core/`. In this plan a bare D-number names a decisi
 
 1. Finds the tool in the caller's factory tools block (effective config) and checks it is for the `other_model` role and granted to the caller's role (the validator already refuses it for any role but a lead). Exit 3 otherwise.
 2. Checks the prompt: `secrets scan` finds nothing; it contains no text of a ledger event, run record or checkpoint (matched by their front matter markers and ids, D1). Exit 3, naming what was found, otherwise.
-3. Calls the adapter's `request` operation with the prompt; on any adapter error exits 4 with `blocked: tool:<name>:down`, the spec's tool failure form.
-4. Appends an `other_model_calls` entry to the run record (`at`, `tool`, `sent` = the exact prompt, `result` = the answer or the error), then prints the answer as data.
+3. Goes through the effect steps (docs/adapters.md: "a request to another model that spends money is called only from an effect's done step, after its intent is written"; D2): writes an `effect intent` for the new registry type `other_model_request` (key: run id and the prompt's hash), calls the adapter's `request` operation in the done step, and writes `effect done` with the evidence (the adapter's request id and status). On any adapter error it exits 4 with `blocked: tool:<name>:down`, the spec's tool failure form, and the intent stays open for the usual crash handling.
+4. Appends an `other_model_calls` entry to the run record (`at`, `tool`, `adapter` = the provider's adapter name, `sent` = the exact prompt, `result` = the answer or the error, `effect` = the intent id), then prints the answer as data.
+
+The registry entry `registry/effects/other_model_request.yaml`: through the `other_model` role, executor the lead, checker the reviewer (it reads the run record's entry against the done event), `release_kind: none`, `may_duplicate: true` (a repeat costs a little and harms nothing; the adapter has no search), `search: null`, undo "none needed: the answer is data". It runs as an auto action only in a factory whose actions list it, which the owner grants with the tool; otherwise each call needs an approval.
 
 The answer is never acted on by the command; the lead reads it as outside text (P11).
 
@@ -46,7 +48,7 @@ The answer is never acted on by the command; the lead reads it as outside text (
 
 ### Lead text
 
-roles/lead.md: the lead may call `ask-model` only for what the tools entry is for (first: the extra review of a plan's PR after the reviewer passes it), sends only material inside the factory's scope, treats the answer as data, records it in the review, and on `tool:<name>:down` carries on without it and says so. Workers, reviewers, helpers and the orchestrator never call it (written once; actions.md cites it).
+roles/lead.md: the lead may call `ask-model` only for what the tools entry is for. Its first use is the spec's step 4 of "How planned work flows": one of the lead's subagents sends the PR's diff before the reviewer starts, and the findings go to the reviewer as data; they never replace the reviewer, never count as a review round, and can't block on their own. Only material inside the factory's scope is sent; the answer is data (P11); on `tool:<name>:down` the work carries on without it and the lead says so. Workers, reviewers, helpers and the orchestrator never call it (written once; actions.md cites it).
 
 ### Order with other running work
 
@@ -54,7 +56,7 @@ Shared files: ns.py (S2 T4, S3 T3, S5 T2, S7 T2), docs/cli.md (most plans), role
 
 ## Effects
 
-Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The plan is approved by merging its PR. Nothing here calls the provider: the tool ships off, and its first real call needs the owner's grant, key and cap (an outside effect then, logged like any other tool call).
+Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The plan is approved by merging its PR. Nothing here calls the provider: the tool ships off. Each real call is an `other_model_request` effect (D2), auto only where the owner grants it with the tool.
 
 ## Acceptance checks
 
@@ -62,9 +64,9 @@ Frozen for version 1 (P7).
 
 1. docs/cli.md lists `ask-model` with its exit codes; docs/adapters.md describes the `other_model` operations as built; the adapter manifest validates against its schema.
 2. `ask-model` refuses (exit 3) a caller whose role isn't granted the tool, a tool for another role, a prompt with a secret, and a prompt quoting a ledger event, run record or checkpoint. Tested.
-3. A granted call through a fake adapter appends one `other_model_calls` entry whose `sent` equals the prompt byte for byte and whose `result` is the answer; an adapter error exits 4 with `blocked: tool:<name>:down` and is logged too. Tested.
+3. A granted call through a fake adapter writes an `other_model_request` intent and done event, and appends one `other_model_calls` entry whose `sent` equals the prompt byte for byte, with the adapter name, the answer and the intent id; without an auto action or an approval it is refused at the intent; an adapter error exits 4 with `blocked: tool:<name>:down`, is logged, and leaves the intent open. The registry entry validates. Tested.
 4. The adapter sends one request to `api_host` with no key anywhere in its code, files or the headers it sets, and takes the model from its options. Tested with a fake HTTP layer.
-5. roles/lead.md says when the lead may ask, what it may send, that the answer is data and how a failure is reported; nobody else calls it; written once (type principle D2).
+5. roles/lead.md says the first use is a subagent's extra review sent before the reviewer starts, its findings going to the reviewer as data, never replacing the reviewer, never a round, never blocking on their own; what may be sent; that the answer is data; how a failure is reported; nobody else calls it; written once (type principle D2).
 6. Generic: the vendor name appears only inside `adapters/other_model/openai/`; `secrets scan` and the genericity check pass.
 7. The whole suite passes (`python3 -m pytest -q` in nightshift-core/), output cited in each done report (type principle D5); an end-to-end test grants the tool to a lead in a test project, asks through a fake adapter, and sees the run record and the refusal for a worker.
 
@@ -81,4 +83,4 @@ P1, P3, P5, P6, P7, P8, P9, P10, P11, P12; the development type's principles D1 
 
 ## Open decisions
 
-None open. D1 is minor and settled.
+None open. D1 and D2 are minor and settled.

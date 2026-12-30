@@ -1,0 +1,27 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T10:05:00+08:00",
+  "tools": [
+    {
+      "name": "code_host",
+      "used_by": [
+        "development:code"
+      ],
+      "role": "code_host",
+      "last_success_at": "2026-12-30T10:05:00+08:00",
+      "last_error_at": null,
+      "last_error": null
+    },
+    {
+      "name": "task_store",
+      "used_by": [
+        "development:tasks",
+        "content:tasks"
+      ],
+      "role": "task_store",
+      "last_success_at": "2026-12-30T10:04:00+08:00",
+      "last_error_at": null,
+      "last_error": null
+    }
+  ]
+}

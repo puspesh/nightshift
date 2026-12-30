@@ -1,0 +1,27 @@
+# The code host adapter for GitHub. Interface: docs/adapters.md, "code_host".
+# Commands: docs/cli.md, "code". Schema: schemas/adapters/code-host.schema.json.
+adapter: github
+role: code_host
+version: "0.1"
+summary: GitHub through gh REST calls (gh api) with the access the thread already has.
+operations: [create_branch, open_pr, pr_state, merge, find_merge, commit_log, watch_pr]
+capabilities:
+  merge_methods: [merge]
+  deploy_event: deployment_status
+  protected_branches: false
+  app_scope: selected
+  pr_watch: true
+  noreply_author: true
+  reached_via: cli
+setup:
+  - id: code-host-app-access
+    text: Add the repo to the selected repos of the platform's GitHub app, so threads can read it and push branches.
+    done_check: A read-only `code pr-state` or `code commit-log` call on the repo returns without an auth error.
+  - id: merge-commits-only
+    text: In the repo's settings, allow merge commits only (turn squash and rebase merging off).
+    done_check: The repo settings show squash and rebase merging off.
+limits:
+  - REST rate limits apply to the thread's token; reads retry at most 3 times with backoff, merges never retry.
+  - Only REST calls (gh api); GraphQL is not used.
+  - "watch_pr is the lead thread's own PR subscription, not a script call; on a public repo nothing watches and the lead calls pr_state when its reminder fires."
+  - Branch protection depends on the repo's plan, so it is declared unavailable and never relied on.

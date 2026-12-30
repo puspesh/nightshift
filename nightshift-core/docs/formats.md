@@ -105,6 +105,15 @@ An announcement tells every agent in an audience something for a while, and may 
 - **Active** means sent, `expires_at` in the future and no `ended` event for it. An announcement is **for** an agent when its audience is `all`, the agent's factory or the agent's role, from `status/agents.json`.
 - **Only inform or tighten.** An announcement never loosens a rule, changes a goal or lasts for good. `holds` is the only field a script acts on, and it can only add a refusal.
 
+## Plans approved on a card
+
+A plan whose home is project files (`plan_home.approved_by: card`) has no merge commit to prove what was approved, so its lead freezes a copy and the card carries that copy's hashes. Commands: docs/cli.md, "plan".
+
+- **Draft.** `factories/<factory>/plans/<slug>/design.md`, `work-plan.md` and `decisions.md`, from the plan templates. The lead edits them freely until it freezes. design.md and work-plan.md both carry `version` in their front matter, and they agree.
+- **Frozen folder.** `factories/<factory>/plans/<slug>/v<N>/`, made by `plan freeze` and holding a copy of the three files as they were. It is never edited or rewritten: a changed plan is frozen again as `v<N+1>/` beside it. Tasks made from it read `v<N>/work-plan.md` and get the ids `<slug>/v<N>/T<n>`.
+- **Hashes.** The request for approval is `for: plan`, with `plan: <slug>/v<N>` and `hashes` holding two entries: `{effect: design, hash: ...}` and `{effect: work-plan, hash: ...}`, the hashes of `v<N>/design.md` and `v<N>/work-plan.md`. decisions.md is not hashed, so decisions logged while the card waits don't void it.
+- **Checked again.** Before writing the approval, the orchestrator runs `plan check`; if a frozen file no longer matches, the approval is void, nothing is written and it asks again with the fresh hashes.
+
 ## Files carried by a change
 
 A change file proposes files, and a `change` ledger event keeps its copy of the approved files, in the same form: the body holds one fenced block per file, with the file's path relative to `nightshift/` after `path=`. The text inside the fence is the whole file.

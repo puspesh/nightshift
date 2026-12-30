@@ -53,6 +53,8 @@ TABLE = {
     "steward": "nslib.steward",
     "index": "nslib.index",
     "announce": "nslib.announce",
+    "plan freeze": "nslib.plans",
+    "plan check": "nslib.plans",
     "flow": "stage2",
     "releases": "stage2",
     "report": "stage2",

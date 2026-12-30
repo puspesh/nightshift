@@ -129,33 +129,6 @@ def run_adapter(role, command, argv, ctx):
     return out
 
 
-TASK_HEADER = ["id", "title", "kind", "touches", "depends", "checks", "size"]  # docs/plan-tasks.md
-
-
-def plan_rows(text: str) -> list[dict] | None:
-    """The rows of a work plan's task table, by the rule in docs/plan-tasks.md: the table under the
-    ``## Tasks`` heading whose header is exactly TASK_HEADER; other tables are ignored. None if there
-    is no such table. The gate reads only sizes; the adapter's own parser checks the rest."""
-    lines = text.replace("\r\n", "\n").split("\n")
-    in_tasks = False
-    for i, line in enumerate(lines):
-        if line.startswith("## ") or line.startswith("##\t"):
-            in_tasks = line.strip() == "## Tasks"
-            continue
-        if in_tasks and line.strip().startswith("|") and _cells(line) == TASK_HEADER:
-            rows = []
-            for row in lines[i + 2:]:  # skip the |---| line
-                if not row.strip().startswith("|"):
-                    break
-                rows.append(dict(zip(TASK_HEADER, _cells(row) + [""] * len(TASK_HEADER))))
-            return rows
-    return None
-
-
-def _cells(line: str) -> list[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
-
-
 def from_plan_gate(argv, ctx):
     """The card plan approval gate (card-plans D2), run in the core before any task store adapter's
     ``tasks from-plan``, so no adapter can skip it. It fails closed: without a readable ``--factory``,
@@ -182,7 +155,7 @@ def from_plan_gate(argv, ctx):
         raise UsageError(f"--version must be a whole number, not {a.version!r}") from None
     if not Path(a.plan).is_file():
         raise NotFound(f"no such plan file: {a.plan}")
-    rows = plan_rows(Path(a.plan).read_text(encoding="utf-8"))
+    rows = plans.read_task_table(Path(a.plan).read_text(encoding="utf-8"))
     return plans.card_plan_gate(ctx.root, a.factory, a.plan, a.slug, version, rows)
 
 

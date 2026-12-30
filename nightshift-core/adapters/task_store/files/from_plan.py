@@ -37,7 +37,7 @@ from pathlib import Path
 
 from nslib import CheckFailed, NotFound, Refused, UsageError
 
-HEADER = ["id", "title", "kind", "touches", "depends", "checks", "size"]
+from nslib.plans import TASK_HEADER as HEADER, read_task_table  # noqa: E402  the one task table reader
 REQUIRED = ("id", "title", "kind", "checks", "size")
 KINDS = ("build", "review", "research", "doc", "setup", "check")
 SIZES = ("S", "M", "L")
@@ -52,37 +52,17 @@ TITLE_MAX = 80
 # Reading the table
 # --------------------------------------------------------------------------
 
-def _cells(line: str) -> list[str]:
-    line = line.strip()
-    if line.startswith("|"):
-        line = line[1:]
-    if line.endswith("|"):
-        line = line[:-1]
-    return [c.strip() for c in line.split("|")]
-
-
 def _list(cell: str) -> list[str]:
     return [x.strip() for x in cell.split(";") if x.strip()]
 
 
 def read_table(text: str) -> list[dict]:
-    """The rows of the task table under ``## Tasks``. UsageError if there is none."""
-    lines = text.replace("\r\n", "\n").split("\n")
-    in_tasks = False
-    for i, line in enumerate(lines):
-        if re.match(r"^##\s", line):
-            in_tasks = line.strip() == "## Tasks"
-            continue
-        if in_tasks and line.strip().startswith("|") and _cells(line) == HEADER:
-            rows = []
-            for row in lines[i + 2:]:  # skip the |---| line
-                if not row.strip().startswith("|"):
-                    break
-                cells = _cells(row)
-                cells += [""] * (len(HEADER) - len(cells))
-                rows.append(dict(zip(HEADER, cells[:len(HEADER)])) | {"_extra": cells[len(HEADER):]})
-            return rows
-    raise UsageError("no task table under '## Tasks' with the header | " + " | ".join(HEADER) + " |")
+    """The rows of the task table under ``## Tasks``, read by the core's one reader
+    (``nslib.plans.read_task_table``). UsageError if there is none."""
+    rows = read_task_table(text)
+    if rows is None:
+        raise UsageError("no task table under '## Tasks' with the header | " + " | ".join(HEADER) + " |")
+    return rows
 
 
 def split_touch(entry: str, places) -> tuple[str | None, str]:

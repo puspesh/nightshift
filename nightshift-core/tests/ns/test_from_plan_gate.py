@@ -17,6 +17,7 @@ import ns
 from nslib import adapters, ledger, plans, records
 
 NOW = "2026-12-30T10:00:00Z"
+ADAPTER_DIR = Path(__file__).resolve().parents[2] / "adapters" / "task_store" / "files"
 FACTORY = "acme"
 SLUG = "launch-post"
 ENVELOPE = {"threads_at_once": 2, "threads_per_day": 4, "review_rounds": 2, "deadline": "8h", "largest_plan": "M"}
@@ -72,10 +73,10 @@ def fake_store(tmp_path, monkeypatch):
 
 
 class Project:
-    def __init__(self, root: Path, capsys, mode: str):
+    def __init__(self, root: Path, capsys, mode: str, store: str = "fakestore"):
         self.root, self.capsys = root, capsys
         (root / "nightshift.yaml").write_text(records.dump_yaml({
-            "skill": "nightshift-core 0.1", "time_zone": "UTC", "services": {"task_store": "fakestore"},
+            "skill": "nightshift-core 0.1", "time_zone": "UTC", "services": {"task_store": store},
             "threads_max": 6, "factories": [FACTORY]}))
         tdir = root / "factories" / FACTORY / "type"
         tdir.mkdir(parents=True)
@@ -184,13 +185,13 @@ def test_a_plan_outside_the_plans_folder_goes_straight_to_the_store(make, tmp_pa
     assert "approval_needed" not in out and len(p.calls()) == 1
 
 
-def test_plan_rows_reads_only_the_table_under_tasks():
-    rows = ns.plan_rows(WORK_PLAN)
+def test_the_reader_takes_only_the_table_under_tasks():
+    rows = plans.read_task_table(WORK_PLAN)
     assert [(r["id"], r["size"]) for r in rows] == [("T1", "S"), ("T2", "S")]
-    assert ns.plan_rows("# no table\n") is None
+    assert plans.read_task_table("# no table\n") is None
     decoy = "## Notes\n\n| id | size |\n|---|---|\n| T9 | S |\n\n"
-    assert ns.plan_rows(decoy) is None
-    assert ns.plan_rows(decoy + WORK_PLAN) == rows
+    assert plans.read_task_table(decoy) is None
+    assert plans.read_task_table(decoy + WORK_PLAN) == rows
 
 
 # --------------------------------------------------------------------------
@@ -258,3 +259,40 @@ def test_a_card_plan_with_no_task_table_needs_approval(make):
     p.approve()  # with the owner's approval it reaches the store, whose own parser then judges the table
     code, out = run(p, *plan_args(p))
     assert code == 0 and len(p.calls()) == 1, out
+
+
+# --------------------------------------------------------------------------
+# One reader: the core and the files store see the same table (round 3)
+
+BIG = WORK_PLAN.replace("| reviewer passes | S |", "| reviewer passes | L |")
+HEAD = "| id | title | kind | touches | depends | checks | size |\n|---|---|---|---|---|---|---|\n"
+SMALL_ROWS = "| T1 | Draft | build | posts/a.md | | ok | S |\n| T2 | Review | review | | T1 | ok | S |\n"
+DOUBLED = "## Tasks\n\n|" + HEAD + SMALL_ROWS + "\n"   # `|| id | ...` above the real table
+NBSP = "##\u00a0Tasks\n\n" + HEAD + SMALL_ROWS + "\n"    # a heading with a no-break space
+
+
+@pytest.fixture
+def files_store(ns_root, capsys):
+    return lambda: Project(ns_root, capsys, "automatic", store="files")
+
+
+@pytest.mark.parametrize("decoy", [DOUBLED, NBSP], ids=["doubled-leading-pipe", "no-break-space-heading"])
+def test_a_decoy_table_is_refused_with_the_real_files_store(files_store, decoy):
+    p = files_store()
+    (p.frozen / "work-plan.md").write_text(BIG.replace("## Tasks", decoy.rstrip("\n") + "\n\n## Tasks", 1))
+    code, out = p.from_plan()
+    assert code == 3, out
+    assert any("size L is over" in r for r in out["approval_needed"]), out
+    assert not (p.root / "factories" / FACTORY / "tasks").exists()  # no tasks created
+
+
+@pytest.mark.parametrize("decoy", ["", DOUBLED, NBSP], ids=["plain", "doubled-leading-pipe", "no-break-space-heading"])
+def test_the_core_and_the_files_store_read_identical_rows(decoy):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("round3_from_plan", ADAPTER_DIR / "from_plan.py")
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+    text = BIG.replace("## Tasks", decoy.rstrip("\n") + "\n\n## Tasks", 1) if decoy else BIG
+    assert fp.read_table(text) == plans.read_task_table(text)
+    assert [r["size"] for r in plans.read_task_table(text)] == ["S", "L"]
+    assert "card_plan_gate" not in (ADAPTER_DIR / "from_plan.py").read_text()

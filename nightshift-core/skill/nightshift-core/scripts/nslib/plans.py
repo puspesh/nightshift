@@ -211,7 +211,41 @@ def _minutes(value) -> int | None:
 
 
 def _cells(line: str) -> list[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
+    """A markdown table row's cells: one leading and one trailing pipe are the row's edges."""
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|"):
+        line = line[:-1]
+    return [c.strip() for c in line.split("|")]
+
+
+TASK_HEADER = ["id", "title", "kind", "touches", "depends", "checks", "size"]  # docs/plan-tasks.md
+
+
+def read_task_table(text: str) -> list[dict] | None:
+    """The rows of a work plan's task table: the table under the ``## Tasks`` heading whose header is
+    exactly TASK_HEADER (docs/plan-tasks.md); other tables are ignored. Each row is a dict by column,
+    with ``_extra`` for cells past the last column. None if there is no such table.
+
+    The one reader of the task table: the card plan gate reads sizes with it and every task store's
+    ``tasks from-plan`` reads its tasks with it, so both always see the same table."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    in_tasks = False
+    for i, line in enumerate(lines):
+        if re.match(r"^##\s", line):
+            in_tasks = line.strip() == "## Tasks"
+            continue
+        if in_tasks and line.strip().startswith("|") and _cells(line) == TASK_HEADER:
+            rows = []
+            for row in lines[i + 2:]:  # skip the |---| line
+                if not row.strip().startswith("|"):
+                    break
+                cells = _cells(row)
+                cells += [""] * (len(TASK_HEADER) - len(cells))
+                rows.append(dict(zip(TASK_HEADER, cells[:len(TASK_HEADER)])) | {"_extra": cells[len(TASK_HEADER):]})
+            return rows
+    return None
 
 
 def read_envelope(text: str) -> dict | None:

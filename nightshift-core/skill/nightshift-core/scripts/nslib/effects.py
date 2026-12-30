@@ -133,9 +133,9 @@ def parse_key(text: str, fields: list[str]) -> tuple[dict, str]:
     """Parse ``--key`` into (key dict, ``effect_key`` string).
 
     ``--key`` is a JSON object or ``name=value,name=value``. Every field the
-    registry entry lists in ``key`` must be there; other fields (such as the
-    repo) are kept as context and passed to the adapter. ``effect_key`` is the
-    key fields only, in registry order: ``pr=42;head_commit=9f8e7d6``.
+    registry entry lists in ``key`` must be there; other fields are kept as
+    context and passed to the adapter. ``effect_key`` is the key fields only,
+    in registry order: ``repo=app;pr=42;head_commit=9f8e7d6``.
     """
     text = (text or "").strip()
     if text.startswith("{"):

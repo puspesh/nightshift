@@ -28,7 +28,7 @@ def test_intent_with_approval_writes_event(project, fake_adapter):
     assert out["policy_hash"] == project.policy_hash
     ev = events(project, "intent")[0]
     assert ev["id"] == out["intent"] == ev["effect_id"]
-    assert ev["effect_key"] == "pr=42;head_commit=9f8e7d6"
+    assert ev["effect_key"] == "repo=app;pr=42;head_commit=9f8e7d6"
     assert ev["key_fields"]["repo"] == "app"
     assert ev["approval"] == a and ev["approval_source"] == {"kind": "card", "id": "decision-1"}
     assert ev["hash"] == HASH_A and ev["executor"] == "lead"
@@ -357,8 +357,8 @@ def test_parse_source(text, expected):
 
 
 def test_key_as_json(project, fake_adapter):
-    out = intent_merge(project, project.approval(), key=json.dumps({"pr": 42, "head_commit": "9f8e7d6"}))
-    assert out["effect_key"] == "pr=42;head_commit=9f8e7d6"
+    out = intent_merge(project, project.approval(), key=json.dumps({"repo": "app", "pr": 42, "head_commit": "9f8e7d6"}))
+    assert out["effect_key"] == "repo=app;pr=42;head_commit=9f8e7d6"
 
 
 def test_pending_check_becomes_overdue(project, fake_adapter):
@@ -430,3 +430,12 @@ def test_reviewer_that_recovers_may_still_check(project, fake_adapter):
         project.run("dev-lead", "check", i, "--result", "verified", "--set", "note=x")
     out = project.run("reviewer", "check", i, "--result", "verified", "--set", "note=merge found")
     assert events(project, "verified")[0]["id"] == out["event"]
+
+
+def test_same_pr_and_commit_in_two_repos_are_two_effects(project, fake_adapter):
+    """repo is part of merge_code_pr's key, so two repos never share an effect key."""
+    first = intent_merge(project, project.approval())
+    other = intent_merge(project, project.approval(), key="pr=42,head_commit=9f8e7d6,repo=site")
+    assert first["effect_key"] != other["effect_key"]
+    with pytest.raises(UsageError, match="repo"):
+        intent_merge(project, project.approval(), key="pr=42,head_commit=9f8e7d6")

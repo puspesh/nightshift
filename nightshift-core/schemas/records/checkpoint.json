@@ -83,6 +83,7 @@
   "required": [
     "role",
     "agent",
+    "lead_number",
     "last_event",
     "opening",
     "pointers",

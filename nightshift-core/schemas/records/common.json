@@ -95,7 +95,7 @@
     "lead_number": {
       "type": "integer",
       "minimum": 1,
-      "description": "The area's lead number. Raised by the orchestrator on each replacement; a lead with an older number may not act."
+      "description": "The lead number of a long-running role (a lead, the steward, the orchestrator), starting at 1. Raised by the orchestrator on each replacement; an agent with an older number may not act."
     },
     "trust": {
       "enum": [

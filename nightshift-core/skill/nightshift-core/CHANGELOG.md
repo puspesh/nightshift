@@ -4,6 +4,11 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Page publishing and short-lived agents' deadlines (plan core-follow-ups-3 v1)
+
+- `status publish --artifact ID [--replace]`: the orchestrator records the control page's artifact id with a command instead of editing `status/page.json` by hand. It sets `published.artifact`, `recorded_at` and `replaced` (the id it replaced, or null), keeps every other field, refuses any other role, and refuses a second, different id unless `--replace` is given, since the page is always republished to the same artifact. `status rebuild` keeps all three fields. The command publishes nothing.
+- `agents set --deadline ISO`: the orchestrator stores a worker's, reviewer's or validator's brief deadline, and a later `agents set` without the flag keeps it. A lead, steward or orchestrator with one exits 2, as their limit is fixed. The control page's silence limit for such an agent is now the time from its `started_at` to its deadline, so a silent short-lived thread becomes a health problem. Without a deadline the limit stays null and `status rebuild` names the agent in its notes. Existing calls and records without the flag keep working.
+
 ### Asking another model (plan other-model v1)
 
 - `ask-model` (S9): a lead asks another company's model one question through an `other_model` tool. It ships off: nothing in the core grants it, and granting it to a lead, adding a provider, storing its key as a network secret and setting its spending cap are the owner's steps, each through a change the owner approves. Only a lead whose role holds the tool calls it, itself or through a subagent under its own run; workers, reviewers, helpers and the orchestrator never do. Its first use is an extra review before the reviewer starts, whose findings reach the reviewer as data and never count as a round (roles/lead.md, "Asking another model").

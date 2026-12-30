@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Temporary files from nslib.ids.write_new
+.*.tmp
+
+# Release candidates are built into project files, never committed
+dist/
+*.zip
+
+# Local secrets, never committed
+.env
+*.secret

@@ -1,0 +1,222 @@
+# Sketch (T16): a website factory, written against the finished core. Same layout
+# as content.yaml: type, registry, principles and one made-up project's factory.
+# It is not a type to install. It shares a code host with a development factory
+# but works in its own repo, runs partly on its own (rollback is auto), and is
+# woken by alerts and deploy events as well as requests.
+type:
+  type: website
+  version: "0.1.0"
+  skill_major: 0
+  description: "Changes, watches and rolls back one site."
+  services:
+    required: [code_host, host, uptime, task_store]
+    optional: [other_model]
+  mode: automatic
+  lifetime: always-on
+  plan_home:
+    where: repo
+    path: "docs/plans/{slug}/"
+    approved_by: merge
+  principle_pack: principles.md
+  registry: registry.yaml
+  setup:
+    trigger:alert:
+      - id: alert-webhook
+        text: "Point the uptime service's webhook at the relay."
+        done_check: "A test alert went the whole way and is in the ledger."
+  scope:
+    code: ["**"]
+  goals:
+    - id: G1
+      what: "The site stays up"
+      measure: "minutes the live target failed its check, from the uptime service"
+      target: "< 30 a month"
+      review: weekly
+  areas:
+    - name: site
+      lead: website-lead
+      scope:
+        code: ["**"]
+  envelope:
+    threads_at_once: 2
+    threads_per_day: 10
+    largest_plan: M
+    review_rounds: 2
+    deadline: "4h"
+  approvals_waiting_max: 4
+  asks_per_day: 3
+  tools:
+    code:
+      role: code_host
+    host:
+      role: host
+      via: relay
+      routes: [rollback, status, deploys, logs]
+    tasks:
+      role: task_store
+  agents:
+    website-lead:
+      kind: lead
+      lifetime: persistent
+      standing: true
+      tools: [code, host, tasks]
+    site-worker:
+      kind: worker
+      lifetime: transitory
+      max_at_once: 2
+      tools: [code]
+    preview-reviewer:
+      kind: reviewer
+      lifetime: transitory
+      model: different-from-worker
+      max_at_once: 1
+      tools: [code, "host:status"]
+  actions:
+    rollback_previous: auto
+    merge_content_pr: approval
+    merge_code_pr: approval
+    promote: approval
+  triggers:
+    - kind: alert
+      source: uptime
+    - kind: deploy
+      source: code_host
+    - kind: schedule
+      cron: CRON_TZ=UTC 40 7 * * *
+      does: "Check links, forms and speed."
+    - kind: request
+    - kind: hand-off
+  intake:
+    - kind: site-change
+      from: [owner, orchestrator]
+      needs: [what, why, done-when]
+      primary: true
+  targets:
+    - name: live
+      kind: site
+    - name: previews
+      kind: preview
+      sign_in: bypass_secret
+  provides: [site-live]
+  incident:
+    rollback_window: "30m"
+    urgent_alerts: queue
+
+registry:
+  rollback_previous:
+    name: rollback_previous
+    version: 1
+    summary: "Roll the target back to its previous deploy."
+    through:
+      role: host
+    executor:
+      who: [lead]
+      operation: rollback
+    pre_check:
+      - id: rollback-pre-check
+        text: "The live target fails its check, the failure began within the rollback window after the newest deploy, the previous deploy passed, and the plan behind the newest deploy says a rollback is safe."
+    key: [incident_key, target_deploy]
+    search: list_deploys
+    verified_when:
+      - id: previous-live
+        text: "The previous deploy is live and the uptime service reports recovered."
+    verifiable: true
+    undo:
+      text: "Merge the fix and promote it."
+      effect: promote
+    checker: reviewer
+    release_kind: rollback
+    may_duplicate: false
+    never_auto: false
+    after:
+      - id: freeze
+        text: "Announce a freeze on deploys to the target."
+      - id: fix-to-do
+        text: "Raise one to-do for the owner: merge the fix and promote."
+  promote:
+    name: promote
+    version: 1
+    summary: "Make a chosen deploy the live one."
+    through:
+      role: host
+    executor:
+      who: [owner]
+    pre_check:
+      - id: deploy-is-approved
+        text: "The deploy holds the approved commit."
+    key: [target, deploy]
+    search: list_deploys
+    verified_when:
+      - id: deploy-live
+        text: "The chosen deploy is live and passes its check."
+    verifiable: true
+    undo:
+      text: "Roll back to the previous deploy."
+      effect: rollback_previous
+    checker: reviewer
+    release_kind: deploy
+    may_duplicate: false
+    never_auto: true
+  merge_content_pr:
+    name: merge_content_pr
+    version: 1
+    summary: "Merge a reviewed change that touches only content paths."
+    through:
+      role: code_host
+    executor:
+      who: [lead, owner]
+      operation: merge
+    pre_check:
+      - id: content-paths-only
+        text: "Every changed path is in the area's content paths."
+      - id: head-is-reviewed
+        text: "The head is the reviewed commit."
+    key: [repo, pr, head_commit]
+    search: find_merge
+    verified_when:
+      - id: live-has-change
+        text: "The live deploy holds the merged commit and the page shows the change."
+    verifiable: true
+    undo:
+      text: "Roll back to the previous deploy."
+      effect: rollback_previous
+    checker: reviewer
+    release_kind: deploy
+    may_duplicate: false
+    never_auto: false
+
+principles: [W1, W2]
+
+factory:
+  factory: website
+  scope:
+    site: ["**"]
+  areas:
+    - name: site
+      lead: website-lead
+      scope:
+        site: ["**"]
+  tools:
+    code:
+      role: code_host
+      options:
+        base_branch:
+          site: live
+    host:
+      role: host
+      via: relay
+      routes: [rollback, status, deploys, logs]
+    tasks:
+      role: task_store
+  intake:
+    - kind: site-change
+      from: [owner, orchestrator, "factory:content", "factory:dev"]
+      needs: [what, why, done-when]
+      primary: true
+  targets:
+    - name: live
+      kind: site
+      url: https://www.example.com
+    - name: previews
+      kind: preview
+      sign_in: bypass_secret

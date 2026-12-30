@@ -2,9 +2,11 @@
 suspend half of 4.
 
 Each test builds a small project: nightshift.yaml with the task files adapter, a factory of a made-up
-content type, agents.json with a lead and three reviewers on different models, a frozen plan
-``launch-post/v1`` with its request, the lead's run record naming the plan's reviews, and a rule AR-1
-that names every condition kind. A test changes one thing and runs ns.py as the orchestrator would.
+content type, agents.json with a lead and reviewers on different models, a frozen plan
+``launch-post/v1`` with its request and the lead's run record, a passing ``review`` event from two
+reviewers, and a rule AR-1 that names every condition kind, put in force by an applied change and its
+``rule`` ledger event. A test changes one thing and runs ns.py as the orchestrator would. Round 1's
+review cases (every way a plan got through) each have a test below.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ SLUG = "launch-post"
 PLAN = f"{SLUG}/v1"
 REQUEST = "acme-lead-20261230T090000Z-r1q1"
 RUN = "acme-lead-20261230T080000Z-u1n1"
+CHANGE = "orchestrator-20261230T070000Z-ch01"
 INTAKE = "orchestrator-20261230T075000Z-i1n1"
 
 HEAD = "| id | title | kind | touches | depends | checks | size |\n|---|---|---|---|---|---|---|\n"
@@ -88,26 +91,65 @@ class Project:
         (tdir / "registry.yaml").write_text(records.dump_yaml({}))
         (root / "factories" / FACTORY / "factory.yaml").write_text(records.dump_yaml({"factory": FACTORY}))
         (root / "status").mkdir()
-        self.agents([agent("orchestrator", "orchestrator"), agent("acme-lead", "lead", FACTORY, "opus"),
-                     agent("reviewer-1", "reviewer", FACTORY, "sonnet"),
-                     agent("reviewer-2", "reviewer", FACTORY, "fable", state="archived"),
-                     agent("coder-1", "worker", FACTORY, "haiku")])
+        self.team()
         self.plan()
         self.intake("trusted")
-        self.run_record(["plan review: reviewer-1 passed", "plan review: reviewer-2 passed"])
+        self.run_record([])
         self.request()
         self.rule()
+        self.put_in_force()
+        self.reviewed()
+
+    def reviewed(self):
+        """Both reviewers pass the frozen plan as it stands; reviewer-2 has ended since (its review still counts)."""
+        self.review("reviewer-1", "pass")
+        self.review("reviewer-2", "pass")
+
+    def team(self, reviewer_2="running", model_2=None):
+        self.model_2 = model_2 = model_2 or getattr(self, "model_2", "fable")
+        self.agents([agent("orchestrator", "orchestrator"), agent("acme-lead", "lead", FACTORY, "opus"),
+                     agent("reviewer-1", "reviewer", FACTORY, "sonnet"),
+                     agent("reviewer-2", "reviewer", FACTORY, model_2, state=reviewer_2),
+                     agent("reviewer-9", "reviewer", "example-site", "fable"),
+                     agent("coder-1", "worker", FACTORY, "haiku")])
+
+    def frozen_hash(self, name="design.md"):
+        return hashing.digest_file(self.root / "factories" / FACTORY / "plans" / SLUG / "v1" / name)
+
+    def review(self, role, result, plan=PLAN, factory=FACTORY, h=None):
+        """The reviewer writes its own verdict while it runs; reviewer-2 ends afterwards."""
+        self.team()
+        code, out = self.run("ledger", "append", "review", "--factory", factory, "--hash", h or self.frozen_hash(),
+                             "--set", f"plan={plan}", "--set", f"result={result}", role=role)
+        self.team(reviewer_2="archived")
+        return code, out
+
+    def put_in_force(self, action="added"):
+        """An applied change that carries rules/AR-1.md, and its rule ledger event over the file as written."""
+        from nslib.effective import files_to_body
+        text = (self.root / "rules" / "AR-1.md").read_text()
+        d = self.root / "changes"
+        d.mkdir(exist_ok=True)
+        (d / f"{CHANGE}.md").write_text(records.join_front_matter(
+            {"skill": "0.1.0", "written_at": NOW, "id": CHANGE, "short": "Add AR-1", "factory": None,
+             "command": "/factory rules add", "class": "loosen", "status": "active"},
+            "A rule.\n\n" + files_to_body({"rules/AR-1.md": text})))
+        ctx = records.make_ctx(self.root, role="orchestrator", now=records.parse_time(NOW))
+        ledger.append(ctx, "rule", factory=None, source={"kind": "ledger", "id": "orchestrator-20261230T065900Z-ap01"},
+                      hash=hashing.digest(text), fields={"rule": "AR-1", "action": action, "change": CHANGE})
 
     def agents(self, rows):
         (self.root / "status" / "agents.json").write_text(json.dumps({"skill": "0.1.0", "written_at": NOW,
                                                                       "agents": rows}))
 
-    def plan(self, design_text=None, work_text=None, decisions=DECISIONS):
+    def plan(self, design_text=None, work_text=None, decisions=DECISIONS, reviewed=True):
         v1 = self.root / "factories" / FACTORY / "plans" / SLUG / "v1"
         v1.mkdir(parents=True, exist_ok=True)
         (v1 / "design.md").write_text(design_text if design_text is not None else design())
         (v1 / "work-plan.md").write_text(work_text if work_text is not None else work_plan())
         (v1 / "decisions.md").write_text(decisions)
+        if reviewed and (self.root / "ledger").is_dir():
+            self.reviewed()  # the reviewers pass the plan as frozen now
 
     def intake(self, trust):
         d = self.root / "factories" / FACTORY / "intake"
@@ -131,10 +173,12 @@ class Project:
                   "for": "plan", "factory": FACTORY, "plan": PLAN, "hashes": [], **extra}
         (d / f"{REQUEST}.md").write_text(records.join_front_matter(fields, "## Details\n"))
 
-    def rule(self, **changes):
+    def rule(self, in_force=False, **changes):
         d = self.root / "rules"
         d.mkdir(exist_ok=True)
         (d / "AR-1.md").write_text(records.join_front_matter({**RULE, **changes}))
+        if in_force:  # changed through an applied change the owner approved
+            self.put_in_force("changed")
 
     def run(self, *argv, role="orchestrator", now=NOW):
         code = ns.main(["--root", str(self.root), "--role", role, "--now", now, *argv])
@@ -174,7 +218,7 @@ def test_a_plan_meeting_every_condition_passes(project):
 
 
 def test_exclusions_are_checked_when_when_omits_them(project):
-    project.rule(when=[{"kind": "max_size", "value": "M"}])
+    project.rule(in_force=True, when=[{"kind": "max_size", "value": "M"}])
     code, out = project.check()
     assert code == 0, out
     assert [c["name"] for c in out["conditions"]] == [
@@ -213,36 +257,76 @@ def test_trusted_input_fails_on_an_untrusted_intake(project):
 
 
 # --------------------------------------------------------------------------
-# The reviewer condition (D1, its source settled as D2)
+# The reviewer condition (D1, its source settled as D2: review events the reviewers write)
 
 def test_reviewer_fails_without_a_fresh_reviewer(project):
-    project.run_record(["plan review: reviewer-1 passed"])
+    project.review("reviewer-2", "fail")
     assert "no fresh reviewer" in failed_only(project, "reviewer")
+
+
+def test_a_later_fail_from_the_same_reviewer_blocks(project):
+    project.review("reviewer-1", "fail")
+    project.review("reviewer-2", "fail")
+    ev = failed_only(project, "reviewer")
+    assert "no passing review" in ev and "fail" in ev
 
 
 @pytest.mark.parametrize("same_as", ["opus", "sonnet"])  # the lead's model, then the plan reviewer's
 def test_reviewer_fails_when_the_fresh_reviewer_shares_a_model(project, same_as):
-    project.agents([agent("orchestrator", "orchestrator"), agent("acme-lead", "lead", FACTORY, "opus"),
-                    agent("reviewer-1", "reviewer", FACTORY, "sonnet"),
-                    agent("reviewer-2", "reviewer", FACTORY, same_as)])
+    project.team(model_2=same_as, reviewer_2="archived")
     assert "no fresh reviewer on another model" in failed_only(project, "reviewer")
 
 
-def test_reviewer_must_be_a_reviewer_kind(project):
-    project.run_record(["plan review: reviewer-1 passed", "plan review: coder-1 passed"])
-    assert "coder-1 is a worker, not a reviewer" in failed_only(project, "reviewer")
+def test_a_reviewer_of_another_factory_doesnt_count(project):
+    """Round 1, fix 2: the named reviewers moved to another factory and ended."""
+    rows = [agent("orchestrator", "orchestrator"), agent("acme-lead", "lead", FACTORY, "opus"),
+            agent("reviewer-1", "reviewer", "example-site", "sonnet", state="archived"),
+            agent("reviewer-2", "reviewer", "example-site", "fable", state="archived")]
+    project.agents(rows)
+    assert "isn't a reviewer of factory acme" in failed_only(project, "reviewer")
 
 
-def test_reviewer_fails_without_a_run_record_for_the_plan(project):
-    for p in (project.root / "factories" / FACTORY / "runs").rglob("*.md"):
-        p.unlink()
-    assert "no run record" in failed_only(project, "reviewer")
+@pytest.mark.parametrize("which", ["plan", "factory", "hash"])
+def test_a_review_of_another_plan_factory_or_hash_doesnt_count(project, which):
+    for p in (project.root / "ledger").rglob("*.md"):
+        if "kind: review" in p.read_text():
+            p.unlink()
+    project.review("reviewer-1", "pass")
+    other = project.root / "factories" / FACTORY / "plans" / "other-post" / "v1"
+    other.mkdir(parents=True)
+    if which == "plan":
+        project.review("reviewer-2", "pass", plan="other-post/v1")
+    elif which == "factory":
+        import shutil
+        site = project.root / "factories" / "example-site"
+        shutil.copytree(project.root / "factories" / FACTORY / "type", site / "type")
+        (site / "factory.yaml").write_text(records.dump_yaml({"factory": "example-site"}))
+        shutil.copytree(project.root / "factories" / FACTORY / "plans" / SLUG / "v1", site / "plans" / SLUG / "v1")
+        code, out = project.review("reviewer-9", "pass", factory="example-site")
+        assert code == 0, out
+    else:
+        project.review("reviewer-2", "pass", h="ab" * 32)
+    assert "no fresh reviewer" in failed_only(project, "reviewer")
 
 
-def test_review_note_has_one_form():
-    assert rules.review_note("reviewer-1") == "plan review: reviewer-1 passed"
-    assert rules.REVIEW_RE.match(rules.review_note("reviewer-1"))["role"] == "reviewer-1"
-    assert not rules.REVIEW_RE.match("plan review by reviewer-1: ok")
+def test_only_a_reviewer_of_the_factory_writes_a_review(project):
+    for role in ("coder-1", "acme-lead", "reviewer-9", "orchestrator"):
+        code, out = project.review(role, "pass")
+        assert code == 3, (role, out)
+    code, out = project.review("reviewer-1", "pass", plan="no-such/v1")
+    assert code == 4, out
+    code, out = project.run("ledger", "append", "review", "--factory", FACTORY, "--hash", project.frozen_hash(),
+                            "--source", "message:cmsg_01X", "--set", f"plan={PLAN}", "--set", "result=pass",
+                            role="reviewer-1")
+    assert code == 3, out
+    code, out = project.review("reviewer-1", "maybe")
+    assert code == 2, out
+
+
+def test_reviewer_fails_when_a_reviewer_left_agents_json(project):
+    project.agents([agent("orchestrator", "orchestrator"), agent("acme-lead", "lead", FACTORY, "opus"),
+                    agent("reviewer-1", "reviewer", FACTORY, "sonnet")])
+    assert "reviewer-2 isn't in status/agents.json" in failed_only(project, "reviewer")
 
 
 # --------------------------------------------------------------------------
@@ -250,7 +334,7 @@ def test_review_note_has_one_form():
 
 @pytest.fixture
 def minimal(project):
-    project.rule(when=[{"kind": "max_size", "value": "M"}])
+    project.rule(in_force=True, when=[{"kind": "max_size", "value": "M"}])
     return project
 
 
@@ -297,13 +381,13 @@ def test_the_when_exclusions_still_run_when_omitted(minimal):
 @pytest.mark.parametrize("changes", [{"status": "suspended"}, {"status": "revoked"}, {"expires": "2026-12-29"},
                                      {"factories": ["example-site"]}])
 def test_rule_not_in_force_or_not_covering_is_refused(project, changes):
-    project.rule(**changes)
+    project.rule(in_force=True, **changes)
     code, out = project.check()
     assert code == 3, out
 
 
 def test_the_last_day_still_counts(project):
-    project.rule(expires="2026-12-30", factories="all")
+    project.rule(in_force=True, expires="2026-12-30", factories="all")
     assert project.check()[0] == 0
 
 
@@ -335,7 +419,8 @@ def test_suspend_writes_the_event_and_later_checks_refuse(project):
     assert out["rule"] == "AR-1" and out["status"] == "suspended"
     fields, _ = records.read(project.root / "rules" / "AR-1.md")
     assert fields["status"] == "suspended" and fields["covers"] == RULE["covers"]
-    (ev,) = ledger.events(project.root, kind="rule")
+    added, ev = ledger.events(project.root, kind="rule")
+    assert added["action"] == "added"
     assert ev["id"] == out["event"] and ev["role"] == "orchestrator" and ev["factory"] is None
     assert ev["rule"] == "AR-1" and ev["action"] == "suspended" and ev["reason"] == "a plan under it failed check 2"
     assert ev["source"] == {"kind": "ledger", "id": "reviewer-1-20261230T095500Z-c1x7"}
@@ -343,7 +428,7 @@ def test_suspend_writes_the_event_and_later_checks_refuse(project):
     assert project.check()[0] == 3
     again = project.run("rule", "suspend", "--rule", "AR-1", "--reason", "again", "--source", "message:cmsg_01X")
     assert again[0] == 3  # only an active rule is suspended
-    assert len(ledger.events(project.root, kind="rule")) == 1
+    assert len(ledger.events(project.root, kind="rule")) == 2
 
 
 def test_suspend_is_the_orchestrators_and_needs_a_rule(project):
@@ -379,3 +464,120 @@ def test_no_vendor_or_factory_name_in_the_module():
     text = (SCRIPTS / "nslib" / "rules.py").read_text().lower()
     for word in ("github", "vercel", "beads", "openai", "slack", "notion", "development", "content factory"):
         assert word not in text, word
+
+
+# --------------------------------------------------------------------------
+# Round 1 review cases: each got a plan through before, each must not now
+
+def test_a1_a_rule_file_with_no_rule_event_is_refused(project):
+    for p in (project.root / "ledger").rglob("*.md"):
+        if "kind: rule" in p.read_text():
+            p.unlink()
+    code, out = project.check()
+    assert code == 3 and "no rule event" in out["error"]["message"], out
+    code, out = project.run("rule", "suspend", "--rule", "AR-1", "--reason", "r", "--source", "message:cmsg_01X")
+    assert code == 3, out
+
+
+def test_a2_a_suspended_rule_set_back_to_active_by_hand_is_refused(project):
+    assert project.run("rule", "suspend", "--rule", "AR-1", "--reason", "r", "--source", "message:cmsg_01X")[0] == 0
+    path = project.root / "rules" / "AR-1.md"
+    path.write_text(path.read_text().replace("status: suspended", "status: active"))
+    code, out = project.check()
+    assert code == 3 and "suspended" in out["error"]["message"], out
+
+
+def test_a3_an_expired_rule_edited_by_hand_is_refused(project):
+    project.rule(in_force=True, expires="2026-12-01")
+    assert project.check()[0] == 3
+    path = project.root / "rules" / "AR-1.md"
+    fields, body = records.read(path)
+    path.write_text(records.join_front_matter({**fields, "expires": "2099-12-31", "when": []}, body))
+    code, out = project.check()
+    assert code == 3 and "edited outside a change" in out["error"]["message"], out
+
+
+def test_a_rule_event_needs_an_applied_change_carrying_the_rule(project):
+    change = project.root / "changes" / f"{CHANGE}.md"
+    change.write_text(change.read_text().replace("status: active", "status: proposed"))
+    code, out = project.check()
+    assert code == 3 and "isn't an applied change" in out["error"]["message"], out
+    change.unlink()
+    assert project.check()[0] == 3
+
+
+def _runs(project):
+    return list((project.root / "factories" / FACTORY / "runs").rglob("*.md"))
+
+
+def test_trusted_input_fails_when_the_run_record_leaves_the_intake_out(project):
+    project.intake("untrusted")
+    for p in _runs(project):
+        p.unlink()
+    project.run_record([], intake=None)  # a request trigger with no intake named
+    ev = failed_only(project, "trusted_input")
+    assert "names no intake item" in ev
+
+
+def test_trusted_input_reads_the_leads_taken_items(project):
+    other = "orchestrator-20261230T076000Z-i2n2"
+    d = project.root / "factories" / FACTORY / "intake"
+    (d / f"{other}.md").write_text(records.join_front_matter(
+        {"skill": "0.1.0", "written_at": NOW, "id": other, "role": "orchestrator", "kind": "request",
+         "trust": "untrusted"}, "Outside text.\n"))
+    (project.root / "factories" / FACTORY / "status.json").write_text(json.dumps(
+        {"skill": "0.1.0", "written_at": NOW, "taken": [{"intake": other, "decision": "taken", "at": NOW}]}))
+    assert other in failed_only(project, "trusted_input")
+
+
+def test_trusted_input_reads_intake_items_that_name_the_plan(project):
+    other = "orchestrator-20261230T076000Z-i3n3"
+    (project.root / "factories" / FACTORY / "intake" / f"{other}.md").write_text(records.join_front_matter(
+        {"skill": "0.1.0", "written_at": NOW, "id": other, "role": "orchestrator", "kind": "request",
+         "trust": "untrusted", "fields": {"plan": PLAN}}, "Outside text.\n"))
+    assert other in failed_only(project, "trusted_input")
+
+
+def test_trusted_input_passes_a_scheduled_run_with_no_intake(project):
+    for p in _runs(project):
+        p.unlink()
+    d = project.root / "factories" / FACTORY / "runs" / "2026-12"
+    (d / f"{RUN}.md").write_text(records.join_front_matter(
+        {"skill": "0.1.0", "written_at": NOW, "id": RUN, "factory": FACTORY, "lead_number": 1,
+         "trigger": {"kind": "schedule", "at": NOW}, "plan": PLAN, "timeline": []}))
+    code, out = project.check()
+    assert code == 0, out
+
+
+@pytest.mark.parametrize("touch", ["*.yaml", f"factories/{FACTORY}/*.yaml", "r*/AR-1.md", "nightshift/**", "*",
+                                   "princip*.md", "**/house-rules.md"])
+def test_no_policy_change_fails_on_a_glob_that_can_match_a_policy_file(minimal, touch):
+    ctx = minimal.root / "context"
+    ctx.mkdir(exist_ok=True)
+    (ctx / "house-rules.md").write_text("---\nkind: policy\n---\n\nRules agents follow.\n")
+    minimal.plan(work_text=work_plan([ROWS[0].replace("posts/launch.md", touch), ROWS[1]]))
+    assert touch in failed_only(minimal, "no_policy_change")
+
+
+@pytest.mark.parametrize("decision", [
+    DECISIONS.replace("decided_by: acme-lead", "decided_by: the owner"),
+    DECISIONS.replace("- size: minor\n", ""),
+    DECISIONS.replace("- size: minor", "- Size: Major"),
+    DECISIONS.replace("- size: minor", "* size: major"),
+    DECISIONS.replace("- size: minor", "- size:  major (product)"),
+    DECISIONS.replace("- status: settled", "- status: Open"),
+])
+def test_no_product_decision_reads_decisions_closely(minimal, decision):
+    minimal.plan(decisions=decision)
+    failed_only(minimal, "no_product_decision")
+
+
+@pytest.mark.parametrize("missing", ["decisions.md", "design.md"])
+def test_a_missing_frozen_file_fails_closed(minimal, missing):
+    (minimal.root / "factories" / FACTORY / "plans" / SLUG / "v1" / missing).unlink()
+    code, out = minimal.check()
+    assert code == 1, out
+    res = results(out)
+    assert res["no_product_decision"] == "fail"
+    if missing == "design.md":
+        assert res["no_policy_change"] == "fail" and res["reviewer"] == "fail"

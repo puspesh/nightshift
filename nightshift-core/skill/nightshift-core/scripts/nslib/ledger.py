@@ -185,6 +185,24 @@ def _default_hash(ctx, kind, fields):
     raise UsageError(f"{kind} needs --hash")
 
 
+def _review_source(ctx, factory, fields, source):
+    """A review is written by a reviewer of the factory, about one of its frozen plans (approval-rules D2).
+    Its source is the frozen plan folder; another source is refused."""
+    agent = records.find_agent(ctx.root, ctx.role)
+    if not factory or not agent or agent.get("kind") != "reviewer" or agent.get("factory") != factory:
+        raise Refused(f"only a reviewer of factory {factory!r} in status/agents.json writes a review of its plan")
+    m = re.match(r"^([a-z0-9]+(?:-[a-z0-9]+)*)/v([1-9][0-9]*)$", str(fields.get("plan") or ""))
+    if not m:
+        raise UsageError("a review needs --set plan=<slug>/v<N>")
+    folder = f"factories/{factory}/plans/{m[1]}/v{m[2]}"
+    if not (Path(ctx.root) / folder).is_dir():
+        raise NotFound(f"no frozen plan {folder}/")
+    want = {"kind": "file", "id": folder}
+    if source is not None and parse_source(source) != want:
+        raise Refused(f"a review cites the frozen plan it reviewed, file:{folder}")
+    return want
+
+
 def cli(argv, ctx) -> dict:
     if not argv:
         raise UsageError("ledger needs a subcommand: append, list")
@@ -219,6 +237,8 @@ def cli(argv, ctx) -> dict:
                 raise Refused(f"an {a.kind} cites a {', '.join(OWNER_SOURCES[a.kind])}, where the owner gave it")
         h = a.hash or fields.pop("hash", None) or _default_hash(ctx, a.kind, fields)
         factory = a.factory if a.factory is not None else fields.pop("factory", None)
+        if a.kind == "review":
+            source = _review_source(ctx, factory, fields, source)
         eid, path = append(ctx, a.kind, factory=factory, source=source, hash=h, fields=fields, body=body)
         return {"id": eid, "path": records.rel(ctx, path)}
     if sub == "list":

@@ -215,6 +215,22 @@ def merge(repo: str, pr, expected_head: str) -> dict:
     return {"merge_sha": out["sha"], "pr": pr, "head_sha": expected_head, "url": state["url"]}
 
 
+def close_pr(repo: str, pr) -> dict:
+    """Close an open PR without merging it (an expired request takes it out of the owner's reach).
+
+    Closing an already closed PR is a no-op; a merged PR is refused.
+    """
+    repo, pr = check_repo(repo), check_pr(pr)
+    state = pr_state(repo, pr)
+    if state["merged"]:
+        raise Refused(f"PR {pr} is merged; it can't be closed")
+    if state["state"] == "open":
+        out = call("PATCH", f"repos/{repo}/pulls/{pr}", {"state": "closed"}, read=False)
+        if out.get("state") != "closed":
+            raise OutsideFailure("down: the code host answered the close without closing the PR")
+    return {"pr": pr, "state": "closed", "head_sha": state["head_sha"], "url": state["url"]}
+
+
 def find_merge(repo: str, pr, head: str) -> dict:
     """Was PR merged at this head? found True, or False when certain it wasn't."""
     repo, pr, head = check_repo(repo), check_pr(pr), check_sha(head, "head")
@@ -471,6 +487,11 @@ def cli(argv: list[str], ctx) -> dict:
         repo, pr, head = check_repo(a.repo), check_pr(a.pr), check_sha(a.expected_head, "expected head")
         _open_intent(ctx, a.intent, repo, pr, head)
         return {**merge(repo, pr, head), "intent": a.intent}
+    if sub == "close-pr":
+        p.add_argument("--repo", required=True)
+        p.add_argument("--pr", required=True)
+        a = p.parse_args(rest)
+        return close_pr(a.repo, a.pr)
     if sub == "find-merge":
         p.add_argument("--repo", required=True)
         p.add_argument("--pr", required=True)

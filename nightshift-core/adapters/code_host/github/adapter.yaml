@@ -4,7 +4,7 @@ adapter: github
 role: code_host
 version: "0.1"
 summary: GitHub through gh REST calls (gh api) with the access the thread already has.
-operations: [create_branch, open_pr, pr_state, merge, find_merge, commit_log, watch_pr]
+operations: [create_branch, open_pr, pr_state, close_pr, merge, find_merge, commit_log, watch_pr]
 capabilities:
   merge_methods: [merge]
   deploy_event: deployment_status

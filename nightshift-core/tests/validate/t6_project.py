@@ -57,6 +57,7 @@ NIGHTSHIFT = {
     "skill": "nightshift-core 0.1",
     "time_zone": "Europe/Lisbon",
     "repos": ["app"],
+    "repo_settings": {"app": {"address": "acme/app", "visibility": "private"}},
     "services": {"code_host": "example-host", "task_store": "files"},
     "commit_author": {"name": "Example Owner", "email": "1234567+example-owner@users.noreply.github.com"},
     "threads_max": 6,

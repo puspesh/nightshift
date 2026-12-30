@@ -502,3 +502,26 @@ def test_ns_dispatch_outside_failure_exit_6(gh, ns_run):
 def test_ns_dispatch_capabilities(ns_run):
     code, out = ns_run("code", "capabilities")
     assert code == 0 and out["capabilities"]["merge_methods"] == ["merge"]
+
+
+# --------------------------------------------------------------------------
+# close_pr: an expired request takes the PR out of the owner's reach
+
+def test_ns_dispatch_close_pr(gh, ns_run):
+    fake = gh({("GET", PR): (200, "pr_open"), ("PATCH", PR): (200, "pr_closed")})
+    code, out = ns_run("code", "close-pr", "--repo", REPO, "--pr", "42")
+    assert code == 0 and out["state"] == "closed" and out["head_sha"] == H
+    assert ("PATCH", PR, {"state": "closed"}) in fake.calls
+
+
+def test_close_pr_already_closed_is_a_no_op(gh, mod, ctx):
+    fake = gh({("GET", PR): (200, "pr_closed")})
+    assert mod.cli(["close-pr", "--repo", REPO, "--pr", "42"], ctx)["state"] == "closed"
+    assert [c[0] for c in fake.calls] == ["GET"]
+
+
+def test_close_pr_refuses_a_merged_pr(gh, mod, ctx):
+    fake = gh({("GET", PR): (200, "pr_merged")})
+    with pytest.raises(nslib.Refused, match="merged"):
+        mod.cli(["close-pr", "--repo", REPO, "--pr", "42"], ctx)
+    assert [c[0] for c in fake.calls] == ["GET"]

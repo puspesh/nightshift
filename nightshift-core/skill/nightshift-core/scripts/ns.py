@@ -180,8 +180,10 @@ def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     out = {"ok": True, "command": ""}
     code = 0
+    root = None
     try:
         opts, rest = parse_globals(argv)
+        root = opts["root"]
         if not rest:
             raise UsageError("usage: ns.py [--root PATH] [--role ROLE] [--run ID] <command> ...")
         command, args = rest[0], rest[1:]
@@ -199,8 +201,30 @@ def main(argv=None) -> int:
     except Exception as exc:  # a bug: report it in the same shape
         code = NsError.code
         out.update({"ok": False, "error": {"code": NsError.name, "message": f"{type(exc).__name__}: {exc}"}})
+    if not out["ok"]:
+        _hide_root(out, root)
     print(json.dumps(out, ensure_ascii=False, default=str))
     return code
+
+
+def _hide_root(out, root):
+    """Show paths in an error relative to the nightshift root, never as absolute paths."""
+    if not root:
+        return
+    prefixes = sorted({str(Path(root).resolve()) + os.sep, str(Path(root)) + os.sep}, key=len, reverse=True)
+
+    def strip(value):
+        if isinstance(value, str):
+            for p in prefixes:
+                value = value.replace(p, "")
+            return value
+        if isinstance(value, list):
+            return [strip(v) for v in value]
+        if isinstance(value, dict):
+            return {k: strip(v) for k, v in value.items()}
+        return value
+
+    out.update(strip({k: v for k, v in out.items() if k not in ("ok", "command")}))
 
 
 if __name__ == "__main__":

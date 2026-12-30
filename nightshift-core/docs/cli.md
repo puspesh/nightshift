@@ -152,14 +152,17 @@ Writer: orchestrator. Records which thread holds a role, so answers are routed b
 `agents raise-lead <role> --from N`
 Writer: orchestrator. Raises the role's lead number from N to N+1 for a replacement (spec, "Replacing a lead"). Exit 3 if the current number isn't N. Result: `lead_number`.
 
+`agents end <role>`
+Writer: orchestrator. Marks an agent ended: the entry stays with state `archived` and `ended_at`, so its start still counts toward `threads_per_day`. An ended agent holds no role (no kind, no writes), and `agents set` and `agents raise-lead` refuse an ended role, even on the same thread: start the new agent under a new role name. Ending twice is a no-op. Exit 3 for the orchestrator or the steward, which don't end. Result: `role`, `state`, `ended_at`.
+
 `agents remove <role>`
-Writer: orchestrator. Result: `role`.
+Writer: orchestrator. Drops the entry, for example an ended agent whose start is before today. Result: `role`.
 
 ### effect (T5)
 
 The steps every outside effect goes through, each a ledger event. Everything is read from the effect's entry in the factory's effective rules, never from its name. Adapters add only their own pre-check, search and check hooks (docs/adapters.md, "Effect hooks"). A chosen adapter that isn't installed exits 9; an effect with no adapter (by hand, a connector) skips the hooks.
 
-`--key` is a JSON object or `name=value,name=value`. It must hold every field the entry's `key` lists; other fields (such as `repo`) are kept as context for the adapter. The intent stores them as `key_fields`, and `effect_key` is the key fields alone in registry order, `pr=42;head_commit=9f8e7d6`. A `SOURCE` is `card:<id>`, `message:<id>`, `ledger:<id>`, `file:<path>`, `url:<url>` or `pr:<number>@<commit>`.
+`--key` is a JSON object or `name=value,name=value`. It must hold every field the entry's `key` lists; other fields are kept as context for the adapter. The intent stores them as `key_fields`, and `effect_key` is the key fields alone in registry order, `repo=app;pr=42;head_commit=9f8e7d6`. A `SOURCE` is `card:<id>`, `message:<id>`, `ledger:<id>`, `file:<path>`, `url:<url>` or `pr:<number>@<commit>`.
 
 `effect intent <effect-type> --factory NAME --key KEY --content-hash H (--approval LEDGER_ID | --auto POLICY_HASH) [--source SOURCE]`
 Runs the pre-check: the effect type is in the effective registry; the caller's role kind is in the entry's `executor.who` (the orchestrator writes the intent for an owner-only step); the approval was written by the orchestrator, is approved by the owner, is `for` an effect, merge or plan in this factory, cites a card, message or PR, covers this content hash (directly, or in `hashes` under this effect type), and its request isn't expired or withdrawn; or the action is `auto` under the policy hash in force and the entry isn't `never_auto` and has an undo and a way to verify; then, if no earlier intent with the key is open or done, the adapter's own pre-check. The script can't read chat: confirming the approval's author by reading its source is the orchestrator's step when it writes the approval, re-checked daily by the steward. Then writes the intent, with `source` from `--source`, else the approval event, else the factory's POLICY.md. Result: `intent`, `policy_hash`, `effect_key`. Exit 3 if the pre-check fails (reasons listed) or the key was already done, 5 if an earlier intent with the same key has no result (run `effect recover` first). Nothing is searched or written before the caller's own checks pass.
@@ -261,6 +264,7 @@ Only these commands touch the code host. `merge` runs only under an effect inten
 |---|---|---|---|
 | `code create-branch --repo R --name B --from REF` | `create_branch` | `ref`, `sha` | |
 | `code open-pr --repo R --branch B --base BASE --title T --body-file F [--draft]` | `open_pr` | `number`, `url`, `head_sha` | |
+| `code close-pr --repo R --pr N` | `close_pr` | `state` (closed), `head_sha` | closes without merging, for an expired request; a closed PR is a no-op, a merged one exits 3 |
 | `code pr-state --repo R --pr N` | `pr_state` | `state` (open, closed, merged), `head_sha`, `merged`, `merge_sha` | read-only |
 | `code merge --repo R --pr N --expected-head SHA --intent ID` | `merge` | `merge_sha` | merge commit only; exit 3 without an open intent for this PR at that head |
 | `code find-merge --repo R --pr N --head SHA` | `find_merge` | `found`, `merge_sha` | the search hook `effect recover` uses for `merge_code_pr` |

@@ -50,6 +50,10 @@ def _names_service(s):
     s["nightshift"]["services"]["code_host"] = None
 
 
+def _repos_missing(s):
+    s["nightshift"].pop("repo_settings")
+
+
 def _roles_lead(s):
     s["factories"]["dev"]["type"]["areas"][0]["lead"] = "coder"
 
@@ -181,6 +185,7 @@ def _email(s):
 CASES = [
     ("schema", _schema), ("schema", _schema_effective),
     ("names", _names_place), ("names", _names_service),
+    ("repos", _repos_missing),
     ("roles", _roles_lead), ("roles", _roles_file), ("roles", _roles_tool), ("roles", _roles_no_reviewer),
     ("area-overlap", _area_inside), ("area-overlap", _area_across), ("area-overlap", _area_outside),
     ("area-overlap", _scope_escape),
@@ -401,3 +406,52 @@ def test_check_hash_with_no_approval(ns_root, spec):
     root = build(ns_root, spec)
     with pytest.raises(NeedsOwner):
         v.check_hash(root, "dev")
+
+
+# ---------------------------------------------------------------- repo settings and tool options
+# Read from annotations on the service role's schema (x-repo-settings, x-tool-options).
+
+@pytest.mark.parametrize("breaker, where, words", [
+    (lambda s: s["nightshift"]["repo_settings"].update({"ghost": {"address": "acme/ghost", "visibility": "public"}}),
+     "nightshift.yaml", "'ghost' isn't in repos"),
+    (lambda s: s["nightshift"].pop("repo_settings"), "factories/dev/scope", "'app' has no repo_settings entry"),
+    (lambda s: s["factories"]["dev"]["factory"].update({"tools": {"code": {"role": "code_host",
+                                                        "options": {"base_branch": {"site": "main"}}}}}),
+     "factories/dev/tools.code.options.base_branch", "'site' isn't a repo in this factory's scope"),
+    (lambda s: s["factories"]["dev"]["factory"].update({"tools": {"code": {"role": "code_host",
+                                                        "options": {"branch_prefix": "ns/"}}}}),
+     "factories/dev/tools.code.options.branch_prefix", "take no option 'branch_prefix'"),
+])
+def test_repo_settings_and_tool_options(ns_root, spec, breaker, where, words):
+    breaker(spec)
+    got = findings(build(ns_root, spec), "repos")
+    assert any(f["path"] == where and words in f["message"] for f in got), got
+
+
+def test_base_branch_for_a_repo_in_scope_passes(ns_root, spec):
+    spec["factories"]["dev"]["factory"]["tools"] = {"code": {"role": "code_host",
+                                                    "options": {"base_branch": {"app": "nightshift-core"}}}}
+    assert findings(build(ns_root, spec)) == []
+
+
+def test_a_factory_with_no_repo_role_needs_no_repo_settings(ns_root, spec):
+    spec["nightshift"]["repo_settings"] = {}
+    got = findings(build(ns_root, spec))
+    assert got and all(f["path"].startswith("factories/dev/") for f in got)  # content has no code host
+
+
+@pytest.mark.parametrize("tools", [{"code": {"role": "code_host", "options": "x"}}, {"code": "oops"}])
+def test_malformed_tool_gives_findings_not_a_crash(ns_root, spec, tools):
+    spec["factories"]["dev"]["factory"]["tools"] = tools
+    got = findings(build(ns_root, spec))
+    assert any(f["rule"] == "schema" for f in got), got
+
+
+def test_a_rule_that_raises_becomes_a_finding(ns_root, spec, monkeypatch):
+    def broken(p):
+        raise KeyError("boom")
+    broken.__name__ = "rule_roles"
+    monkeypatch.setattr(v, "RULES", [broken if r is v.rule_roles else r for r in v.RULES])
+    got = findings(build(ns_root, spec))
+    assert got == [{"rule": "roles", "path": "(validator)",
+                    "message": "this rule couldn't finish (KeyError); fix the schema findings first"}]

@@ -133,9 +133,9 @@ def parse_key(text: str, fields: list[str]) -> tuple[dict, str]:
     """Parse ``--key`` into (key dict, ``effect_key`` string).
 
     ``--key`` is a JSON object or ``name=value,name=value``. Every field the
-    registry entry lists in ``key`` must be there; other fields (such as the
-    repo) are kept as context and passed to the adapter. ``effect_key`` is the
-    key fields only, in registry order: ``pr=42;head_commit=9f8e7d6``.
+    registry entry lists in ``key`` must be there; other fields are kept as
+    context and passed to the adapter. ``effect_key`` is the key fields only,
+    in registry order: ``repo=app;pr=42;head_commit=9f8e7d6``.
     """
     text = (text or "").strip()
     if text.startswith("{"):
@@ -532,7 +532,12 @@ def check(ctx, intent_id: str, result: str, evidence: dict, next_check_at: str |
         raise Refused(f"{intent_id} never happened ({res['id']}); there is nothing to check")
     if state["last_check"] is not None and state["last_check"]["kind"] in FINAL_CHECKS:
         raise Refused(f"{intent_id} was already checked: {state['last_check']['kind']} ({state['last_check']['id']})")
-    actors = {it.get("role")} | ({res.get("role")} if res.get("kind") == "done" else set())
+    # Who carried it out: the intent's writer, and the done's writer, except that a
+    # recovered done names the actor in acted_by (whoever ran recover only recorded it,
+    # so a reviewer that recovers may still be the checker).
+    actors = {it.get("role")}
+    if res.get("kind") == "done":
+        actors.add(res.get("acted_by") if res.get("recovered") else res.get("role"))
     if role in actors:
         raise Refused(f"{role} carried out this effect, so it may not check it")
     rules, policy_hash = _rules(root, it.get("factory"))

@@ -57,6 +57,10 @@
           },
           "last_seen": {
             "$ref": "common.json#/$defs/timestamp"
+          },
+          "ended_at": {
+            "description": "When `agents end` marked the agent ended (state archived). The entry stays, so its start still counts toward the day.",
+            "$ref": "common.json#/$defs/timestamp"
           }
         },
         "required": [

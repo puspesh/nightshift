@@ -1,6 +1,6 @@
 name: merge_code_pr
 version: 1
-summary: Merge a reviewed pull request into the default branch with a merge commit.
+summary: Merge a reviewed pull request into the base branch set for its repo, with a merge commit.
 through:
   role: code_host
 executor:
@@ -11,7 +11,7 @@ pre_check:
     text: The commit the reviewer passed is the pull request's head.
   - id: checks-passed
     text: "The plan's acceptance checks passed on that commit, and the host's build too where the repo deploys."
-key: [pr, head_commit]
+key: [repo, pr, head_commit]
 search: find_merge
 verified_when:
   - id: merged-is-reviewed

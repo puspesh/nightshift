@@ -11,3 +11,15 @@
 - decided_at: 2026-12-30T15:00:00Z
 - supersedes: none
 - source: none
+
+## D2: a rerun on the same day
+
+- size: minor
+- status: settled
+- options: overwrite the day's report; write <date>-2.md
+- choice: write reports/<date>-2.md (then -3); the newest is posted only when asked; the deadline step reads `shown` in all of the day's files
+- why: records are never overwritten, and a number shown in the first report must still count for its deadline.
+- decided_by: dev-lead
+- decided_at: 2026-12-30T16:06:00Z
+- supersedes: none
+- source: none

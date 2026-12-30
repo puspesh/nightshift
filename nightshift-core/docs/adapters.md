@@ -30,6 +30,18 @@ Each adapter has `adapters/<role>/<adapter>/adapter.yaml`, validated by `schemas
 - **Failures are typed.** An operation that fails reports `auth`, `rate` or `down`, which becomes `blocked: tool:<name>:<kind>`. Reads retry with backoff at most 3 times; effects never retry blindly.
 - **No secret in a manifest or a file.** A manifest says where a credential lives (`reached_via`, a network secret), never the value.
 
+## Effect hooks
+
+The generic effect steps (`ns.py effect`, `nslib/effects.py`) call an effect's adapter only through three optional functions in its `adapter.py`. The adapter is the one behind the entry's `through.role`: the factory tool for that role with `adapter` set, else `services` in nightshift.yaml. A chosen adapter that isn't installed refuses the effect (exit 9); `through: null` or a connector means no hooks.
+
+| Hook | Called by | Returns |
+|---|---|---|
+| `effect_pre_check(effect_type, key, intent)` | `effect intent`, after the generic checks pass | a list of reasons not to go ahead; empty = pass |
+| `effect_search(operation, key, intent)` | `effect recover`, with the entry's `search` as `operation` | `{"found": true, "evidence": {...}}`; `{"found": false, "evidence": {...}}` only when certain it never happened; `{"found": null}` when it can't tell |
+| `effect_check(effect_type, key, intent, done)` | a checking agent, as a suggestion (`effects.suggest_check`) | `{"result": ..., "evidence": {...}}`; the checker still records its own result |
+
+`key` is the intent's `key_fields` (the registry key plus any context such as `repo`); `intent` and `done` are the events' fields. Hooks read; they never act. A failed outside call raises `OutsideFailure`. An adapter that holds keys in a canonical form (a full commit hash, say) refuses a non-canonical key in its pre-check, so one effect can't get two keys.
+
 ## host
 
 Where a target runs. Reached through the relay in v1, so agents never hold its write token.

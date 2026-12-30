@@ -85,7 +85,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
   2. The call itself, through the adapter the registry names.
   3. `effect done` with raw evidence, or `effect done-by-owner` for a step the owner did.
   4. `effect check` by a different agent (the registry's `checker`): `verified`, `failed`, `unverifiable` or `pending-check`. A failed check moves the action back to approval.
-- If the agent can't tell whether the call happened, it runs `effect recover` and never just tries again.
+- If the agent can't tell whether the call happened, it runs `effect recover` and never just tries again. When the search can't tell, the owner decides: the orchestrator records `effect done-by-owner` or `effect not-done`, citing the owner's card or message.
 
 ### announce
 

@@ -59,7 +59,8 @@ TABLE = {
     "flow": "stage2",
     "releases": "stage2",
     "report daily": "nslib.report",
-    "report": "stage2",  # report weekly: daily-report T3
+    "report weekly": "nslib.report",
+    "report": "stage2",
     "plan": "stage2",
 }
 

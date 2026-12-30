@@ -82,7 +82,7 @@ Library calls other modules share, so there is one of each:
 | `flow`, `releases` | `nslib.flow`, `nslib.releases`; exit 9 until they are wired | S2 (status-generators T2 to T4) |
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
-| `report daily`, `report weekly` | `nslib.report`; exit 9 until daily-report T2 and T3 build them | S5 (daily-report T1 to T3) |
+| `report daily`, `report weekly` | `nslib.report` | S5 (daily-report T1 to T3) |
 | `ask-model` | `nslib.other_model`; exit 9 until it is built | S9 (other-model T2) |
 | `plan graph` | none in core: exit 9 | stage 2 |
 
@@ -354,10 +354,10 @@ Writer: orchestrator, on a bad outcome (a failed acceptance check on a plan appr
 The daily report and the weekly review: docs/formats.md, "Daily report and weekly review". Both read only records already written and write only their own file; the orchestrator posts the file as written.
 
 `report daily [--date D]`
-Writer: steward. Exit 9 until daily-report T2 builds it. Writes `reports/<D>.md` for the day D (yyyy-mm-dd, default today in the project's time zone); a later run the same day writes `reports/<D>-2.md`, `-3.md` and so on, never overwriting, and the newest is the one posted. The front matter and the seven parts follow `schemas/records/daily-report.json`: Needs you from `status/waiting.json` and `requests/` (never cut), Done from the ledger since `since`, At risk or blocked from the leads' status files, `status/flow.json` and the steward's flags, Bottleneck from flow.json, Goals from the leads' goal readings, Next from `status/schedules.json` and ready tasks, and the Health line from the status files' ages and `steward/latest.json`. Outside Needs you it keeps to 15 lines, cutting Goals to off-track ones first and then Done, and counts what it cut. Result: `path`, `date`, `shown`, `lines`, `cut` (how many lines each part lost). Exit 2 for a date that isn't yyyy-mm-dd.
+Writer: steward. Writes `reports/<D>.md` for the day D (yyyy-mm-dd, default today in the project's time zone); a later run the same day writes `reports/<D>-2.md`, `-3.md` and so on, never overwriting, and the newest is the one posted. The front matter and the seven parts follow `schemas/records/daily-report.json`: Needs you from `status/waiting.json` and `requests/` (never cut), Done from the ledger since `since`, At risk or blocked from the leads' status files, `status/flow.json` and the steward's flags, Bottleneck from flow.json, Goals from the leads' goal readings, Next from `status/schedules.json` and ready tasks, and the Health line from the status files' ages and `steward/latest.json`. Outside Needs you it keeps to 15 lines, cutting Goals to off-track ones first and then Done, and counts what it cut. Result: `path`, `date`, `shown`, `lines`, `cut` (how many lines each part lost). Exit 2 for a date that isn't yyyy-mm-dd.
 
 `report weekly [--week W]`
-Writer: steward. Exit 9 until daily-report T3 builds it. Writes `reviews/<W>.md` for the ISO week W (`yyyy-Www`, default the week that ended last, in the project's time zone), following `schemas/records/weekly-review.json`: Needs you with every open request marked "whenever" (never cut), then Goals, Expired and parked, and Rules that keep being broken, from the week's records. A later run for the same week writes `reviews/<W>-2.md` and so on, never overwriting. Result: `path`, `week`, `shown`, `lines`. Exit 2 for a week that isn't `yyyy-Www`.
+Writer: steward. Writes `reviews/<W>.md` for the ISO week W (`yyyy-Www`, default the week that ended last, in the project's time zone), following `schemas/records/weekly-review.json`: Needs you with every open request marked "whenever" (never cut), then Goals, Expired and parked, and Rules that keep being broken, from the week's records. A later run for the same week writes `reviews/<W>-2.md` and so on, never overwriting. Result: `path`, `week`, `shown`, `lines`. Exit 2 for a week that isn't `yyyy-Www`.
 
 ### ask-model (S9)
 

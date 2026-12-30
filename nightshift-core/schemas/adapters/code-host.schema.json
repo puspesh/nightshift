@@ -3,6 +3,13 @@
   "$id": "https://schemas.nightshift.invalid/schemas/adapters/code-host.schema.json",
   "title": "Code host adapter: branches, pull requests, merges and the commit log",
   "description": "Manifest of an adapter for the code_host role. Operations come from docs/adapters.md; an adapter lists the ones it supports, and a missing one means the general flow uses its fallback.",
+  "x-repo-settings": true,
+  "x-tool-options": {
+    "base_branch": {
+      "keys": "repo",
+      "description": "Map from a repo in the factory's scope to the branch its PRs go into (docs/adapters.md, code_host)."
+    }
+  },
   "type": "object",
   "required": [
     "adapter",

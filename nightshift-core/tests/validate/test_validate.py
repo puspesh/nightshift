@@ -401,3 +401,35 @@ def test_check_hash_with_no_approval(ns_root, spec):
     root = build(ns_root, spec)
     with pytest.raises(NeedsOwner):
         v.check_hash(root, "dev")
+
+
+# ---------------------------------------------------------------- repo settings and tool options
+# Read from annotations on the service role's schema (x-repo-settings, x-tool-options).
+
+@pytest.mark.parametrize("breaker, where, words", [
+    (lambda s: s["nightshift"]["repo_settings"].update({"ghost": {"address": "acme/ghost", "visibility": "public"}}),
+     "nightshift.yaml", "'ghost' isn't in repos"),
+    (lambda s: s["nightshift"].pop("repo_settings"), "factories/dev/scope", "'app' has no repo_settings entry"),
+    (lambda s: s["factories"]["dev"]["factory"].update({"tools": {"code": {"role": "code_host",
+                                                        "options": {"base_branch": {"site": "main"}}}}}),
+     "factories/dev/tools.code.options.base_branch", "'site' isn't a repo in this factory's scope"),
+    (lambda s: s["factories"]["dev"]["factory"].update({"tools": {"code": {"role": "code_host",
+                                                        "options": {"branch_prefix": "ns/"}}}}),
+     "factories/dev/tools.code.options.branch_prefix", "take no option 'branch_prefix'"),
+])
+def test_repo_settings_and_tool_options(ns_root, spec, breaker, where, words):
+    breaker(spec)
+    got = findings(build(ns_root, spec), "names")
+    assert any(f["path"] == where and words in f["message"] for f in got), got
+
+
+def test_base_branch_for_a_repo_in_scope_passes(ns_root, spec):
+    spec["factories"]["dev"]["factory"]["tools"] = {"code": {"role": "code_host",
+                                                    "options": {"base_branch": {"app": "nightshift-core"}}}}
+    assert findings(build(ns_root, spec)) == []
+
+
+def test_a_factory_with_no_repo_role_needs_no_repo_settings(ns_root, spec):
+    spec["nightshift"]["repo_settings"] = {}
+    got = findings(build(ns_root, spec))
+    assert got and all(f["path"].startswith("factories/dev/") for f in got)  # content has no code host

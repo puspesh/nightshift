@@ -276,8 +276,8 @@ def build_schedules(ctx, notes, findings) -> dict:
 
     from . import apply  # a paused factory's schedules stay off until its resume is applied
     paused = apply.paused(ctx.root)
-    if ns.get("steward"):
-        add(None, "steward", str(ns["steward"]), ns.get("time_zone"), True)
+    if ns.get("steward"):  # after /factory remove, the steward's run stays off
+        add(None, "steward", str(ns["steward"]), ns.get("time_zone"), apply.removed(ctx.root) is None)
     for f in ns.get("factories") or []:
         eff = _effective(ctx, f, notes)
         if not eff:
@@ -433,14 +433,16 @@ def agents_raise_lead(ctx, role, from_n):
     return {"role": role, "lead_number": entry["lead_number"]}
 
 
-def agents_end(ctx, role):
-    """Mark an agent ended: its entry stays (its start still counts toward the day), state archived."""
+def agents_end(ctx, role, allow_named=False):
+    """Mark an agent ended: its entry stays (its start still counts toward the day), state archived.
+
+    ``allow_named`` is passed only by /factory remove's apply step, which ends the steward."""
     _orchestrator(ctx)
     agents = records.load_agents(ctx.root, include_ended=True)
     entry = next((a for a in agents if a.get("role") == role), None)
     if entry is None:
         raise NotFound(f"no agent {role} in status/agents.json")
-    if role in records.NAMED_KINDS:
+    if role in records.NAMED_KINDS and not (allow_named and role == "steward"):
         raise Refused(f"the {role} doesn't end; a new thread takes the role with `agents set`")
     if entry.get("state") != records.ENDED:
         entry["state"], entry["ended_at"] = records.ENDED, records.now_iso(ctx)

@@ -23,10 +23,12 @@ extra fields): ``base`` (the hash of each file it replaces, when proposed,
 so an old proposal can't undo a newer change), ``moves`` (files moved into
 nightshift/, such as principles.md at init) and, for a pause or resume,
 ``pause`` or ``resume`` (exactly which factories, schedules and roles it
-covers, so a resume turns back on what the pause turned off).
+covers, so a resume turns back on what the pause turned off). An end or a
+remove carries its ``end`` or ``remove`` block (docs/formats.md, "Ending a
+factory"), built at propose time, and the nightshift.yaml it leaves behind.
 
 The change's ``hash`` is the one digest over its factory, command, files,
-moves and pause or resume record. The card shows it; ``change apply``
+moves and pause, resume, end or remove record. The card shows it; ``change apply``
 recomputes it and refuses a change edited after it was proposed.
 """
 
@@ -39,9 +41,10 @@ import secrets as _secrets
 import shutil
 import subprocess
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
-from . import CheckFailed, NotFound, Refused, UsageError, hashing, ids, ledger, records
+from . import CheckFailed, NotEnabled, NotFound, Refused, UsageError, hashing, ids, ledger, records
 from . import effective as eff
 
 PROJECT = None  # the factory value of a project-level change
@@ -51,6 +54,8 @@ CLOSED_REQUEST = ("withdrawn", "expired")
 _PAUSE = re.compile(r"^/factory\s+([a-z][a-z0-9_-]*)\s+pause\s*$")
 _RESUME = re.compile(r"^/factory\s+([a-z][a-z0-9_-]*)\s+resume\s*$")
 _INIT = re.compile(r"^/factory\s+init\s*$")
+_END = re.compile(r"^/factory\s+([a-z][a-z0-9_-]*)\s+end\s*$")
+_REMOVE = re.compile(r"^/factory\s+remove\s*$")
 _CHECKED = re.compile(r"Checked hash ([0-9a-f]{64})")
 DIFF_MAX = 80  # lines of diff kept in the change file; the files themselves are in its body
 
@@ -95,14 +100,18 @@ def is_init(fields: dict) -> bool:
 
 def change_hash(fields: dict, files: dict[str, str]) -> str:
     """The digest an approval binds to: what the change would do, not when or by whom."""
-    return hashing.digest(_canon({
+    data = {
         "factory": fields.get("factory"),
         "command": fields.get("command"),
         "files": files,
         "moves": fields.get("moves") or {},
         "pause": fields.get("pause"),
         "resume": fields.get("resume"),
-    }))
+    }
+    for key in ("end", "remove"):  # only when present, so the hashes of earlier changes stay as they were
+        if fields.get(key) is not None:
+            data[key] = fields[key]
+    return hashing.digest(_canon(data))
 
 
 def _type_files(files: dict, factory: str) -> bool:
@@ -294,12 +303,12 @@ def _rules(root, factory, change=None):
 def diff_text(root: Path, cid: str, fields: dict, files: dict) -> str:
     """The effective rules before and after, one changed value per line."""
     lines: list[str] = []
-    if "nightshift.yaml" in files:
+    if "nightshift.yaml" in files and not end_blocks(fields):
         before = eff.read_yaml_if(root / "nightshift.yaml") or {}
         after = eff.parse_yaml(files["nightshift.yaml"]) or {}
         lines += _diff_lines(before, after, "nightshift")
     for name in _factories_in(files, fields):
-        if not files and not fields.get("pause") and not fields.get("resume"):
+        if (not files and not fields.get("pause") and not fields.get("resume")) or end_blocks(fields):
             break
         if any(r.startswith(f"factories/{name}/") for r in files):
             lines += _diff_lines(_rules(root, name), _rules(root, name, cid), f"factories.{name}")
@@ -314,6 +323,12 @@ def diff_text(root: Path, cid: str, fields: dict, files: dict) -> str:
         r = fields["resume"]
         lines.append(f"resume {', '.join(r['factories'])} (pause {r['of']}): schedules on "
                      f"{', '.join(r['schedules']) or '(none)'}")
+    for end in end_blocks(fields):
+        lines.append(_end_summary(end))
+    if fields.get("remove"):
+        r = fields["remove"]
+        lines.append(f"remove: schedules off {', '.join(r['schedules']) or '(none)'}; end {', '.join(r['agents']) or '(none)'}; "
+                     f"{len(r['todos'])} setup to-do(s) to undo outside")
     if not lines:
         lines = ["(no change to the effective rules)"]
     if len(lines) > DIFF_MAX:
@@ -335,6 +350,8 @@ def plan_steps(root: Path, cid: str, fields: dict, files: dict) -> list[dict]:
     new = _new_factories(root, names) if files else []
     init = is_init(fields)
     steps = [("ledger", "ns", "ledger event with the approved files")]
+    if end_blocks(fields):
+        return [{"do": d, "by": b, "step": s, "done_at": None} for d, b, s in steps + end_steps(fields)]
     if fields.get("pause") or fields.get("resume"):
         steps.append(("status", "ns", "rebuild status/schedules.json (a paused factory's schedules are off)"))
     if fields.get("pause"):
@@ -410,7 +427,27 @@ def propose(ctx, factory: str | None, fields: dict, body: str, moves: dict | Non
             "requested_by": fields.get("requested_by") or ctx.role}
 
     m_pause, m_resume = _PAUSE.match(command), _RESUME.match(command)
-    if m_pause:
+    m_end, m_remove = _END.match(command), _REMOVE.match(command)
+    if m_end or m_remove:
+        if files:
+            raise UsageError("an end or a remove carries no files: it records what it switches off")
+        ns = eff.read_yaml(root / "nightshift.yaml") or {}
+        listed = [n for n in ns.get("factories") or [] if isinstance(n, str)]
+        if m_end:
+            if m_end.group(1) != factory:
+                raise UsageError(f"the command ends {m_end.group(1)}; give --factory {m_end.group(1)}")
+            if factory not in listed:
+                raise NotFound(f"no factory {factory!r} in nightshift.yaml")
+            data["end"] = end_block(ctx, factory, fields.get("condition_met"), fields.get("docs_to"),
+                                    fields.get("tasks_to"))
+            left = [n for n in listed if n != factory]
+        else:
+            if factory is not None:
+                raise UsageError("/factory remove is a project change: use --project")
+            data["remove"] = remove_block(ctx, listed, fields.get("docs_to"))
+            left = []
+        files = {"nightshift.yaml": records.dump_yaml({**ns, "factories": left})}
+    elif m_pause:
         if files:
             raise UsageError("a pause carries no files")
         who = m_pause.group(1)
@@ -458,7 +495,9 @@ def propose(ctx, factory: str | None, fields: dict, body: str, moves: dict | Non
     data.update({"diff": "(computed below)", "class": "loosen", "class_rule": "unlisted", "status": "proposed",
                  "steps": []})
     stamped = records.stamp(data, ctx, cid)
-    path = (eff.factory_dir(root, factory) if factory else root) / "changes" / f"{cid}.md"
+    # An end's change file lives in the project's changes/: the factory folder moves to archive/
+    # while the change still has steps to record.
+    path = (eff.factory_dir(root, factory) if factory and not data.get("end") else root) / "changes" / f"{cid}.md"
     file_body = "## Proposed files\n\n" + (eff.files_to_body(files) if files else "(none)\n")
     ids.write_new(path, records.join_front_matter(stamped, file_body))
     # Class, diff and steps need the change file in place (they read it through the overlay).
@@ -520,6 +559,351 @@ def init(ctx, fields: dict, body: str) -> dict:
                   eff.files_to_body(files), moves=moves)
     return {"created": created, "change": out["id"], "hash": out["hash"], "short": out["short"],
             "class": out["class"], "diff": out["diff"]}
+
+
+# --------------------------------------------------------------------------
+# /factory <name> end and /factory remove (docs/formats.md, "Ending a factory")
+#
+# The end block is built here, when the change is proposed, and the card shows it:
+# applying acts on its lists and nothing else. Each step is safe to repeat.
+
+END_FORMS = ("date", "goal_met", "tasks_done")
+_DONE_STAGE = "done"
+
+
+def end_blocks(fields: dict) -> list[dict]:
+    """The end blocks a change carries: its own, or one per factory of a remove."""
+    if fields.get("end"):
+        return [fields["end"]]
+    if fields.get("remove"):
+        return list(fields["remove"].get("ends") or [])
+    return []
+
+
+def _end_summary(end: dict) -> str:
+    handed = [t for t in end["tasks"] if t["to"] != "close"]
+    return (f"end {end['factory']}: {len(handed)} task(s) handed over, {len(end['tasks']) - len(handed)} closed; "
+            f"{len(end['requests'])} request(s) withdrawn; {len(end['effects'])} pending check(s) handed over; "
+            f"schedules off {', '.join(end['schedules']) or '(none)'}; tool grants removed "
+            f"{', '.join(end['tools']) or '(none)'}; {len(end['outside'])} outside to-do(s); "
+            f"{len(end['docs'])} doc(s); {len(end['announcements'])} announcement(s) and "
+            f"{len(end['agents'])} agent(s) ended; folder archived")
+
+
+def _condition(value) -> dict | None:
+    """The lead's reported end-check result, as the proposal passes it on (T3's factory end-check makes it)."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) != {"met", "ends_when", "evidence", "checked_at"}:
+        raise UsageError("condition_met is the factory end-check result: {met, ends_when, evidence, checked_at}")
+    if not isinstance(value["met"], bool) or value["ends_when"] not in END_FORMS or not value["evidence"]:
+        raise UsageError(f"condition_met needs met true or false, ends_when one of {', '.join(END_FORMS)} and evidence")
+    records.parse_time(value["checked_at"])
+    return dict(value)
+
+
+def _task_store(ctx, factory):
+    """The factory's task store module, or None when the project has none."""
+    from . import adapters
+    try:
+        return adapters.resolve(ctx, "task_store", factory)[3]
+    except NotEnabled:
+        return None
+
+
+def _open_tasks(ctx, store, factory) -> list[dict]:
+    if store is None:
+        return []
+    return [t for t in store.cli(["list", "--factory", factory], ctx)["tasks"]
+            if t.get("stage") != _DONE_STAGE and not t.get("closed_reason")]
+
+
+def _receivers(ctx, store, factory: str, mine: set, others: list[str]) -> dict:
+    """{task id: factory}: another factory's open task that waits on one of ours receives it."""
+    out = {}
+    for other in others:
+        for t in _open_tasks(ctx, store, other):
+            got = store.cli(["get", t["id"], "--factory", other], ctx)["task"]
+            for link in got.get("links") or []:
+                if isinstance(link, dict) and link.get("factory") == factory and link.get("task") in mine:
+                    out.setdefault(link["task"], other)
+    return out
+
+
+def _open_requests(root: Path, factory: str) -> list[dict]:
+    """Requests of the factory that are still open, approved to-dos the owner hasn't done included."""
+    evs = ledger.events(root)
+    closed = {e.get("request") for e in evs if e.get("kind") in ("answer", "withdrawn", "expired")}
+    approved = {e.get("request") for e in evs if e.get("kind") == "approval"}
+    asked = {e.get("request"): e for e in evs if e.get("kind") == "asked"}
+    out = []
+    for p in sorted((root / "requests").glob("*.md")) if (root / "requests").is_dir() else []:
+        req, _ = records.read(p)
+        rid = req.get("id")
+        if req.get("factory") != factory or rid in closed or (req.get("kind") == "approval" and rid in approved):
+            continue
+        a = asked.get(rid) or {}
+        out.append({"request": rid, "number": a.get("number"), "kind": req.get("kind"), "card": a.get("card")})
+    return out
+
+
+def _outside(ctx, factory: str, rules: dict) -> list[dict]:
+    """Rows a service of the factory declares outside nightshift, and a look for what its tools left behind."""
+    from . import adapters
+    out = []
+    for name, tool in sorted((rules.get("tools") or {}).items()):
+        role = tool.get("role") if isinstance(tool, dict) else None
+        if not role:
+            continue
+        try:
+            man = adapters.manifest(adapters.find(role, tool.get("adapter") or adapters.name_for(ctx, role)))
+        except (NotEnabled, NotFound):
+            man = {}
+        for row in man.get("outside_rows") or []:
+            out.append({"kind": "service-row", "what": str(row), "service": role, "ref": None})
+        if "create_branch" in (man.get("operations") or []):
+            # No code host adapter lists branches or draft PRs yet, so the owner looks.
+            out.append({"kind": "look", "what": f"Look for open branches and draft PRs the factory left through {name}",
+                        "service": role, "ref": None})
+    return out
+
+
+def _docs(root: Path, factory: str, roles: list[str], docs_to: dict | None) -> list[dict]:
+    """Context docs in the factory's folder and its agents' checkpoints: handed to a named role or archived."""
+    docs_to = docs_to or {}
+    paths = sorted(p.relative_to(root).as_posix()
+                   for p in (eff.factory_dir(root, factory) / "context").rglob("*") if p.is_file())
+    paths += [f"agents/{r}/state.md" for r in roles if (root / "agents" / r / "state.md").is_file()]
+    for path, to in docs_to.items():
+        if path not in paths:
+            raise UsageError(f"docs_to names {path}, which isn't one of the factory's docs or checkpoints")
+        records.check_name(to, "role", records.NAME_RE)
+    return [{"path": p, "action": "hand-over", "to": docs_to[p]} if p in docs_to else
+            {"path": p, "action": "archive", "to": None} for p in paths]
+
+
+def end_block(ctx, factory: str, condition_met=None, docs_to=None, tasks_to=None) -> dict:
+    """Everything ending the factory touches, and where each item goes.
+
+    An open task goes to the factory whose open task links to it (waits on it), else it closes;
+    ``tasks_to`` ({task id: factory}, from the proposal) names a receiver for any other.
+    """
+    from . import announce, effects
+    root = Path(ctx.root)
+    rules = _rules(root, factory) or {}
+    listed = [n for n in (eff.read_yaml(root / "nightshift.yaml") or {}).get("factories") or [] if n != factory]
+    store = _task_store(ctx, factory)
+    tasks = _open_tasks(ctx, store, factory)
+    to = _receivers(ctx, store, factory, {t["id"] for t in tasks}, listed) if tasks else {}
+    for tid, other in (tasks_to or {}).items():
+        if tid not in {t["id"] for t in tasks}:
+            raise UsageError(f"tasks_to names {tid}, which isn't an open task of {factory}")
+        if other not in listed:
+            raise UsageError(f"tasks_to hands {tid} to {other}, which isn't another factory in nightshift.yaml")
+        to[tid] = other
+    pending = effects.open_effects(ctx, factory)
+    sched = records.read_json(root / "status" / "schedules.json", {}) or {}
+    agents = [a["role"] for a in records.load_agents(root) if a.get("factory") == factory]
+    anns = [a["id"] for a in announce.all_announcements(root, ctx.now) if a["state"] == "active"
+            and (a.get("audience") == f"factory:{factory}" or a.get("audience") in {f"role:{r}" for r in agents})]
+    return {
+        "factory": factory,
+        "condition_met": _condition(condition_met),
+        "tasks": [{"task": t["id"], "to": to.get(t["id"], "close")} for t in tasks],
+        "requests": _open_requests(root, factory),
+        "effects": [{"effect": e["effect_id"], "effect_type": e["effect_type"], "to": "orchestrator"}
+                    for e in pending["unchecked"] + pending["due"]],
+        "schedules": sorted(s["id"] for s in sched.get("schedules") or [] if s.get("factory") == factory and s.get("on")),
+        "tools": sorted(rules.get("tools") or {}),
+        "outside": _outside(ctx, factory, rules),
+        "docs": _docs(root, factory, agents, docs_to),
+        "announcements": sorted(anns),
+        "agents": sorted(agents),
+    }
+
+
+def remove_block(ctx, factories: list[str], docs_to=None) -> dict:
+    """An end per factory, every schedule, the steward, and the setup to-dos to undo outside."""
+    from . import setup_todos
+    root = Path(ctx.root)
+    sched = records.read_json(root / "status" / "schedules.json", {}) or {}
+    todos = []
+    for scope in [None, *factories]:
+        for t in setup_todos.todos(ctx, scope)["todos"]:
+            if t.get("request") or t.get("done"):
+                todos.append({"topic": t["topic"], "undo": f"Undo outside what this setup step did: {t['text']}"})
+    steward = [a["role"] for a in records.load_agents(root) if a.get("role") == "steward"]
+    return {"ends": [end_block(ctx, f, None, docs_to) for f in factories],
+            "schedules": sorted(s["id"] for s in sched.get("schedules") or [] if s.get("on")),
+            "agents": steward, "todos": todos}
+
+
+def end_steps(fields: dict) -> list[tuple]:
+    """The apply checklist of an end or a remove, in the design's order. (do, by, step)."""
+    remove = fields.get("remove")
+    steps = []
+    for end in end_blocks(fields):
+        f = end["factory"]
+        sfx = f":{f}" if remove else ""
+        handed = [t for t in end["tasks"] if t["to"] != "close"]
+        steps.append((f"tasks{sfx}", "ns", f"hand {len(handed)} open task(s) of {f} to the receiving factories' intake; "
+                                         f"{len(end['tasks']) - len(handed)} close with the archive"))
+        steps.append((f"requests{sfx}", "ns", f"withdraw {len(end['requests'])} open request(s) of {f}, citing this change"))
+        if end["effects"]:
+            steps.append((f"effects{sfx}", "orchestrator", "take over these pending checks, or hand each to its "
+                          "receiving factory's lead: " + ", ".join(f"{e['effect']} ({e['effect_type']}) to {e['to']}"
+                                                                  for e in end["effects"])))
+        steps.append((f"announcements{sfx}", "ns", f"end {len(end['announcements'])} active announcement(s) of {f}"))
+        if end["schedules"] and not remove:
+            steps.append(("schedules-off", "orchestrator",
+                          f"switch off these platform schedules: {', '.join(end['schedules'])}"))
+        if end["tools"]:
+            steps.append((f"tools{sfx}", "orchestrator",
+                          f"remove the tool grants of {f} (connectors, sign-ins its threads hold): {', '.join(end['tools'])}"))
+        steps.append((f"outside{sfx}", "ns", f"raise {len(end['outside'])} outside to-do(s) for the owner"))
+        steps.append((f"docs{sfx}", "ns", "move the docs and checkpoints to archive with the factory folder"))
+        given = [d for d in end["docs"] if d["action"] == "hand-over"]
+        if given:
+            steps.append((f"docs-hand-over{sfx}", "orchestrator", "tell each new owner which doc is theirs now: "
+                          + ", ".join(f"{d['path']} to {d['to']}" for d in given)))
+        steps.append((f"agents{sfx}", "ns", f"end the agents of {f}: {', '.join(end['agents']) or 'none'}"))
+        steps.append((f"report{sfx}", "ns", f"write factories/{f}/final-report.md"))
+        steps.append((f"archive{sfx}", "ns", f"move factories/{f}/ to archive/{f}-<date>/"))
+    if remove:
+        if remove["schedules"]:
+            steps.append(("schedules-off", "orchestrator",
+                          f"switch off these platform schedules: {', '.join(remove['schedules'])}"))
+        steps.append(("steward", "ns", f"end {', '.join(remove['agents']) or 'no steward'}"))
+        steps.append(("undo-todos", "ns", f"raise {len(remove['todos'])} to-do(s) to undo setup steps outside"))
+    steps.append(("files", "ns", "write nightshift.yaml without the ended factories"))
+    steps.append(("status", "ns", "rebuild status/schedules.json, tools.json and waiting.json"))
+    steps.append(("active", "ns", "mark the change active"))
+    return steps
+
+
+def _block_for(fields: dict, do: str) -> tuple[str, dict | None]:
+    name, _, factory = do.partition(":")
+    blocks = end_blocks(fields)
+    if factory:
+        return name, next((b for b in blocks if b["factory"] == factory), None)
+    return name, (blocks[0] if fields.get("end") else None)
+
+
+def _source(cid: str) -> str:
+    return f"file:changes/{cid}.md"
+
+
+def _todo(ctx, topic: str, what: str, why: str):
+    """Raise one owner to-do, once: a request with this topic is never written twice."""
+    root = Path(ctx.root)
+    for p in sorted((root / "requests").glob("*.md")) if (root / "requests").is_dir() else []:
+        if records.read(p)[0].get("topic") == topic:
+            return
+    records.write_record(ctx, "request", {
+        "short": what[:40], "kind": "todo", "factory": None, "topic": topic, "what": what, "why": why,
+        "urgency": "whenever", "deadline": None, "safe_default": "left as it is", "blocks": [],
+        "useful_until": (ctx.now + timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+
+
+def _hand_task(ctx, cid: str, factory: str, task: dict):
+    root = Path(ctx.root)
+    inbox = eff.factory_dir(root, task["to"]) / "intake"
+    for p in sorted(inbox.glob("*.md")) if inbox.is_dir() else []:
+        f = records.read(p)[0]
+        if f.get("from_factory") == factory and f.get("from_task") == task["task"]:
+            return
+    records.write_record(ctx, "intake", {
+        "kind": "hand-off", "source": ledger.parse_source(_source(cid)), "trust": "trusted",
+        "fields": {"task": task["task"], "why": f"factory {factory} ended (change {cid})"},
+        "filed_by": ctx.role, "received_at": records.now_iso(ctx), "from_factory": factory,
+        "from_task": task["task"]}, factory=task["to"])
+
+
+def end_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict):
+    """One step of an end or a remove. Each is safe to repeat: it skips what is already done."""
+    from . import announce, status
+    root = Path(ctx.root)
+    name, end = _block_for(fields, do)
+    f = end["factory"] if end else None
+    if name == "tasks":
+        for t in end["tasks"]:
+            if t["to"] != "close":
+                _hand_task(ctx, cid, f, t)
+    elif name == "requests":
+        closed = {e.get("request") for e in ledger.events(root) if e.get("kind") in CLOSED_REQUEST}
+        for r in end["requests"]:
+            if r["request"] not in closed:
+                ledger.append(ctx, "withdrawn", factory=f, source=_source(cid), hash=fields["hash"],
+                              fields={"request": r["request"], "reason": f"factory {f} ended (change {cid})"})
+    elif name == "announcements":
+        for aid in end["announcements"]:
+            try:
+                announce.end(ctx, aid, _source(cid))
+            except Refused:
+                pass  # already ended or expired
+    elif name == "outside":
+        for i, o in enumerate(end["outside"], 1):
+            _todo(ctx, f"end:{f}:{i}", o["what"] + (f" ({o['ref']})" if o.get("ref") else ""),
+                  f"factory {f} ended (change {cid}); nightshift can't do this outside step")
+    elif name == "docs":
+        dest = eff.factory_dir(root, f) / "ended-docs"
+        for d in end["docs"]:
+            src = root / d["path"]
+            if d["action"] == "archive" and src.is_file() and not d["path"].startswith(f"factories/{f}/"):
+                (dest / d["path"]).parent.mkdir(parents=True, exist_ok=True)
+                os.replace(src, dest / d["path"])
+    elif name == "agents":
+        for role in end["agents"]:
+            try:
+                status.agents_end(ctx, role)
+            except NotFound:
+                pass
+    elif name == "report":
+        path = eff.factory_dir(root, f) / "final-report.md"
+        if path.parent.is_dir() and not path.exists():  # once archived, the report went with the folder
+            ids.write_new(path, f"# Final report: {f}\n\nEnded by change {cid} ({fields['command']}), "
+                                f"{records.now_iso(ctx)}.\n\n{_end_summary(end)}.\n")
+    elif name == "archive":
+        src = eff.factory_dir(root, f)
+        if src.is_dir():
+            day = ctx.now.strftime("%Y-%m-%d")
+            dest, n = root / "archive" / f"{f}-{day}", 1
+            while dest.exists():
+                n += 1
+                dest = root / "archive" / f"{f}-{day}-{n}"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(src, dest)
+            step["path"] = records.rel(ctx, dest)
+    elif name == "steward":
+        for role in fields["remove"]["agents"]:
+            try:
+                status.agents_end(ctx, role, allow_named=True)
+            except NotFound:
+                pass
+    elif name == "undo-todos":
+        for t in fields["remove"]["todos"]:
+            _todo(ctx, f"remove:{t['topic']}", t["undo"], f"nightshift was removed (change {cid})")
+    elif name == "files":
+        _apply_files(root, fields, files)
+    elif name == "status":
+        try:
+            status.rebuild(ctx, only=["schedules", "tools", "waiting"])
+        except CheckFailed as exc:
+            raise CheckFailed(f"status rebuild after the change: {exc}") from None
+    else:
+        raise UsageError(f"unknown step {do!r}")
+
+
+def removed(root) -> str | None:
+    """The id of an applied /factory remove, or None. Its project's schedules all stay off."""
+    for ev in ledger.events(Path(root), kind="change"):
+        try:
+            fields, _, _, _ = eff.read_change(root, ev.get("change"))
+        except NotFound:
+            continue
+        if fields.get("remove"):
+            return ev.get("change")
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -600,8 +984,10 @@ def _apply_moves(root: Path, fields: dict, cid: str):
             _write_text(old, note)
 
 
-def _ns_step(ctx, do: str, cid: str, fields: dict, files: dict):
+def _ns_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict | None = None):
     root = Path(ctx.root)
+    if end_blocks(fields) and do not in ("ledger", "active"):
+        return end_step(ctx, do, cid, fields, files, step or {})
     if do == "ledger":
         if not any(e.get("change") == cid for e in ledger.events(root, kind="change")):
             factory = fields.get("factory")
@@ -723,7 +1109,7 @@ def apply(ctx, cid: str, did: str | None = None) -> dict:
             if fields["status"] == "approved":
                 fields["status"] = "applying"
                 _save(path, fields, body)
-            _ns_step(ctx, do, cid, fields, files)
+            _ns_step(ctx, do, cid, fields, files, step)
             if do == "active":
                 fields["status"] = "active"
         step["done_at"] = records.now_iso(ctx)

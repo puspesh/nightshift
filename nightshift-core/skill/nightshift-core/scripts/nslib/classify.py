@@ -19,6 +19,7 @@ field names. It compares the effective rules before and after the change:
 | replace  | (never)                      | any change                 |
 
 Changes that are not a field diff are decided here, by this list:
+an end whose ends_when is met (tighter; any other end, and every remove, is looser);
 a pause, or a trigger switched off (tighter, unless the schema marks it
 a safety check with x-safety, as it does an alert trigger); an edit to principles.md, a rule or a context doc, or
 to a type's role files or principle pack (looser); a new factory or a new
@@ -267,6 +268,20 @@ def classify(root, change_id: str) -> dict:
     fields, _, files, _ = eff.read_change(root, change_id)
     d = Diff()
     command = str(fields.get("command") or "").strip()
+    # An end or a remove is decided by its block alone (docs/formats.md, "Ending a factory"):
+    # the nightshift.yaml it carries only drops the ended factories.
+    if fields.get("remove"):
+        return {"class": "loosen", "class_rule": "remove: always the owner's approval", "reasons": []}
+    if fields.get("end"):
+        cond = fields["end"].get("condition_met") or {}
+        rules = _factory_rules(root, fields["end"].get("factory")) or {}
+        ends_when = rules.get("ends_when") if isinstance(rules.get("ends_when"), dict) else {}
+        # Only the approved definition's own ends_when form counts, in a temporary factory.
+        if cond.get("met") is True and rules.get("lifetime") == "temporary" and cond.get("ends_when") in ends_when:
+            return {"class": "tighten", "class_rule": "an end whose ends_when is met (factory end-check)",
+                    "reasons": [{"path": "end.condition_met", "direction": "tighten",
+                                 "rule": "an end whose ends_when is met (factory end-check)"}]}
+        return {"class": "loosen", "class_rule": "an end: the owner's approval", "reasons": []}
     if _PAUSE.match(command):
         d.add("command", "tighten", "a pause")
     changed = {rel: text for rel, text in files.items() if _read(root, rel) != text}

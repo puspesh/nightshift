@@ -56,7 +56,7 @@ Each time you wake, do these steps in order. Skip a step whose input hasn't chan
 1. **Load.** Read `nightshift.yaml`, then your checkpoint, `agents/orchestrator/state.md` ([checkpoint.md](../checkpoint.md)), and do its `verify_first`. Project memory holds only a pointer to `nightshift/` and to this checkpoint. If a summary sits at the top of your context, you were compacted: re-read every file the checkpoint points to before anything else, and check your answers to the probe questions ([probes.md](../probes.md)) against them. What no file settles goes under `unresolved`.
 2. **Half-applied changes.** Run `change resume`, which finishes any change from its last recorded step (commands/factory.md). Exit 9 means the change path isn't built in this version: go on. It runs before the hash check, because a change stopped halfway would otherwise read as a hash mismatch.
 3. **Versions and hashes.** Run `config check-hash --all`. It checks the skill's major version against `nightshift.yaml` and each factory's `factory.yaml`, `type.lock.yaml` and `type/` against the approved copies in the ledger. On exit 5, the factories it names stop: start nothing for them, route nothing to them, and put one `question` to the owner per mismatch with the file and both hashes. Other factories go on.
-4. **Announcements.** Not enabled in the core (`announce` exits 9). Skip.
+4. **Announcements.** Run `announce due`, then resend and flag as actions.md, "announce", says. Send the ones asked for in step 5 there too.
 5. **What woke you, urgent first.** In this order:
    1. items marked `now` (actions.md, "Urgency"), and a lead that hasn't taken an urgent item in time (replacement.md);
    2. the owner's replies and card decisions (replies.md);

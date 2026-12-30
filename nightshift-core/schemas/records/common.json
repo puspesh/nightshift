@@ -142,9 +142,10 @@
             "ledger",
             "schedule",
             "file",
-            "relay"
+            "relay",
+            "url"
           ],
-          "description": "card = decision card id; message = chat message id; pr = PR number with commit; ledger = an earlier ledger event; file = a project file path."
+          "description": "card = decision card id; message = chat message id; pr = PR number with commit; ledger = an earlier ledger event; file = a project file path; url = something read outside, such as a live page or post (url, optionally its object id)."
         },
         "id": {
           "type": "string",
@@ -182,9 +183,23 @@
             ]
           },
           "else": {
-            "required": [
-              "id"
-            ]
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "url"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "url"
+              ]
+            },
+            "else": {
+              "required": [
+                "id"
+              ]
+            }
           }
         }
       ]

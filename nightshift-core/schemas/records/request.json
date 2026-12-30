@@ -1,0 +1,259 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/request.json",
+  "title": "Request",
+  "description": "One file per ask or approval request (standard actions: ask the orchestrator, ask the owner, request approval). The answer never goes in this file: it goes in the ledger. Its R-number is in its asked ledger event.",
+  "x-path": "requests/<id>.md",
+  "x-writer": "the agent that asks",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "ask-orchestrator",
+              "question",
+              "fyi"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "question"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "todo"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "what",
+          "useful_until"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "approval"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "what",
+          "for",
+          "expires_at",
+          "evidence",
+          "undo"
+        ],
+        "oneOf": [
+          {
+            "required": [
+              "hash"
+            ]
+          },
+          {
+            "required": [
+              "hashes"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "short": {
+      "$ref": "common.json#/$defs/short"
+    },
+    "kind": {
+      "enum": [
+        "ask-orchestrator",
+        "question",
+        "todo",
+        "fyi",
+        "approval"
+      ]
+    },
+    "role": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory"
+    },
+    "topic": {
+      "type": "string",
+      "description": "Key for joining duplicates: same factory and topic joins the open request."
+    },
+    "question": {
+      "type": "string",
+      "description": "The question (kinds ask-orchestrator, question, fyi)."
+    },
+    "what": {
+      "type": "string",
+      "description": "What is asked for (kinds todo, approval)."
+    },
+    "why": {
+      "type": "string"
+    },
+    "options": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "option": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "option"
+        ]
+      }
+    },
+    "recommendation": {
+      "type": "string"
+    },
+    "urgency": {
+      "$ref": "common.json#/$defs/urgency"
+    },
+    "deadline": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "safe_default": {
+      "type": "string",
+      "description": "A safe, reversible default, or the word none."
+    },
+    "blocks": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/task_id"
+      },
+      "description": "Task ids this request blocks."
+    },
+    "for": {
+      "$ref": "common.json#/$defs/approval_for"
+    },
+    "hash": {
+      "$ref": "common.json#/$defs/hash"
+    },
+    "hashes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "effect": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "hash": {
+            "$ref": "common.json#/$defs/hash"
+          }
+        },
+        "required": [
+          "effect",
+          "hash"
+        ]
+      },
+      "minItems": 1,
+      "description": "Several effect hashes from one plan version, in place of hash."
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Links or ids that support the approval."
+    },
+    "effect_type": {
+      "$ref": "common.json#/$defs/name"
+    },
+    "undo": {
+      "type": "string"
+    },
+    "expires_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "useful_until": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "plan": {
+      "type": "string",
+      "description": "Plan slug and version the request belongs to, e.g. pricing-toggle/v2."
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "role",
+    "factory",
+    "short",
+    "why",
+    "urgency",
+    "deadline",
+    "safe_default",
+    "blocks"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T10:02:11+08:00",
+      "id": "dev-lead-20261230T100211Z-a7k2",
+      "short": "Approve env var for flags",
+      "kind": "approval",
+      "role": "dev-lead",
+      "factory": "development",
+      "topic": "flag-env-var",
+      "what": "Set FLAGS_URL on production",
+      "why": "The pricing toggle reads its flag from this service",
+      "options": [
+        {
+          "option": "approve"
+        },
+        {
+          "option": "reject",
+          "note": "toggle ships switched off"
+        }
+      ],
+      "recommendation": "approve",
+      "urgency": "today",
+      "deadline": null,
+      "safe_default": "none",
+      "blocks": [
+        "pricing-toggle/v2/T4"
+      ],
+      "for": "effect",
+      "hash": "4f2c1a9be0d34c5e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e",
+      "evidence": [
+        "docs/plans/pricing-toggle/design.md#effects"
+      ],
+      "effect_type": "env_var_change",
+      "undo": "restore the old value",
+      "expires_at": "2027-01-06T10:02:11+08:00",
+      "plan": "pricing-toggle/v2"
+    }
+  ]
+}

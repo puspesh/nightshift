@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/task.json",
+  "title": "Task file",
+  "description": "One file per task, used only by the task files adapter. Single writer: the factory's lead, holding the current lead number.",
+  "x-path": "factories/<name>/tasks/<id>.md",
+  "x-writer": "the factory's lead",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/task_id"
+    },
+    "title": {
+      "type": "string"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory_name"
+    },
+    "plan_task": {
+      "$ref": "common.json#/$defs/task_id"
+    },
+    "stage": {
+      "$ref": "common.json#/$defs/task_stage"
+    },
+    "stage_since": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "blocked": {
+      "type": "boolean"
+    },
+    "depends": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/task_id"
+      }
+    },
+    "waits_on": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Task ids, request ids or decision ids it waits on; the blocked flag says what it waits on."
+    },
+    "owner": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "done_when": {
+      "type": "string"
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "factory": {
+            "$ref": "common.json#/$defs/factory_name"
+          },
+          "task": {
+            "$ref": "common.json#/$defs/task_id"
+          },
+          "relation": {
+            "enum": [
+              "waits-on",
+              "provides"
+            ]
+          }
+        },
+        "required": [
+          "factory",
+          "task",
+          "relation"
+        ]
+      }
+    },
+    "updated_by": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "lead_number": {
+      "$ref": "common.json#/$defs/lead_number"
+    },
+    "closed_reason": {
+      "type": "string",
+      "description": "When done: e.g. 'done' or 'superseded by v3'."
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "factory",
+    "plan_task",
+    "stage",
+    "stage_since",
+    "blocked",
+    "depends",
+    "waits_on",
+    "owner",
+    "done_when"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T11:10:00+08:00",
+      "id": "pricing-toggle/v2/T2",
+      "title": "Toggle UI",
+      "factory": "development",
+      "plan_task": "pricing-toggle/v2/T2",
+      "stage": "waiting",
+      "stage_since": "2026-12-30T11:10:00+08:00",
+      "blocked": true,
+      "depends": [
+        "pricing-toggle/v2/T1"
+      ],
+      "waits_on": [
+        "D2"
+      ],
+      "owner": "coder-1",
+      "done_when": "preview shows toggle",
+      "links": [],
+      "updated_by": "dev-lead",
+      "lead_number": 1
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+# Record formats (core)
+
+This file says how nightshift's records are written and where each one lives. The JSON schemas in `schemas/records/` are the authority for fields; this page explains them and does not repeat every field. Each record's format follows the spec's appendix ("Appendix: formats, registry and tables", record formats and status files).
+
+Only the records the core writes are here. Stage-2 records (announcement, ack, lesson, doc edit, incident, daily report, weekly review, `flow.json`, `releases.json`, `lessons/seen.json`) are added by the stage-2 items that need them.
+
+## How a record is stored
+
+- **Records are markdown files with front matter.** The fields go in a front matter block between two `---` lines at the top. Free text, such as a request's longer explanation, a ledger event's copy of approved files or a role file's instructions, goes in the body below it. Records stay plain text that a person or agent can write by hand, and `ns.py` writes them the same way.
+- **Status files are JSON.** `status.json` and everything in `status/` are plain JSON objects with the same field rules.
+- **Front matter uses a small YAML subset, so `ns.py` can parse it with the Python standard library.** The same subset is used for config files (see docs/config.md), so there is one parser. Allowed: `key: value` lines; scalars (strings, integers, decimals, `true`, `false`, `null`); flow lists `[a, b]`; flow maps `{key: value, key: value}`; block lists (`- item`); nested maps, including list items that are maps, indented by two spaces; and `#` comments, on their own line or after a value preceded by a space. Quote a string that contains `: `, ` #`, or starts with `[`, `{`, `-`, `#` or a digit. Not allowed: anchors, tags, multi-line strings (`|`, `>`), or a key on two lines. Anything longer goes in the body.
+- **Field names are `snake_case`. Enum values are lower-case words with hyphens**, such as `done-by-owner`.
+
+## Fields every record has
+
+| Field | Meaning |
+|---|---|
+| `skill` | The core skill version that wrote the record, `major.minor.patch`. |
+| `written_at` | When the file was written: ISO 8601 with seconds and an explicit offset or `Z` (`ns.py` writes UTC with `Z`). Status files use it to show their age. |
+| `role` | The role that wrote the record. `ns.py` stamps it from `--role`. Required in requests and ledger events, where it is the asker or the event's writer. |
+| `run` | The writer's run id, when it wrote the record during a run. Optional. |
+
+Shared types are defined once in `schemas/records/common.json` and referenced from the other schemas:
+
+- **id**: the writer's role, the UTC time to the second with `Z`, and four random characters from `a-z0-9`, such as `dev-lead-20261230T031207Z-k3fq` (made by `ids.py`). `ns.py` makes it, puts it in the file name and refuses to overwrite an existing file. Ids need no coordination between agents.
+- **hash**: sha256 over normalized bytes, 64 lower-case hex characters (one function, in `hashing.py`). People see its first 4 characters, such as `4f2c`.
+- **typed numbers**: `R-<n>` for requests and to-dos. `L-` (doc edits) and `P-` (releases) come with stage 2. A number is given once, in an `asked` ledger event, and never reused. The number lives in that event, never in the request file.
+- **task id**: `<slug>/v<N>/T<n>`, with `.n` for a split (`pricing-toggle/v2/T3.1`). The slug is lower-case letters, digits and single hyphens. Where a task id is a file name, each `/` becomes `__`: `tasks/pricing-toggle__v2__T3.1.md`.
+- **role kind**: the generic role a named role is: `orchestrator`, `steward`, `validator`, `triage`, `lead`, `worker` or `reviewer`. It is stored in a field called `kind` (in `agents.json`, role files and briefs). A factory may call its lead `editor`; it is still `kind: lead`. Rules key on the role kind, never on the role's name.
+- **source**: something anyone can open again to check a claim: a decision card id, a chat message id, a PR number with a commit, an earlier ledger event, or a project file.
+- **short**: a one-line label of about 28 characters (at most 40) for lists, written by whoever writes the record.
+- **owner**: the person the project belongs to. Enum values say `owner`, not a name, so the formats work for any project. The spec's event for a step the owner does by hand is `done-by-owner` here.
+
+## Versions
+
+- Within a major version, formats only gain fields. Every schema allows fields it doesn't list, so an older reader accepts a newer file, and a reader passes unknown fields through untouched.
+- A new enum value, such as a stage-2 ledger kind (`rule`, `doc-edit`, `announcement`), is added by the item that needs it, in a minor version. A reader that meets a kind it doesn't know reports it and leaves the file alone.
+- Removing or renaming a field, or changing its meaning, needs a new major version (a new skill name, as the spec says).
+
+## The records
+
+The writer column follows the spec's one-writer-per-file table. The writer's role is in the record's `role` field; in a checkpoint that is also the role it holds. A role file names the role it describes in `name`, and a brief names the agent it starts in `agent_role`. Paths are relative to the project's `nightshift/` folder.
+
+| Record | Path | Writer | Schema |
+|---|---|---|---|
+| Request | `requests/<id>.md` | the agent that asks | `request.json` |
+| Change | `factories/<name>/changes/<id>.md`, or `changes/<id>.md` for a project-level change | the orchestrator; the validator thread fills `validator` | `change.json` |
+| Intake item (and hand-off) | `factories/<name>/intake/<id>.md` | whoever files it: the orchestrator, or the steward for proposals | `intake.json` |
+| Ledger event | `ledger/<yyyy-mm>/<id>.md` | whoever the event is about (below) | `ledger-event.json` |
+| Run record | `factories/<name>/runs/<yyyy-mm>/<run-id>.md` | the run's lead | `run-record.json` |
+| Task file | `factories/<name>/tasks/<id>.md` (task files adapter only) | the factory's lead | `task.json` |
+| Checkpoint | `agents/<role>/state.md` | the agent that holds the role | `checkpoint.json` |
+| Role file | `type/roles/<role>.md` in a factory type; generic roles in the core skill | the type's author | `role.json` |
+| Brief | none: the opening message to an agent | the lead, or the orchestrator for a new lead | `brief.json` |
+| Steward report | `steward/<date>.md` and `steward/latest.json` (same fields) | the steward | `steward-report.json` |
+| Factory status | `factories/<name>/status.json` (`status-<area>.json` with several areas) | that area's lead | `status.json` |
+| Waiting on the owner | `status/waiting.json` | the orchestrator | `waiting.json` |
+| Agents | `status/agents.json` | the orchestrator | `agents.json` |
+| Schedules | `status/schedules.json` | the orchestrator | `schedules.json` |
+| Tools | `status/tools.json` | the orchestrator | `tools.json` |
+
+Notes on single records:
+
+- **Request.** `role` is the asker (the appendix's "from role"). `kind` is one of `ask-orchestrator`, `question`, `todo`, `fyi`, `approval`. A question needs `question`; a todo needs `what` and `useful_until`; an approval needs `what`, `for` (`merge`, `plan`, `change`, `effect` or `setup`), `evidence`, `undo`, `expires_at`, and either one `hash` or a list of effect `hashes` from one plan version. `topic` lets a new request with the same factory and topic join the open one. The answer never goes in this file. The `for` values are the ones the spec's waiting list uses: `merge` is a PR waiting for the owner's merge (a code plan or code change, which counts as an approval waiting), and `setup` is a setup step of `/factory init` or `new`.
+- **Change.** `class` is `tighten` or `loosen`, and `class_rule` names the fixed-list item that decided it (`unlisted` means loosen). Once approved, it must carry the validator output, and a loosening must cite its approval event. `steps` is the apply checklist, each step safe to repeat, with `done_at` filled as it goes.
+- **Intake item.** `kind` is `request`, `event`, `hand-off` or `proposal`. An event adds `severity`, `incident_key` and `triaged_at`. A hand-off adds `from_factory` and `from_task`, and its `trust` is the lowest trust of the sources behind it. `fields` holds what the receiving intake needs; they are descriptions and are never run.
+- **Run record.** Its lists only grow: entries are added, never edited or removed. `timeline` holds every stage change and notable step with its time. `result` stays `null` while the run is open.
+- **Task file.** `stage` is `ready`, `build`, `review`, `waiting` or `done`, with `stage_since`. `blocked` is a separate flag; `waits_on` says what it waits on. A superseded task is `done` with `closed_reason: superseded by v3`.
+- **Checkpoint.** It carries the holder's `lead_number`; `agents.json` gives every long-running role (kinds `lead`, `steward`, `orchestrator`) one, starting at 1, and a checkpoint write checks it. Under 4 KB, which a schema can't check, so the steward does. Pointers by id only, no copies of other files and no credentials. The files of record win where they disagree.
+- **Brief.** It is not stored as its own file. It uses the record form so every brief carries the same fields. A brief for a lead needs `lead_number` and `factory`; any other brief is for one task and needs `task`, `plan`, `done_when`, `touches` and `deadline`.
+- **Steward report.** In the core, `proposals` is always empty; proposals come with stage 2.
+- **status.json.** `readings` (at most 24) and `agents` are optional; `taken` records each intake item taken or rejected, which is how the Queue stage is counted.
+- **tools.json.** The core fills `tools` only. `relay`, `triage` and `last_alert_test` are filled once those exist in stage 2.
+
+## Ledger events
+
+One file per event, never edited, moved or deleted. Every event has `id`, `kind`, `role` (its writer), `factory` (`null` for project-level), `source`, `hash` and `policy_hash` (the hash of the factory's effective rules in force, or of the project's for a project-level event). Each kind adds its own fields and says what its `source` and `hash` hold:
+
+| Kind | Written by | `source` | `hash` | Adds |
+|---|---|---|---|---|
+| `asked` | the orchestrator, when it gives out a number | the card or message that asked | the request's approval hash, else the request file's hash | `number`, `request`, and `card` when it went on a card |
+| `approval` | the orchestrator | the owner's card decision, message, or PR and merge commit | what was approved: content, change or plan hash | `request`, `for`, `approved_by` (`owner` in the core), `hashes` when one card covers several effects |
+| `answer` | the orchestrator | the owner's card decision or message | the answer text | `request`, `answer` |
+| `withdrawn`, `expired` | the orchestrator | the request file | the request file | `request`, `reason` |
+| `change` | the orchestrator | the change file | the change's hash | `change`; the body holds a copy of the approved files |
+| `hand-off` | the orchestrator | the sending factory's report or run record | the intake file | `intake`, `to_factory` |
+| `intent` | the agent doing the effect, before the call | the PR and commit, or the file, being acted on | the content the effect will apply | `effect_type`, `effect_key`, `effect_id`, and either `approval` (the approval event's id) or `auto_policy` (the policy hash that lists the action as auto) |
+| `done`, `done-by-owner` | the agent doing the effect; the orchestrator for `done-by-owner`, citing the owner's message | the result, such as the merge commit or object | the content applied | the effect fields and `evidence` |
+| `verified`, `failed`, `unverifiable`, `pending-check` | the checking agent | what it read, such as the live URL or deploy | what it read | the effect fields, `checker`, `evidence`; `pending-check` also `next_check_at` |
+
+All steps of one effect share its `effect_id`, which is the id of its `intent` event. `source` always points to something that can be opened again: an approval cites the card's decision id, the owner's message id, or the PR number and merge commit.
+
+## Checking a record
+
+Every schema carries at least one filled example under `examples` (the ledger event and the brief have two: an auto-policy intent, and a lead brief). To check the schemas and their examples, with the `jsonschema` package (a development dependency, not one `ns.py` needs):
+
+```python
+import glob, json
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
+schemas = [json.load(open(p)) for p in glob.glob("nightshift-core/schemas/records/*.json")]
+registry = Registry().with_resources([(s["$id"], Resource.from_contents(s)) for s in schemas])
+for s in schemas:
+    Draft202012Validator.check_schema(s)
+    for example in s.get("examples", []):
+        Draft202012Validator(s, registry=registry).validate(example)
+```
+
+`ns.py` itself checks required fields with the standard library only (T4).

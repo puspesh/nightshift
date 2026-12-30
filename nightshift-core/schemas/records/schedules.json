@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/schedules.json",
+  "title": "Schedules (status/schedules.json)",
+  "description": "Each schedule and trigger, on or off, and the change that created it. Every schedule is a fresh run that looks up its role in agents.json.",
+  "x-path": "status/schedules.json",
+  "x-writer": "the orchestrator",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "schedules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "schedule",
+              "trigger"
+            ]
+          },
+          "role": {
+            "$ref": "common.json#/$defs/role"
+          },
+          "factory": {
+            "$ref": "common.json#/$defs/factory"
+          },
+          "when": {
+            "type": "string",
+            "description": "Cron expression or 'HH:MM' / 'Mon HH:MM'."
+          },
+          "time_zone": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "change": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "$ref": "common.json#/$defs/timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "role",
+          "when",
+          "on",
+          "change"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "schedule"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "time_zone"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "schedules"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:06:00+08:00",
+      "schedules": [
+        {
+          "id": "trig_01ExampleSteward",
+          "kind": "schedule",
+          "role": "steward",
+          "factory": null,
+          "when": "07:00",
+          "time_zone": "Asia/Singapore",
+          "on": true,
+          "change": "orchestrator-20261230T090000Z-i1n1",
+          "last_run_at": null
+        }
+      ]
+    }
+  ]
+}

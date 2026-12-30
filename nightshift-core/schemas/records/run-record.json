@@ -1,0 +1,270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/run-record.json",
+  "title": "Run record",
+  "description": "The story of one run, written by the run's lead. Lists only grow: entries are added, never edited or removed.",
+  "x-path": "factories/<name>/runs/<yyyy-mm>/<run-id>.md",
+  "x-writer": "the run's lead",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory_name"
+    },
+    "area": {
+      "$ref": "common.json#/$defs/name"
+    },
+    "lead_number": {
+      "$ref": "common.json#/$defs/lead_number"
+    },
+    "policy_hash": {
+      "$ref": "common.json#/$defs/hash"
+    },
+    "trigger": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "request",
+            "schedule",
+            "event",
+            "hand-off",
+            "proposal"
+          ]
+        },
+        "intake": {
+          "$ref": "common.json#/$defs/id"
+        },
+        "request": {
+          "$ref": "common.json#/$defs/id"
+        },
+        "schedule": {
+          "type": "string"
+        },
+        "at": {
+          "$ref": "common.json#/$defs/timestamp"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "at"
+      ]
+    },
+    "plan": {
+      "type": "string",
+      "description": "Plan slug and version, e.g. pricing-toggle/v2."
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "stage": {
+            "$ref": "common.json#/$defs/task_stage"
+          },
+          "task": {
+            "$ref": "common.json#/$defs/task_id"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "note"
+        ]
+      },
+      "description": "Every stage change and notable step, with its time."
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Decision ids in the plan's decisions.md, or inline one-line decisions."
+    },
+    "ledger_events": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/id"
+      }
+    },
+    "lessons": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/id"
+      }
+    },
+    "other_model_calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "tool": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "sent": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "tool",
+          "sent",
+          "result"
+        ]
+      }
+    },
+    "probe_answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ]
+      },
+      "description": "Answers to the probe questions at a lead replacement."
+    },
+    "result": {
+      "anyOf": [
+        {
+          "enum": [
+            "done",
+            "failed",
+            "expired",
+            "parked",
+            "superseded"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "result_note": {
+      "type": "string"
+    },
+    "goal_readings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "target": {
+            "type": "number"
+          },
+          "measured_at": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal",
+          "value",
+          "measured_at",
+          "source"
+        ]
+      }
+    }
+  },
+  "required": [
+    "id",
+    "factory",
+    "policy_hash",
+    "trigger",
+    "timeline",
+    "decisions",
+    "ledger_events",
+    "lessons",
+    "result"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:05:00+08:00",
+      "id": "dev-lead-20261230T100000Z-k3fq",
+      "factory": "development",
+      "area": "main",
+      "lead_number": 1,
+      "policy_hash": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f",
+      "trigger": {
+        "kind": "request",
+        "intake": "orchestrator-20261230T095900Z-r5t6",
+        "at": "2026-12-30T09:59:00+08:00"
+      },
+      "plan": "pricing-toggle/v2",
+      "timeline": [
+        {
+          "at": "2026-12-30T10:00:00+08:00",
+          "note": "plan PR #41 opened"
+        },
+        {
+          "at": "2026-12-30T11:10:00+08:00",
+          "task": "pricing-toggle/v2/T1",
+          "stage": "build",
+          "note": "coder-1 started"
+        },
+        {
+          "at": "2026-12-30T16:00:00+08:00",
+          "task": "pricing-toggle/v2/T4",
+          "stage": "done",
+          "note": "merge check passed"
+        }
+      ],
+      "decisions": [
+        "D2"
+      ],
+      "ledger_events": [
+        "dev-lead-20261230T142240Z-t6y3"
+      ],
+      "lessons": [],
+      "other_model_calls": [],
+      "result": "done",
+      "result_note": "merged #42; merged commit is the reviewed one",
+      "goal_readings": [
+        {
+          "goal": "G1",
+          "value": 3,
+          "target": 4,
+          "measured_at": "2026-12-30T16:00:00+08:00",
+          "source": "task store: done this week"
+        }
+      ]
+    }
+  ]
+}

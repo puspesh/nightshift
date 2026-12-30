@@ -290,3 +290,18 @@ def test_unknown_subcommand(p):
 def test_ns_dispatches_announce_to_its_module():
     import ns
     assert ns.TABLE["announce"] == "nslib.announce"
+
+
+def test_a_thread_of_another_form_is_refused_not_filed_under_the_role(p):
+    agents = json.loads((p.root / "status" / "agents.json").read_text())["agents"]
+    p.set_agents(agents + [agent("odd", "worker", "acme", "thread-42")])
+    aid = p.send("all")["id"]
+    code, out = p.run("odd", "announce", "ack", aid)
+    assert code == 1 and "odd" in out["error"]["message"], out
+    assert not (p.root / "announcements" / aid / "acks").exists()
+
+
+def test_end_checks_the_role_before_the_source(p):
+    aid = p.send("all")["id"]
+    assert p.run("acme-lead", "announce", "end", aid, "--source", "nonsense")[0] == 3
+    assert p.run("orchestrator", "announce", "end", aid, "--source", "nonsense")[0] == 2

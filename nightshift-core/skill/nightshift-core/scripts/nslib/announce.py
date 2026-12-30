@@ -23,13 +23,14 @@ from datetime import timedelta, timezone
 from pathlib import Path
 
 from . import CheckFailed, NotFound, Refused, UsageError, hashing, ids, ledger, records
+from .status import COORDINATOR_ROUTE
 
 MAX_DAYS = 30
 RESEND_AFTER = timedelta(minutes=15)
 URGENCIES = ("urgent", "normal")
 AUDIENCE_RE = re.compile(r"^(all|factory:(?P<factory>[a-z][a-z0-9]*(?:-[a-z0-9]+)*)"
                          r"|role:(?P<role>[a-z][a-z0-9]*(?:-[a-z0-9]+)*))$")
-THREAD_RE = re.compile(r"^cmsg_[A-Za-z0-9]+$")
+THREAD_RE = records.common_pattern("thread")  # a thread id, or the route word
 
 
 # --------------------------------------------------------------------------
@@ -104,7 +105,11 @@ def ack_name(agent) -> str:
     """The ack file name: the thread id, or the role name for a role with no thread id
     (none, or the coordinator route word), so two such roles never share a file."""
     thread = agent.get("thread")
-    return thread if isinstance(thread, str) and THREAD_RE.match(thread) else agent["role"]
+    if thread in (None, "", COORDINATOR_ROUTE):
+        return agent["role"]
+    if not isinstance(thread, str) or not THREAD_RE.match(thread):
+        raise CheckFailed(f"{agent['role']}'s thread in status/agents.json is not a thread id: {thread!r}")
+    return thread
 
 
 def _acks(root, aid) -> set[str]:
@@ -330,6 +335,7 @@ def resent(ctx, aid) -> dict:
 
 
 def end(ctx, aid, source) -> dict:
+    _orchestrator(ctx)
     src = ledger.parse_source(source)
     ann = _still_active(ctx, aid)
     return {"event": _event(ctx, ann, "ended", _factory_of(ann), src)}

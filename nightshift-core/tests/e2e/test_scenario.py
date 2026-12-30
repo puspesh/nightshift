@@ -313,6 +313,8 @@ def test_steward_reads_the_base_branch_at_its_address(running):
     report = p.json("steward/latest.json")
     entry = next(c for c in report["checks"] if c["check"] == "commits")
     assert entry["result"] == "pass" and BASE in entry["detail"], entry
+    approvals = next(c for c in report["checks"] if c["check"] == "approvals")
+    assert approvals["result"] == "pass", approvals  # the plan's pr: source, read at the repo's address
     logs = [c for c in p.gh()["calls"] if "/commits?" in c[1]]
     assert logs and all(c[1].startswith(f"repos/{ADDRESS}/commits?") and f"sha={BASE}" in c[1] for c in logs)
     assert [f for f in report.get("flags", []) if f["check"] == "commits"] == []

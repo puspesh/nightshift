@@ -11,6 +11,7 @@ from pathlib import Path
 
 NOW = "2026-12-30T07:00:00Z"
 POLICY = "a" * 64
+ADDRESS = "acme/app"  # the repo app's address in repo_settings: the code host only takes addresses
 HERE = Path(__file__).resolve().parent
 FAKES = HERE / "fake_adapters"
 SCRIPTS = HERE.parents[1] / "skill" / "nightshift-core" / "scripts"
@@ -23,6 +24,10 @@ from nslib import adapters, ledger, records  # noqa: E402
 NIGHTSHIFT = """skill: nightshift-core 0.1
 time_zone: UTC
 repos: [app]
+repo_settings:
+  app:
+    address: acme/app
+    visibility: private
 services:
   code_host: fakehost
   task_store: files
@@ -62,7 +67,9 @@ def make_project(root: Path, monkeypatch, configs=None):
         agent("dev-lead", "lead", "dev", lead_number=1),
     ]}))
 
+    from nslib import effective as real_effective
     mod = types.ModuleType("nslib.effective")
+    mod.__getattr__ = lambda name: getattr(real_effective, name)  # the rest stays real (PEP 562)
     mod.policy_hash = lambda root, factory=None: POLICY
 
     def cli(argv, ctx):
@@ -85,7 +92,7 @@ def ctx(root, role="steward", now=NOW):
 
 def code_host(root: Path, commits=None, prs=None, down=False):
     (root.parent / "code-host.json").write_text(json.dumps(
-        {"commits": {"app": commits or []}, "prs": {"app": prs or {}}, "down": down}))
+        {"commits": {ADDRESS: commits or []}, "prs": {ADDRESS: prs or {}}, "down": down}))
 
 
 def commit(sha, parents, time, trailers=None):

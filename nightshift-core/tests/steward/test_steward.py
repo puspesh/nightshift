@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from steward_support import FAKES, NOW, code_host, commit, ctx, event, sha
+from steward_support import ADDRESS, DEV, FAKES, NOW, code_host, commit, ctx, event, make_project, sha
 
 from nslib import CheckFailed, Refused, UsageError, records, steward
 
@@ -472,3 +472,58 @@ def test_through_ns_py(project, capsys):
     assert out["ok"] and out["report"] == "steward/2026-12-30.md"
     assert ns.main(base + ["index", "build"]) == 0
     assert json.loads(capsys.readouterr().out)["written"] is False
+
+
+# --------------------------------------------------------------------------
+# the one address lookup (small fix 9): address, base branch, approvals by the approval's factory
+# --------------------------------------------------------------------------
+
+def calls(project):
+    p = project.parent / "code-host-calls.json"
+    return json.loads(p.read_text()) if p.is_file() else []
+
+
+def test_commits_read_the_base_branch_at_the_address(project, monkeypatch):
+    configs = make_project(project, monkeypatch, {"dev": {**json.loads(json.dumps(DEV)), "tools": {
+        "code": {"role": "code_host", "options": {"base_branch": {"app": "work"}}}}}})
+    assert configs
+    code_host(project, [commit(sha("1"), [sha("0"), sha("9")], "2026-12-30T06:00:00Z")])
+    entry, flags, _ = only(project, "commits")
+    assert [c[:5] for c in calls(project)] == [["commit-log", "--repo", ADDRESS, "--branch", "work"]]
+    assert [f["what"] for f in flags] == ["merge on app's work branch with no ledger event"]
+
+
+def test_a_repo_with_no_address_is_a_flag_never_a_guess(project):
+    text = (project / "nightshift.yaml").read_text()
+    (project / "nightshift.yaml").write_text(text.replace("repo_settings:\n  app:\n    address: acme/app\n", "repo_settings:\n  app:\n"))
+    code_host(project, [])
+    approval(project, f"pr:12@{sha('2')}")
+    _, flags, _ = only(project, "commits")
+    assert [f["what"] for f in flags] == ["app has no address in nightshift.yaml repo_settings, so it wasn't read"]
+    _, flags, extra = only(project, "approvals")
+    assert [f["what"] for f in flags] == ["app has no address in nightshift.yaml repo_settings, so it wasn't read"]
+    assert calls(project) == [] and extra["to_confirm"] == []
+
+
+def test_a_failed_approval_lookup_is_a_flag_not_a_confirm(project):
+    code_host(project, down=True)
+    eid = approval(project, f"pr:12@{sha('2')}")
+    entry, flags, extra = only(project, "approvals")
+    assert [f["what"] for f in flags] == [f"couldn't check approval {eid} on the code host"]
+    assert "outside_failure" in flags[0]["evidence"] and extra["to_confirm"] == []
+
+
+def test_an_approval_is_looked_up_only_in_its_factorys_repos(project, monkeypatch):
+    make_project(project, monkeypatch, {"dev": json.loads(json.dumps(DEV)),
+                                        "web": {**json.loads(json.dumps(DEV)), "scope": {"site": ["**"]}}})
+    text = (project / "nightshift.yaml").read_text()
+    text = text.replace("repos: [app]", "repos: [app, site]").replace("factories: [dev]", "factories: [dev, web]")
+    text = text.replace("services:", "  site:\n    address: acme/site\n    visibility: private\nservices:")
+    (project / "nightshift.yaml").write_text(text)
+    # The PR is merged in dev's repo, but the approval is web's: only web's repo is asked.
+    code_host(project, prs={"12": {"state": "merged", "merged": True, "merge_sha": sha("2"), "head_sha": sha("f")}})
+    event(project, "approval", factory="web", source=f"pr:12@{sha('2')}",
+          fields={"for": "merge", "request": "web-lead-20261229T090000Z-abcd", "approved_by": "owner"})
+    _, flags, _ = only(project, "approvals")
+    assert [c[2] for c in calls(project) if c[0] == "pr-state"] == ["acme/site"]
+    assert [(f["what"].split(" cites ")[-1], f["factory"]) for f in flags] == [("a merge the code host doesn't show", "web")]

@@ -14,7 +14,8 @@ This folder is being built on the `nightshift-core` branch. Nothing here changes
 | `registry/` | The effect registry: one file per effect type |
 | `schemas/` | JSON schemas for records, config and adapters |
 | `docs/` | The contracts: [cli.md](docs/cli.md), [plan-tasks.md](docs/plan-tasks.md), formats, config, adapters |
-| `tests/` | pytest suites, one folder per part |
+| `tools/package.py` | Builds the skill zip for upload (`python3 tools/package.py`), and checks one (`--check`) |
+| `tests/` | pytest suites, one folder per part; `tests/e2e/` runs the unpacked zip end to end |
 
 ## Running the tests
 

@@ -1,6 +1,6 @@
 ---
 plan: steward-full
-version: 1
+version: 2
 factory: nightshift-dev
 area: core
 lead: dev-lead
@@ -72,7 +72,7 @@ Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The p
 
 ## Acceptance checks
 
-Frozen for version 1 (P7).
+Frozen for version 2 (P7). Version 2 changes only what the decisions D2 changed; tasks not changed carry over from version 1.
 
 1. formats.md and cli.md describe AUDIT.md, `audit build`, the four new checks, `auto_after`, `proposals_per_week` and the proposal and cleanup forms; the config schemas accept the two settings. Tested.
 2. `audit build` lists every run and its events per factory, ended factories from archive/ included, and lists an unreadable file as unreadable. Tested.

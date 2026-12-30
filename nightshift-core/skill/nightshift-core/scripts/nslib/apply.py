@@ -340,8 +340,49 @@ def _schedule_keys(rules: dict | None, project: bool) -> list[str]:
     if not rules:
         return []
     if project:
-        return [f"steward {rules.get(k)}" for k in ("steward", "daily_report", "weekly_review") if rules.get(k)]
+        return [f"steward {rules.get(k)}" for k in STEWARD_SCHEDULES if rules.get(k)]
     return sorted(_canon(t) for t in rules.get("triggers") or [] if t.get("kind") == "schedule")
+
+
+STEWARD_SCHEDULES = ("steward", "daily_report", "weekly_review")
+
+
+def schedules_switched_on(root: Path, cid: str, fields: dict, files: dict) -> list[str]:
+    """The steward schedule keys this change switches on (decision D1 of core-follow-ups-2).
+
+    Init switches on every key its nightshift.yaml sets, since the owner approved init's card. Any
+    other change switches on a key only when its nightshift.yaml sets it to a time the project's
+    nightshift.yaml didn't have before. A time already in the config is never switched on by itself.
+    """
+    if "nightshift.yaml" not in files:
+        return []
+    before = {} if is_init(fields) else (eff.read_yaml_if(root / "nightshift.yaml") or {})
+    with eff.overlay(root, cid) as after_root:
+        after = eff.read_yaml_if(after_root / "nightshift.yaml") or {}
+    return [k for k in STEWARD_SCHEDULES if after.get(k) and str(after[k]) != str(before.get(k) or "")]
+
+
+def switched_on(root) -> dict[str, str]:
+    """Steward schedule key -> the applied change that switched it on, as the config now stands.
+
+    Changes count in ledger order, and an init starts over. A /factory remove doesn't clear the keys:
+    its schedules stay listed, switched off, as with any remove (``removed``). A rolled-back change
+    counts for nothing. ``status rebuild`` and the steward's schedules check both read this.
+    """
+    on: dict[str, str] = {}
+    for ev in ledger.events(Path(root), kind="change"):
+        try:
+            fields, _, _, _ = eff.read_change(root, ev.get("change"))
+        except NotFound:
+            continue
+        if is_init(fields):
+            on = {}
+        if fields.get("status") == "rolled-back":
+            continue
+        for k in fields.get("schedules_on") or []:
+            if k in STEWARD_SCHEDULES:
+                on[k] = ev.get("change")
+    return on
 
 
 def plan_steps(root: Path, cid: str, fields: dict, files: dict) -> list[dict]:
@@ -1032,6 +1073,8 @@ def _ns_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict | Non
             ledger.append(ctx, "change", factory=factory, source=f"file:{rel}", hash=fields["hash"],
                           fields=extra, body=eff.files_to_body(files) if files else "")
     elif do == "files":
+        if "schedules_on" not in fields:  # set once, before the files change, so a repeat keeps it
+            fields["schedules_on"] = schedules_switched_on(root, cid, fields, files)
         _apply_files(root, fields, files)
     elif do == "moves":
         _apply_moves(root, fields, cid)

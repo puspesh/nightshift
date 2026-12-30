@@ -1,0 +1,241 @@
+# ns.py command reference (core)
+
+`ns.py` is the one script in the core skill. Agents call it to do file work that must be exact: ids, hashes, records, ledger events, numbers, status files, effect steps, config checks and adapter calls. Records stay plain markdown, so a person or an agent can still write one by hand when the script can't run (spec, "What the skill really provides"); the steward then checks it against its template.
+
+This file is the contract that lets wave 2 build in parallel. It lists every core command, its arguments, its output and its exit codes, and names the task that builds it. Field lists of records and events are in `docs/formats.md` (T2); config and adapter shapes are in `docs/config.md` and `docs/adapters.md` (T3). This file doesn't repeat them.
+
+A command here may be changed only by a reviewed PR that edits this file. A builder who needs a change raises it to the orchestrator instead of working around it.
+
+## How it is called
+
+```
+python3 <skill>/scripts/ns.py [--root PATH] [--role ROLE] [--run ID] <command> <subcommand> [args]
+```
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--root PATH` | The project's `nightshift/` folder in project files | `$NS_ROOT`, else `./nightshift` |
+| `--role ROLE` | The caller's role, such as `orchestrator`, `website-lead`, `coder-1`. Every write records it, and writer rules check it | `$NS_ROLE`; required for any write |
+| `--run ID` | The caller's run id, copied into what it writes | `$NS_RUN`, else none |
+| `--now ISO` | Fixed clock, for tests only | the real UTC time |
+
+Every factory command also takes `--factory NAME`. Commands that read a body take `--from FILE`, or `--from -` for stdin; the body is markdown with YAML front matter. `--set key=value` (repeatable) sets one front-matter field; a value in JSON form (`[...]`, `{...}`, numbers, `true`) is parsed as JSON.
+
+## Output
+
+stdout always carries exactly one JSON object, and nothing else:
+
+```json
+{"ok": true, "command": "record write", ...result fields}
+{"ok": false, "command": "record write", "error": {"code": "refused", "message": "refusing to overwrite requests/x.md"}}
+```
+
+Human-readable notes go to stderr. Paths in output are relative to `--root`. Hashes are 64 lowercase hex characters from `nslib.hashing.digest` (one function for every hash, see below). Times are UTC ISO 8601 with a `Z`, to the second.
+
+## Exit codes
+
+Every module reports failure by raising one of the errors in `nslib/__init__.py`; ns.py turns it into the exit code and the JSON `error.code`. Adapters use the same errors.
+
+| Exit | `error.code` | Error class | Meaning |
+|---|---|---|---|
+| 0 | | | Done. A check that passed, or a result that is simply recorded (an effect check that failed is still a successful write) |
+| 1 | `check_failed` | `CheckFailed` | Ran, and the answer is no: validation findings, a record that misses fields, a merge check that doesn't match, steward flags. The findings are in the output |
+| 2 | `usage` | `UsageError` | Bad arguments, unknown command, malformed id, role or field |
+| 3 | `refused` | `Refused` | Not allowed: would overwrite, wrong writer for this file or event, stale lead number, missing, void or expired approval, failed pre-check |
+| 4 | `not_found` | `NotFound` | No such id, number, record, factory or file |
+| 5 | `needs_owner` | `NeedsOwner` | Only the owner can settle it: config hash differs from the approved one, an effect with no result that can't be searched for |
+| 6 | `outside_failure` | `OutsideFailure` | An adapter's outside call failed. Safe to retry later |
+| 9 | `not_enabled` | `NotEnabled` | In the contract but not in this version (stage 2), or its module isn't built yet |
+| 10 | `internal` | `NsError` or any other exception | A bug. The output carries the exception text |
+
+## How ns.py finds the code (for T4)
+
+ns.py is a table: command name → module. Each module exposes `cli(argv: list[str], ctx) -> dict`, where `ctx` carries `root`, `role`, `run` and `now`, and the returned dict is the result fields. ns.py adds `ok` and `command`. If the module can't be imported (not built yet), the command exits 9. So later tasks add behaviour by writing their own module and never edit ns.py.
+
+Adapter commands (`tasks`, `code`) load `adapters/<role>/<name>/adapter.py`, with `<name>` from `nightshift.yaml` (`task_store`) or the factory's config (`code_host`). They look in `<skill>/adapters/` first, then in the repo's `nightshift-core/adapters/`. T15 packages `adapters/` into the skill.
+
+| Command | Module | Built by |
+|---|---|---|
+| `id`, `hash` | `nslib.ids`, `nslib.hashing` (command glue in T4's dispatcher) | T1, T4 |
+| `record`, `ledger`, `number`, `status`, `agents` | `nslib.records`, `nslib.ledger`, `nslib.numbers`, `nslib.status` | T4 |
+| `effect` | `nslib.effects` | T5 |
+| `config`, `secrets` | `nslib.effective`, `nslib.validate`, `nslib.classify`, `nslib.secrets` | T6 |
+| `tasks` | task store adapter (`adapters/task_store/files/`) | T7 |
+| `code` | code host adapter (`adapters/code_host/github/`) | T8 |
+| `init`, `type`, `change`, `policy`, `setup` | `nslib.apply`, `nslib.policy`, `nslib.setup_todos` | T12 |
+| `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
+| `announce`, `flow`, `releases`, `report` | none in core: exit 9 | stage 2 |
+
+## Commands
+
+Each entry: arguments, then the result fields. "Writer" is the role allowed to run it when the spec names one; anyone else gets exit 3.
+
+### id and hash (T1)
+
+`id new <role>`
+New id `<role>-<yyyymmdd>T<hhmmss>Z-<4 random>`. Result: `id`. Exit 2 on a bad role. Writes nothing; record commands make their own ids.
+
+`hash <path>|-` · `hash --tree <dir>`
+The one hash: sha256 of normalized bytes (UTF-8 text: BOM dropped, CRLF and CR to LF, trailing newlines to one; other bytes as they are). `--tree` hashes a folder (sorted `<relative path>\t<file hash>` lines over every file, hidden ones included, so nothing added under `type/` escapes the lock), used for a factory's `type/` lock. Result: `hash`, `short` (first 4 characters, as the owner types them). Exit 4 if the path is missing.
+
+### record (T4)
+
+`record write <kind> [--factory NAME] --from FILE [--set k=v ...]`
+Writes a new record from its template: makes the `id`, stamps the fields that docs/formats.md says every record has (such as `skill` and `written_at`) and the writer's `role`, filled from `--role`, checks required fields, writes it to its folder with the id in the file name, and refuses to overwrite. Kinds, folders and fields are in docs/formats.md: request, change, intake, run record, task file, checkpoint, steward report. A brief has no file (formats.md), so `record check-brief --from FILE` checks one without writing it, and role files are written by a type's author, not by this command. Result: `id`, `path`, `hash`. Exit 1 if required fields are missing (listed), 3 on overwrite or wrong writer.
+
+A checkpoint (`agents/<role>/state.md`) is the one record that is rewritten in place: `record write checkpoint --lead-number N` replaces it only when N matches the role's lead number in `status/agents.json` (exit 3 otherwise) and the result is under 4 KB (exit 1 otherwise). Every long-running role has a lead number there, the orchestrator and the steward included; each starts at 1 and rises only through `agents raise-lead`. Roles that aren't long-running (workers, reviewers, validators) keep no checkpoint.
+
+`record check <path>...`
+Checks records against their templates: required fields, id format, id matches file name. Result: `findings` (path, field, problem). Exit 1 if any.
+
+`record show <id>`
+Finds a record by id. Result: `path`, `kind`, `fields` (front matter). Exit 4 if none.
+
+### ledger (T4)
+
+`ledger append <kind> [--factory NAME] [--source SOURCE] [--hash H] [--from FILE] [--set k=v ...]`
+Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten. Kinds, the fields every event has and the fields each kind adds (such as `request` or `change`, given with `--set`) are in docs/formats.md; `role` (the writer) is filled from `--role` and `policy_hash` from the policy in force. Writer rules are formats.md's "Written by" column: only the orchestrator writes `asked`, `approval`, `answer`, `withdrawn`, `expired`, `change` and `hand-off`. Effect events go through `effect` (below), and `asked` through `number give`, not this command. `--source` is the checkable source (card decision id, message id, or `pr:<number>@<merge sha>`). Result: `id`, `path`. Exit 3 on a wrong writer, 2 on an unknown kind or a missing field.
+
+`ledger list [--kind KIND] [--request ID] [--effect ID] [--factory NAME] [--since ISO]`
+Result: `events` (id, kind, role, factory, written_at, path), oldest first.
+
+### number (T4)
+
+Short numbers the owner types: R- (requests and to-dos), L- (doc edits), P- (releases). Never reused; each is given once in an `asked` ledger event, and the map is always rebuilt from the ledger.
+
+`number give R --for ID --hash H [--card ID]`
+Writer: orchestrator. Writes the `asked` event and returns the next free number. Result: `number` (such as `R-88`), `event`. Exit 3 if `--for` already has an R-number (the existing one is in the error message). L-numbers (doc edits) and P-numbers (releases) come with their stage-2 items, so `number give L` and `number give P` exit 9 in the core; `find` and `rebuild` already read all three kinds.
+
+`number find <number>`
+Result: `for`, `hash`, `event`. Exit 4 if never given.
+
+`number rebuild`
+Rebuilds the whole map from the ledger. Result: `numbers`, `next` per kind. Exit 1 if the ledger holds a number twice.
+
+### status and agents (T4)
+
+`status rebuild [--only waiting,agents,schedules,tools]`
+Writer: orchestrator. Rebuilds `status/waiting.json` from requests and the ledger, and `schedules.json` and `tools.json` from the applied config; `agents.json` is checked, not rebuilt (its entries come from `agents` below). Rewrites a file only if its content changed; each carries `written_at`. Result: `written`, `unchanged`.
+
+`agents set <role> --thread ID --model NAME [--factory NAME] [--kind lead|worker|reviewer|steward|validator]`
+Writer: orchestrator. Records which thread holds a role, so answers are routed by role. Result: `role`, `thread`, `lead_number`.
+
+`agents raise-lead <role> --from N`
+Writer: orchestrator. Raises the role's lead number from N to N+1 for a replacement (spec, "Replacing a lead"). Exit 3 if the current number isn't N. Result: `lead_number`.
+
+`agents remove <role>`
+Writer: orchestrator. Result: `role`.
+
+### effect (T5)
+
+The steps every outside effect goes through, each a ledger event. Adapters add only their own pre-check, search and check hooks (docs/adapters.md).
+
+`effect intent <effect-type> --factory NAME --key KEY --content-hash H (--approval LEDGER_ID | --auto POLICY_HASH)`
+Runs the pre-check: the effect type exists in the registry and the factory's effective rules; the approval exists, is for this content hash, isn't expired or withdrawn, and its author is confirmed from its cited source; or the action is auto under the policy hash in force; and the adapter's own pre-check. Then writes the intent. Result: `intent`, `policy_hash`. Exit 3 if the pre-check fails (reasons listed), 5 if an earlier intent with the same key has no result (run `effect recover` first).
+
+`effect done <intent-id> --from FILE | --set k=v ...`
+Writer: the role that wrote the intent. Records raw evidence: object id, URL, status code, content hash. Result: `event`.
+
+`effect done-by-owner <intent-id> --source SOURCE [--set k=v ...]`
+For a step the owner does by hand. Writer: orchestrator, which first confirms the owner wrote the cited source. Result: `event`.
+
+`effect check <intent-id> --result verified|failed|unverifiable|pending-check [--next-check-at ISO] --from FILE | --set k=v ...`
+Writer: any role except the one that did the effect (exit 3). `pending-check` needs `--next-check-at`. Result: `event`, and on `failed`, `move_back: <action>` for the orchestrator to apply as a change.
+
+`effect recover <intent-id>`
+For an intent with no result: asks the adapter's search hook for the key. Found: writes the `done` event from what it found. Result: `found`, `event`. Exit 5 if the adapter can't search or the search is inconclusive; never retries the effect.
+
+`effect open [--factory NAME]`
+Intents with no result, and pending checks with their next time. Result: `open`, `due`.
+
+### config and secrets (T6)
+
+`config effective --factory NAME [--change ID]`
+The effective rules: type plus factory.yaml, merged by the rules in docs/config.md. With `--change`, the proposed change applied on top. Result: `effective`, `hash`.
+
+`config validate (--factory NAME | --all) [--change ID] [--write-into-change]`
+Every validator rule in the spec (schema, area overlap, provides, primaries for overlapping inputs, roles, principle ids, models, other-model tool for leads only, auto effects have check and undo, schedules with time zones and the steward before the report, lock hash, action names in the registry, no secrets). `--write-into-change` appends the output to `changes/<ID>.md`. Result: `findings` (rule, path, message), `checked_hash`. Exit 1 if any finding.
+
+`config classify --change ID`
+Result: `class` (`tighten` or `loosen`), `reasons`. Anything not on the spec's fixed tightening list is a loosening.
+
+`config check-hash (--factory NAME | --all)`
+Compares factory.yaml and `type/` with the last approved hashes in the ledger, and `nightshift.yaml`'s major version with the running skill. Result: `matches`. Exit 5 on a mismatch (which file, approved and current hash).
+
+`secrets scan <path>...`
+Result: `findings` (path, line, kind; never the secret). Exit 1 if any.
+
+### init, type, change, policy, setup (T12)
+
+`init --from FILE`
+Writer: orchestrator. File work of `/factory init`: creates `nightshift/` with `nightshift.yaml` (from FILE), the folders, empty status files, and moves `principles.md` in. Exit 3 if `nightshift/` already exists. Result: `created`.
+
+`type copy <factory> --type DIR`
+Writer: orchestrator. Copies a factory type into `factories/<factory>/type/` and writes `type.lock.yaml` (commit and tree hash). Used by `/factory new` and `update type`, always as part of a change. Result: `lock_hash`.
+
+`change propose (--factory NAME | --project) --from FILE`
+Writes `changes/<id>.md` with the change to the effective rules. Result: `id`, `hash`.
+
+`change apply <change-id>`
+Writer: orchestrator. Needs the validator's output in the change file with no findings, and, for a loosening, an approval event for this change's hash. Runs the apply checklist step by step, recording each step, and copies the approved files into the ledger. Result: `applied`, `steps`. Exit 3 without the validator output or the approval, 1 if the validator had findings.
+
+`change resume`
+Writer: orchestrator. Finishes any half-applied change from its last recorded step (run on every wake). Result: `resumed` (change ids), or an empty list.
+
+`policy render --factory NAME`
+Writes `factories/<name>/POLICY.md` from the effective rules, with exceptions above the type listed. Result: `path`, `hash`.
+
+`setup todos [--factory NAME]`
+The owner's setup to-dos, built from the services and triggers actually used, each with its done check. Result: `todos` (step, text, done).
+
+### steward and index (T13)
+
+`steward check [--only NAME,...] [--since ISO]`
+The core checks: commits and merges on each code repo's default branch against the ledger (via the code host, for factories that have one), approval sources re-checked, records against templates, checkpoints over 4 KB, schedules not explained by an applied change, task changes by someone other than the label's lead. Names: `commits`, `approvals`, `records`, `checkpoints`, `schedules`, `task-actors`. Result: `flags` (check, what, evidence). Exit 1 if any.
+
+`steward run`
+Writer: steward. Runs every check, writes `steward/<date>.md` and `steward/latest.json`, and regenerates `context/INDEX.md`. Exit 3 if a run started less than 30 minutes ago. Result: `report`, `flags`.
+
+`index build`
+Writer: steward. Regenerates `context/INDEX.md`. Result: `path`, `hash`.
+
+### tasks and code: adapter operations (T7, T8)
+
+docs/adapters.md (T3) owns each role's interface: its operations, their inputs and outputs, and the fallback when an adapter lacks one. This section only maps them to commands, so T7 and T8 build one thing. The rule: a subcommand is the operation's name with `-` for `_` (`open_pr` is `code open-pr`). An operation the adapter's manifest doesn't list exits 9, and the caller takes the fallback adapters.md states. Commands marked "on top" are not adapter operations: T7 builds `tasks from-plan` and T8 builds `code merge-check` and `code capabilities` using only the listed operations and the manifest, so they work the same with any adapter of that role.
+
+#### tasks (task store; T7 builds the task files adapter)
+
+All writes take `--lead-number N` and are refused (exit 3) unless the caller is the label's current lead with that number. Stages: `ready`, `build`, `review`, `waiting`, `done`, plus a separate blocked flag. Task fields are in docs/formats.md; the work-plan table is in docs/plan-tasks.md.
+
+| Command | adapters.md operation | Result |
+|---|---|---|
+| `tasks create --factory NAME --from FILE` | `create` | `id` |
+| `tasks update <id> [--stage STAGE] [--blocked REASON \| --unblock] [--set k=v ...]` | `update` | `id`, `stage` |
+| `tasks close <id> [--reason TEXT]` | `close` | `id` |
+| `tasks label <id> (--add L \| --remove L)` | `label` | `labels` |
+| `tasks link <id> --waits-on OTHER` | `link` | `links`; OTHER may be another factory's task id |
+| `tasks list [--factory NAME] [--stage STAGE] [--blocked]` | `list` | `tasks` |
+| `tasks get <id>` | `get` | `task`, `history` (actor, change, time) |
+| `tasks push` | `push` | `pushed`; only for stores with `sync: push` |
+| `tasks from-plan --factory NAME --plan PATH --slug SLUG --version N` | on top: `list`, `get`, `create`, `update`, `close` | `created`, `carried`, `paused`, `superseded` (ids `<slug>/v<N>/T3`, rules in docs/plan-tasks.md) |
+
+#### code (code host; T8 builds the GitHub adapter)
+
+Only these commands touch the code host. `merge` runs only under an effect intent. On a public repo, nothing watches PRs; a merge waiting on the owner is an R-numbered to-do.
+
+| Command | adapters.md operation | Result | Notes |
+|---|---|---|---|
+| `code create-branch --repo R --name B --from REF` | `create_branch` | `ref`, `sha` | |
+| `code open-pr --repo R --branch B --base BASE --title T --body-file F [--draft]` | `open_pr` | `number`, `url`, `head_sha` | |
+| `code pr-state --repo R --pr N` | `pr_state` | `state` (open, closed, merged), `head_sha`, `merged`, `merge_sha` | read-only |
+| `code merge --repo R --pr N --expected-head SHA --intent ID` | `merge` | `merge_sha` | merge commit only; exit 3 without an open intent for this PR at that head |
+| `code find-merge --repo R --pr N --head SHA` | `find_merge` | `found`, `merge_sha` | the search hook `effect recover` uses for `merge_code_pr` |
+| `code commit-log --repo R [--branch B] [--since ISO]` | `commit_log` | `commits` (sha, author, time, parents, trailers `Nightshift-Run`, `Nightshift-Role`) | read-only; default branch: the repo's default |
+| `code merge-check --repo R --pr N --reviewed SHA` | on top: `pr_state` | `merged_head`, `matches` | exit 1 if the merged head isn't the reviewed commit |
+| `code capabilities` | on top: the adapter's manifest | `operations`, `capabilities`, `setup`, `limits` | read-only |
+
+`watch_pr` has no command: watching is the lead thread's own subscription to the PR, not a script call. Where the adapter or the repo can't watch (always on a public repo), the lead calls `code pr-state` when its reminder fires, as adapters.md says.
+
+### Stage 2 (exit 9 in the core)
+
+`announce` (sending; the record format and rules are core), `flow` (`status/flow.json`), `releases` (`status/releases.json`), `report` (daily report, weekly review), `plan graph`. They are listed so nobody builds them under another name.

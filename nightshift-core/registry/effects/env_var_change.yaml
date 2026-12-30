@@ -7,7 +7,7 @@ executor:
 pre_check:
   - id: in-approved-plan
     text: The variable and its new value (or its removal) are named in an approved plan.
-key: [variable, target]
+key: [variable, target, request]  # request: the approval request id; a key names one change, not one variable
 search: null
 verified_when:
   - id: next-deploy-has-it

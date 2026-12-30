@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.nightshift.invalid/records/agents.json",
   "title": "Agents (status/agents.json)",
-  "description": "Every agent the orchestrator started, by role. Messages go to the thread id. Standing threads are listed but not counted against threads_max.",
+  "description": "Every agent the orchestrator started, by role. Messages go to the thread id, or by the coordinator route when thread is coordinator. Standing threads are listed but not counted against threads_max.",
   "x-path": "status/agents.json",
   "x-writer": "the orchestrator",
   "type": "object",

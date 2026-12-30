@@ -42,7 +42,7 @@ All paths are in `nightshift-core/`. In this plan a bare D-number names a decisi
 | `covers` | one line: the class of plans, in words |
 | `factories` | the factories it applies to (names), or `all` |
 | `when` | a list of conditions, each one of the kinds below with its value |
-| `reviewer` | `different_model`: the plan's reviewer ran on a model different from the lead's (D1) |
+| `reviewer` | `fresh_different_model`: a reviewer other than the plan's own reviewer checked the plan, on a model different from both the lead's and the plan's reviewer's (D1) |
 | `sample` | N: every Nth approval under the rule is shown to the owner afterwards |
 | `expires` | a date; no approval after it |
 | `status` | `active`, `suspended` or `revoked` |
@@ -57,7 +57,7 @@ Condition kinds, each machine-checked against the frozen plan (`v<N>/`) and the 
 | `inside_envelope` | true | the plan's envelope table is inside the factory's envelope (the same reader as S4 D2) |
 | `trusted_input` | true | the plan's input (its intake item, if any) came from a trusted source (intake `trust`) |
 
-Fixed exclusions, checked for every rule whatever its `when` says (spec: "A rule never covers ..."): the request is `for: plan` only; the plan names no change to goals, policy, guardrails, roles or limits (its design.md has no such section and its touches don't include nightshift.yaml, principles.md, rules/, factory.yaml or policy-kind context docs); its input is trusted; it is inside the envelope. A rule whose `when` omits one of these still gets it checked.
+Fixed exclusions, checked for every rule whatever its `when` says (spec: "A rule never covers ..."): the request is `for: plan` only; the plan holds no product decision (its frozen decisions.md has no decision that is `major`, `open`, or decided by the owner, and none of its open decisions in design.md; P5: product decisions are the owner's); the plan names no change to goals, policy, guardrails, roles or limits (its design.md has no such section and its touches don't include nightshift.yaml, principles.md, rules/, factory.yaml or policy-kind context docs); its input is trusted; it is inside the envelope. A rule whose `when` omits one of these still gets it checked.
 
 A rule is policy: it is added, changed or revoked only by a change the owner approves (the change path already lists `rules/`; `classify.py` puts any change under rules/ in the owner's class). Its exact text is on the card.
 
@@ -67,7 +67,7 @@ A rule is policy: it is added, changed or revoked only by a change the owner app
 
 ### Approving under a rule
 
-When a plan request matches an active rule, the orchestrator runs `plan check` (S4) and `rule check`; on exit 0 of both it writes the approval: `approved_by: AR-n`, `conditions` (each condition's kind, result and evidence, from rule check), and the usual `request`, `for: plan`, `hashes`. The ledger validator refuses `approved_by: AR-n` unless the writer is the orchestrator, `for` is `plan`, the rule is active and unexpired at the event's time, and every listed condition passed. Otherwise the plan goes to the owner as today.
+A plan that holds a product decision always goes to the owner, whatever rule exists. When a plan request matches an active rule, the orchestrator runs `plan check` (S4) and `rule check`; on exit 0 of both it writes the approval: `approved_by: AR-n`, `conditions` (each condition's kind, result and evidence, from rule check), and the usual `request`, `for: plan`, `hashes`. The ledger validator refuses `approved_by: AR-n` unless the writer is the orchestrator, `for` is `plan`, the rule is active and unexpired at the event's time, and `conditions` lists every condition of the rule, its reviewer condition and every fixed exclusion, each passed. Otherwise the plan goes to the owner as today.
 
 `tasks from-plan` (S4 D2) accepts an approval under a rule as it accepts the owner's: same hashes check, plus the rule's status at the approval's time.
 
@@ -77,7 +77,7 @@ The rule's approvals are counted in ledger order; the Nth, 2Nth and so on is mar
 
 ### Suspending and revoking
 
-A bad outcome suspends the rule at once (spec): a failed acceptance check on a plan approved under it, more than 2 review rounds on one of its tasks, a rollback of one of its effects, or the owner overturning one of its approvals. `ns.py rule suspend --rule AR-n --reason R --source S` (the orchestrator) sets `status: suspended` and writes a ledger event (kind `rule`, action `suspended`, the evidence as source). The orchestrator runs it on the event it sees; the steward finds any it missed. Lifting a suspension, changing or revoking a rule is a change the owner approves (action `changed` or `revoked`). Expiry needs no event: rule check refuses after `expires`.
+A bad outcome suspends the rule at once (spec): a failed acceptance check on a plan approved under it, more than 2 review rounds on one of its tasks, a rollback of one of its effects, or the owner overturning one of its approvals. `ns.py rule suspend --rule AR-n --reason R --source S` (the orchestrator) sets `status: suspended` and writes a ledger event (kind `rule`, action `suspended`, the evidence as source). The orchestrator runs it on the event it sees; the steward finds any it missed. Lifting a suspension or changing a rule is a change the owner approves (action `changed`). Revoking is a tightening: the owner's own word to revoke (a card or message) applies at once; the orchestrator sets `status: revoked` and writes the event (action `revoked`) citing it, with no change waiting for approval. Expiry needs no event: rule check refuses after `expires`.
 
 ### Steward
 
@@ -96,9 +96,9 @@ Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The p
 Frozen for version 1 (P7).
 
 1. `schemas/records/rule.json` and its template have a filled example that validates; the ledger kind `rule` (actions `added`, `changed`, `suspended`, `revoked`) and the approval fields `conditions` and `sampled` are defined; a change under rules/ is classed as the owner's. Tested.
-2. `rule check` passes a plan that meets every condition and fails, naming it, each condition kind in turn (one test per kind), and each fixed exclusion even when the rule's `when` omits it; exit 3 for a suspended, revoked or expired rule, another factory, or a request not for a plan. Tested.
-3. The ledger refuses `approved_by: AR-n` from any role but the orchestrator, for anything but a plan, under a rule not active at the time, or with a failed condition; it accepts a valid one. `tasks from-plan` creates tasks from a card plan approved under an active rule and refuses one approved under a rule suspended before the approval. Tested.
-4. The Nth approval under a rule is `sampled: true` and a request is raised for it; others are not. `rule suspend` writes the event and later rule checks exit 3. Tested.
+2. `rule check` passes a plan that meets every condition and fails, naming it, each condition kind in turn (one test per kind), the reviewer condition (no fresh reviewer, or one on the lead's or the plan reviewer's model), and each fixed exclusion even when the rule's `when` omits it, including a plan whose decisions.md holds a major, open or owner's decision; exit 3 for a suspended, revoked or expired rule, another factory, or a request not for a plan. Tested.
+3. The ledger refuses `approved_by: AR-n` from any role but the orchestrator, for anything but a plan, under a rule not active at the time, with a failed condition, or with `conditions` missing any of the rule's conditions or fixed exclusions; it accepts a valid one. `tasks from-plan` creates tasks from a card plan approved under an active rule and refuses one approved under a rule suspended before the approval. Tested.
+4. The Nth approval under a rule is `sampled: true` and a request is raised for it; others are not. `rule suspend` writes the event and later rule checks exit 3; an owner's revoke applies at once. Tested.
 5. The steward's `rules` check reports each of its three findings. Tested.
 6. roles/orchestrator.md, replies.md and roles/steward.md say when the orchestrator approves under a rule, what it records, when it suspends, and that a rule's text is the owner's to approve, each written once (others cite it). docs/cli.md and docs/formats.md describe the new command and records (type principle D2).
 7. Generic: conditions are kinds with values; no vendor, tool or factory name in code, schemas or rules; `secrets scan` and the genericity check pass.
@@ -117,4 +117,4 @@ P1, P3, P5, P6, P7, P8, P9, P10, P11, P12; the development type's principles D1 
 
 ## Open decisions
 
-None open. D1 is minor and settled.
+None open. D1 (revised after the drift check) is minor and settled.

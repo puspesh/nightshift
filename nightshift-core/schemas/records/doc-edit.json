@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/doc-edit.json",
+  "title": "Doc edit",
+  "description": "One exact edit the steward drafted from lessons: one place in a doc that already exists, adding, rewording, merging or retiring one rule, never a whole doc. Shown in the daily report with its L-number; nothing changes without the owner's accept, and no reply means no change. The accept, reject or rewording is a doc-edit ledger event written by the orchestrator, which is the authority; state only mirrors it.",
+  "x-path": "lessons/<yyyy-mm>/<id>.md",
+  "x-writer": "the steward",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    },
+    {
+      "properties": {
+        "role": {
+          "const": "steward"
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "add"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "old": {
+            "type": "null"
+          },
+          "new": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "retire"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "old": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "enum": [
+              "reword",
+              "merge"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "old": {
+            "type": "string",
+            "minLength": 1
+          },
+          "new": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "number": {
+      "type": "string",
+      "pattern": "^L-[1-9][0-9]*$",
+      "description": "Its L-number, given once by the steward with number give L when it saves the draft (an asked ledger event), never reused."
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory",
+      "description": "The factory whose doc it edits, or null for a project-wide doc such as principles.md."
+    },
+    "doc": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The doc's path: under nightshift/ for a doc in project files, or repo:<path> for a doc in the factory's repo."
+    },
+    "doc_kind": {
+      "enum": [
+        "reference",
+        "repo",
+        "principles",
+        "policy"
+      ],
+      "description": "How an accept is written. reference: a doc in project files, updated by its owner only if old still matches; repo: a docs-only PR the lead opens with the accepted text, merged by the owner; principles (principles.md) and policy: a /factory change on a card, applied only once the owner approves it. For a context doc it comes from the doc's own front matter kind, so a doc holding rules agents follow is policy."
+    },
+    "place": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The one place: a rule id such as [R-12] in principles and guideline docs, or a heading in a prose doc. For add, the rule or heading it goes after."
+    },
+    "action": {
+      "enum": [
+        "add",
+        "reword",
+        "merge",
+        "retire"
+      ]
+    },
+    "old": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The exact text replaced, null for add. apply refuses when it no longer matches the doc."
+    },
+    "new": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The exact new text, null for retire."
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One line on why."
+    },
+    "origins": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "common.json#/$defs/id"
+      },
+      "description": "The lessons it was drafted from."
+    },
+    "state": {
+      "enum": [
+        "open",
+        "accepted",
+        "rejected",
+        "dropped",
+        "applied"
+      ],
+      "description": "open until answered; accepted (or reworded, which stores the owner's text in new) or rejected by the owner's typed answer; dropped after 7 days unanswered (it comes back when its lesson is seen again); applied once the doc changed. A rejected edit comes back only with a new origin."
+    },
+    "first_shown": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "When a posted daily report first showed it; null until then. The 7 days run from here."
+    }
+  },
+  "required": [
+    "id",
+    "role",
+    "number",
+    "factory",
+    "doc",
+    "doc_kind",
+    "place",
+    "action",
+    "old",
+    "new",
+    "why",
+    "origins",
+    "state",
+    "first_shown"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T05:40:00+08:00",
+      "role": "steward",
+      "id": "steward-20261229T214000Z-d3e4",
+      "number": "L-12",
+      "factory": "development",
+      "doc": "factories/development/context/guidelines.md",
+      "doc_kind": "policy",
+      "place": "[R-12]",
+      "action": "reword",
+      "old": "[R-12] Run tests before opening a PR.",
+      "new": "[R-12] Run tests and the linter before opening a PR.",
+      "why": "The owner corrected a missed lint run twice.",
+      "origins": [
+        "orchestrator-20261230T060500Z-l1m2"
+      ],
+      "state": "open",
+      "first_shown": "2026-12-30T06:05:00+08:00"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T05:41:00+08:00",
+      "role": "steward",
+      "id": "steward-20261229T214100Z-f5g6",
+      "number": "L-13",
+      "factory": "development",
+      "doc": "repo:docs/TESTING.md",
+      "doc_kind": "repo",
+      "place": "## Temporary roots",
+      "action": "add",
+      "old": null,
+      "new": "Tests that touch the ledger use a temporary root, never the live one.",
+      "why": "The same review finding twice.",
+      "origins": [
+        "dev-lead-20261230T072000Z-r4s5"
+      ],
+      "state": "open",
+      "first_shown": null
+    }
+  ]
+}

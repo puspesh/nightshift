@@ -85,7 +85,7 @@
                   "doable",
                   "held"
                 ],
-                "description": "Where it sorts: incident (blocks_incident true), doable (Puspesh can do it now), held (held_by_freeze true: shown after doable items, marked 'after the freeze', never as doable now). An item that blocks an incident is in incident even when a freeze holds it."
+                "description": "Where it sorts: incident (blocks_incident true), doable (the owner can do it now), held (held_by_freeze true: shown after doable items, marked 'after the freeze', never as doable now). An item that blocks an incident is in incident even when a freeze holds it."
               },
               "number": {
                 "$ref": "common.json#/$defs/number"
@@ -122,7 +122,7 @@
                   "change",
                   "fyi"
                 ],
-                "description": "The icon key: urgent (!) for an item that blocks an incident; else question (?), todo (☐), approve (◇) for an approval for merge, plan, effect or setup, change (±) for an approval for change, fyi for an fyi."
+                "description": "The icon key: urgent (!) for an urgent approval, which is an item that blocks an incident or an approval whose request has urgency now (read from the request file); else question (?), todo (☐), approve (◇) for an approval for merge, plan, effect or setup, change (±) for an approval for change, fyi for an fyi."
               },
               "factory": {
                 "$ref": "common.json#/$defs/factory"
@@ -345,6 +345,20 @@
                       "measured_from": {
                         "type": "string",
                         "description": "Where it was measured, as the lead wrote it."
+                      },
+                      "better": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "higher",
+                              "lower"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Which way the goal runs, from the comparison sign of the goal's target in the factory's goal definition, read as nslib.endcheck.read_target reads it: higher for >, >=, ≥; lower for <, <=, ≤. null when the target can't be read or has no direction (=, ==): the page then draws no on-track or behind claim. The ring is partial when behind: value under target for higher, value over target for lower."
                       }
                     },
                     "required": [
@@ -353,7 +367,8 @@
                       "target",
                       "pace_needed",
                       "measured_at",
-                      "measured_from"
+                      "measured_from",
+                      "better"
                     ]
                   },
                   {
@@ -1279,7 +1294,8 @@
             "target": 4,
             "pace_needed": 4,
             "measured_at": "2026-12-30T16:00:00+08:00",
-            "measured_from": "task store"
+            "measured_from": "task store",
+            "better": "higher"
           },
           "stuck": {
             "stage": "build",

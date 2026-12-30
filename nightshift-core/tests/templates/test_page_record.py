@@ -227,3 +227,49 @@ def test_docs_describe_the_contract():
     for words in ("written last", "never a state that depends on the clock", "`readable: false`",
                   "never \"ok\"", "`published`"):
         assert words in part, words
+
+
+def test_goal_ring_knows_which_way_the_goal_runs(page):
+    v, s = page
+    ex = example(page)
+    goal = ex["blocks"][0]["goal"]
+    assert goal["better"] == "higher"
+    lower = copy.deepcopy(ex)
+    lower["blocks"][0]["goal"].update({"goal": "G2", "value": 2, "target": 1, "better": "lower"})  # '< 1 day', behind
+    assert not refused(v, lower)
+    unreadable = copy.deepcopy(ex)
+    unreadable["blocks"][0]["goal"]["better"] = None  # target can't be read: the ring makes no claim
+    assert not refused(v, unreadable)
+    for bad_value in ("sideways", ">="):
+        bad = copy.deepcopy(ex)
+        bad["blocks"][0]["goal"]["better"] = bad_value
+        assert refused(v, bad), bad_value
+    bad = copy.deepcopy(ex)
+    del bad["blocks"][0]["goal"]["better"]
+    assert refused(v, bad)
+    desc = s["properties"]["blocks"]["items"]["oneOf"][0]["properties"]["goal"]["anyOf"][0]["properties"]["better"]["description"]
+    assert "read_target" in desc and "null" in desc
+
+
+def test_urgent_icon_is_an_urgent_approval(page):
+    v, s = page
+    icon = s["properties"]["needs_you"]["items"]["oneOf"][0]["properties"]["icon"]["description"]
+    assert "blocks an incident" in icon and "urgency now" in icon
+    ex = example(page)
+    n = next(i for i, e in enumerate(ex["needs_you"]) if e["group"] == "doable" and e["kind"] == "approval")
+    ok = copy.deepcopy(ex)
+    ok["needs_you"][n]["icon"] = "urgent"  # an approval asked with urgency now, blocking no incident
+    assert not refused(v, ok)
+    formats = (ROOT / "docs" / "formats.md").read_text()
+    assert "approval whose request has urgency `now`" in formats
+
+
+def test_no_owner_name_in_the_contract():
+    texts = [(SCHEMAS / "page.json").read_text()]
+    formats = (ROOT / "docs" / "formats.md").read_text()
+    texts.append(formats[formats.index("## Control page data"):formats.index("## Plans approved on a card")])
+    cli = (ROOT / "docs" / "cli.md").read_text()
+    part = cli[cli.index("- `page.json` (control page"):]
+    texts.append(part[:part.index("\n")])
+    for text in texts:
+        assert "Puspesh" not in text  # product files say "the owner"

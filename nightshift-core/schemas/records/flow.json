@@ -73,7 +73,7 @@
               "type": "null"
             }
           ],
-          "description": "The stage's wait limit in seconds, from the effective stage_wait_limits (a factory's own value over the default); null for live, which has no wait limit."
+          "description": "The stage's wait limit in seconds, from the factory's effective stage_wait_limits (its own value over the default). null in the all-factories view (top-level stages), since factories' limits can differ, and null for live, which has no wait limit."
         },
         "median": {
           "anyOf": [
@@ -98,7 +98,7 @@
             "amber",
             "red"
           ],
-          "description": "green under 60% of the limit, amber under 100%, red over it or when anything is blocked. live is green unless a check failed or is blocked."
+          "description": "green under 60% of the limit, amber under 100%, red over it or when anything is blocked. Each item is judged against its own factory's limit (a project-level item against the defaults), so the all-factories view shows the worst of the factories. live is green unless a check failed, was unverifiable or is blocked."
         }
       },
       "required": [
@@ -169,7 +169,7 @@
           "type": "null"
         }
       ],
-      "description": "The stage holding work up: a blocked stage first (the oldest blocked wait wins), else the stage furthest over its limit; null when nothing is over. live is never the bottleneck by wait."
+      "description": "The stage holding work up: a blocked stage first (the oldest blocked wait wins), else the stage with the largest wait/limit ratio over 1, each item against its own factory's limit; null when nothing is over. live is never the bottleneck by wait."
     },
     "view": {
       "type": "object",
@@ -221,7 +221,7 @@
           "oldest_wait": null,
           "blocked": 0,
           "oldest_blocked_wait": null,
-          "limit": 300,
+          "limit": null,
           "median": null,
           "finished_24h": 3,
           "state": "green"
@@ -231,7 +231,7 @@
           "oldest_wait": null,
           "blocked": 0,
           "oldest_blocked_wait": null,
-          "limit": 300,
+          "limit": null,
           "median": 120,
           "finished_24h": 3,
           "state": "green"
@@ -241,7 +241,7 @@
           "oldest_wait": 1800,
           "blocked": 0,
           "oldest_blocked_wait": null,
-          "limit": 7200,
+          "limit": null,
           "median": 2400,
           "finished_24h": 4,
           "state": "green"
@@ -251,7 +251,7 @@
           "oldest_wait": 10800,
           "blocked": 0,
           "oldest_blocked_wait": null,
-          "limit": 14400,
+          "limit": null,
           "median": 9000,
           "finished_24h": 1,
           "state": "amber"
@@ -261,7 +261,7 @@
           "oldest_wait": 5400,
           "blocked": 1,
           "oldest_blocked_wait": 5400,
-          "limit": 14400,
+          "limit": null,
           "median": 7200,
           "finished_24h": 3,
           "state": "red"
@@ -271,7 +271,7 @@
           "oldest_wait": 900,
           "blocked": 0,
           "oldest_blocked_wait": null,
-          "limit": 7200,
+          "limit": null,
           "median": 1500,
           "finished_24h": 2,
           "state": "green"
@@ -281,7 +281,7 @@
           "oldest_wait": 3600,
           "blocked": 0,
           "oldest_blocked_wait": null,
-          "limit": 14400,
+          "limit": null,
           "median": 5400,
           "finished_24h": 2,
           "state": "green"

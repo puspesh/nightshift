@@ -4,7 +4,7 @@
 id: null  # required; stamped by ns.py
 skill: null  # required; stamped by ns.py
 written_at: null  # required; stamped by ns.py
-kind: null  # required; approval | asked | answer | change | hand-off | withdrawn | expired | intent | done | done-by-owner | not-done | verified | failed | unverifiable | pending-check
+kind: null  # required; approval | asked | answer | change | hand-off | withdrawn | expired | intent | done | done-by-owner | not-done | verified | failed | unverifiable | pending-check | announcement
 role: null  # required; stamped by ns.py from --role: the writer
 run: null
 factory: null  # required; factory name, or null for project-level
@@ -31,6 +31,8 @@ evidence: null  # required if kind is done, done-by-owner, not-done or a check; 
 checker: null  # required if kind is verified, failed, unverifiable or pending-check
 next_check_at: null  # required if kind is pending-check
 reason: null  # required if kind is withdrawn or expired
+action: null  # required if kind is announcement; sent | resent | ended
+announcement: null  # required if kind is announcement; the announcement's id
 ---
 
 <!-- Body only for a change event: a full copy of the approved files. -->

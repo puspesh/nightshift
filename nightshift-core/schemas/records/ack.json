@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/ack.json",
+  "title": "Announcement ack",
+  "description": "One agent has read one announcement. One file per agent, named by role and lead number, so a replaced lead acks again under its new number and nothing is overwritten. A second ack by the same agent changes nothing. Agents without a lead number (workers, reviewers) use 1.",
+  "x-path": "announcements/<announcement id>/acks/<role>-<lead number>.md",
+  "x-writer": "the agent that read it",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "lead_number": {
+      "$ref": "common.json#/$defs/lead_number"
+    },
+    "thread": {
+      "$ref": "common.json#/$defs/thread",
+      "description": "The agent's thread from status/agents.json; left out by an agent with none of its own (the orchestrator)."
+    },
+    "read_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    }
+  },
+  "required": [
+    "role",
+    "lead_number",
+    "read_at"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T10:21:40Z",
+      "role": "website-lead",
+      "lead_number": 2,
+      "thread": "cmsg_01ExampleThread0000000001",
+      "read_at": "2026-12-30T10:21:40Z"
+    }
+  ]
+}

@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/announcement.json",
+  "title": "Announcement",
+  "description": "A short notice from the orchestrator to every agent in an audience, written once and never edited. It may only inform or tighten: `holds` adds a refusal to the effect pre-check (a freeze), nothing loosens. Active while `expires_at` is in the future and no `ended` ledger event exists for it. Sending, resending and ending are `announcement` ledger events.",
+  "x-path": "announcements/<id>/announcement.md",
+  "x-writer": "the orchestrator",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "audience": {
+      "type": "string",
+      "pattern": "^(all|factory:[a-z][a-z0-9]*(-[a-z0-9]+)*|role:[a-z][a-z0-9]*(-[a-z0-9]+)*)$",
+      "description": "all, factory:<name> or role:<role>. For an agent when it is all, the agent's factory or the agent's role (status/agents.json)."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What agents must know, one short paragraph."
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why, one short paragraph."
+    },
+    "urgency": {
+      "enum": [
+        "urgent",
+        "normal"
+      ],
+      "description": "urgent ones are resent and flagged when unacked; normal ones are read at the next run."
+    },
+    "sent_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "expires_at": {
+      "$ref": "common.json#/$defs/timestamp",
+      "description": "In the future when sent, at most 30 days after sent_at (checked by announce send)."
+    },
+    "request": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/id"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The request that asked for it, or null when the orchestrator sends one on its own (a tool down, a registry after step)."
+    },
+    "holds": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/name"
+      },
+      "uniqueItems": true,
+      "description": "Effect types from the registry that may not start while it is in force for their factory (a freeze)."
+    },
+    "holds_in_incident": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/name"
+      },
+      "uniqueItems": true,
+      "description": "The held types that stay held even for an effect done under an incident (its key has an incident field). Each must be in holds."
+    },
+    "renews": {
+      "$ref": "common.json#/$defs/id",
+      "description": "The id of the announcement this one continues."
+    }
+  },
+  "required": [
+    "id",
+    "role",
+    "audience",
+    "text",
+    "why",
+    "urgency",
+    "sent_at",
+    "expires_at",
+    "request"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T10:15:00Z",
+      "id": "orchestrator-20261230T101500Z-f7k2",
+      "role": "orchestrator",
+      "audience": "factory:website",
+      "text": "Merges into the website's base branch are frozen until the rollback is checked.",
+      "why": "The last deploy was rolled back; the host holds new deploys until a promote.",
+      "urgency": "urgent",
+      "sent_at": "2026-12-30T10:15:00Z",
+      "expires_at": "2026-12-31T10:15:00Z",
+      "request": null,
+      "holds": [
+        "merge_code_pr"
+      ],
+      "holds_in_incident": []
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T11:00:00Z",
+      "id": "orchestrator-20261230T110000Z-m4p9",
+      "role": "orchestrator",
+      "audience": "all",
+      "text": "Cite the task id in every PR title from today.",
+      "why": "The owner asked for it to find PRs by task.",
+      "urgency": "normal",
+      "sent_at": "2026-12-30T11:00:00Z",
+      "expires_at": "2027-01-29T11:00:00Z",
+      "request": "dev-lead-20261230T105500Z-a1b2",
+      "renews": "orchestrator-20261201T110000Z-q8r3"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.nightshift.invalid/records/ledger-event.json",
   "title": "Ledger event",
-  "description": "One file per event, never edited, moved or deleted. Who writes it: the orchestrator writes approvals, answers, asked, changes, hand-offs, withdrawals and expiries; the agent doing an effect writes its intent and done; the checking agent writes the check; not-done closes an intent whose effect never happened (the orchestrator, citing the owner, or the agent whose search was certain).",
+  "description": "One file per event, never edited, moved or deleted. Who writes it: the orchestrator writes approvals, answers, asked, changes, hand-offs, withdrawals expiries and announcement events; the agent doing an effect writes its intent and done; the checking agent writes the check; not-done closes an intent whose effect never happened (the orchestrator, citing the owner, or the agent whose search was certain).",
   "x-path": "ledger/<yyyy-mm>/<id>.md",
   "x-writer": "whoever the event is about",
   "type": "object",
@@ -202,6 +202,21 @@
           "next_check_at"
         ]
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "announcement"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "action",
+          "announcement"
+        ]
+      }
     }
   ],
   "properties": {
@@ -224,7 +239,8 @@
         "verified",
         "failed",
         "unverifiable",
-        "pending-check"
+        "pending-check",
+        "announcement"
       ]
     },
     "role": {
@@ -319,6 +335,18 @@
     },
     "reason": {
       "type": "string"
+    },
+    "action": {
+      "enum": [
+        "sent",
+        "resent",
+        "ended"
+      ],
+      "description": "For announcement events: sent (the record was written), resent (urgent, unacked threads messaged again) or ended (lifted early; source cites why, such as the owner's message or the effect that lifts a freeze)."
+    },
+    "announcement": {
+      "$ref": "common.json#/$defs/id",
+      "description": "For announcement events: the announcement's id."
     }
   },
   "required": [
@@ -390,6 +418,23 @@
         "status_code": 200,
         "note": "read signed out"
       }
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T10:15:00Z",
+      "id": "orchestrator-20261230T101500Z-h2j5",
+      "kind": "announcement",
+      "role": "orchestrator",
+      "factory": "website",
+      "source": {
+        "kind": "file",
+        "id": "announcements/orchestrator-20261230T101500Z-f7k2/announcement.md"
+      },
+      "hash": "3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d",
+      "policy_hash": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f",
+      "short": "Website merges frozen",
+      "action": "sent",
+      "announcement": "orchestrator-20261230T101500Z-f7k2"
     }
   ]
 }

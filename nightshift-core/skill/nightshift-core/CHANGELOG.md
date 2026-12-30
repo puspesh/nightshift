@@ -4,6 +4,16 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### The steward's full duties (plan steward-full v3)
+
+- Four more daily checks (S11): `stale-docs` (a context doc whose `watch` changed after its `verified_against`), `handovers` (a hand-off no lead took in time), `tool-grants` (a tool used without its role's grant) and `plans-store` (a plan task missing from the task store, or a store task no plan explains). Each flag becomes an `ask-orchestrator` request like the others, and a check that can't run is a flag, never silence.
+- `audit build`: every `steward run` rebuilds `AUDIT.md` from run records and the ledger, one section per factory (ended ones included), listing an unreadable file as unreadable. It is never written by hand, and nothing is moved or deleted to build it.
+- Moving to auto: per factory and action, the steward counts verified effects in a row. An undo (`undoes: <effect id>` in its key fields), a failed, unverifiable or pending check, a demotion or a declined proposal resets the count. At `auto_after` (default 10 in 30 days) it writes one `propose auto` request per streak, never for a `never_auto` action. The orchestrator raises it as a `/factory` change card, and only the owner's approval moves the action.
+- Work proposals: TODO and FIXME lines in the factory's repos, checks failed in the last day and goals off track become intake items of kind `proposal`, each naming its source and trust. A duplicate by content is not filed, there are at most `proposals_per_week` (default 5), and a proposal a lead rejects never returns.
+- `cleanups`: branches and draft PRs older than 14 days that no open task names, listed in one request per run, never the default or base branches (decision D3). The orchestrator raises one owner to-do with the command to delete each by hand. No agent and no command deletes them (decision D1).
+- The weekly review adds "What keeps going wrong" (steward and review findings on 3 or more days, each once), "Actions proposed for auto" (approved, declined or open) and "Cleanups" (done or open). "Rules that keep being broken" now lists only rules suspended or revoked.
+- The code host interface gains four read-only operations, `list_branches`, `list_drafts`, `search_code` and `commits_by_path`, implemented in the first adapter. The role texts describe each duty once: roles/steward.md, roles/orchestrator.md and roles/lead.md.
+
 ### Page publishing and short-lived agents' deadlines (plan core-follow-ups-3 v1)
 
 - `status publish --artifact ID [--replace]`: the orchestrator records the control page's artifact id with a command instead of editing `status/page.json` by hand. It sets `published.artifact`, `recorded_at` and `replaced` (the id it replaced, or null), keeps every other field, refuses any other role, and refuses a second, different id unless `--replace` is given, since the page is always republished to the same artifact. `status rebuild` keeps all three fields. The command publishes nothing.

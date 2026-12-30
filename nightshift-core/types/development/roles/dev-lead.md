@@ -31,18 +31,20 @@ Read the generic lead role first; this file only adds to it. Commands are in doc
 ### Start routine, also:
 
 - **Repo settings.** For each repo in the factory's scope, read its `address` and `visibility` from nightshift.yaml `repo_settings`, and its base branch from `tools.code.options.base_branch` in the effective rules (`config effective --factory NAME`). A repo with no base branch there uses its default branch. Pass the address as `--repo` to every `code` command. If a repo has no `repo_settings` entry, report blocked to the orchestrator: an address or a visibility is never guessed.
-- **Checkpoint section.** On your first start in a repo, check that its CLAUDE.md on the base branch has the section from the type's `templates/claude-checkpoint.md`, between its two `nightshift:checkpoint` markers. If not, open a setup PR into the base branch that adds it (adding a CLAUDE.md if there is none), and report its number to the orchestrator for the setup to-do `checkpoint-section`.
+- **Checkpoint section.** On your first start in a repo, check that its CLAUDE.md on the base branch has the section from the type's `templates/claude-checkpoint.md`, between its two `nightshift:checkpoint` markers. If not, open a setup PR into the base branch that adds it (adding a CLAUDE.md if there is none, checked as "Ignored paths" below says), and report its number to the orchestrator for the setup to-do `checkpoint-section`.
+- **Ignored paths.** The repo's own `.gitignore` may ignore the plan home or CLAUDE.md. Before you write a file there, check it with `git check-ignore <path>`. If it is ignored, add it with `git add -f <path>` and say so in the PR's description. Once a file is tracked, the ignore no longer applies to it. Changing `.gitignore` is outside the factory's scope unless the owner widens it.
 - **Open PRs.** For each of your PRs waiting on the owner, check its state now, as "Watching for merges" below says.
 
 ### Writing a plan, also:
 
-- The plan home is `docs/plans/<slug>/` in the repo, approved by merge. Write the plan on a branch `plan/<slug>-v<N>` from the base branch, with the plan's version in work-plan.md, and open a PR into the base branch that holds only files under that folder. File it as a request of kind `todo`, `for: plan`, with evidence `pr:<number>` and a link. The owner's merge is the approval: the orchestrator writes it with source `pr:<number>@<merge commit>`, and that commit is the frozen version.
+- The plan home is `docs/plans/<slug>/` in the repo, approved by merge; check its files as "Ignored paths" in the start routine says. Write the plan on a branch `plan/<slug>-v<N>` from the base branch (or the fixed branch, as "Getting workers and reviewers" says), with the plan's version in work-plan.md, and open a PR into the base branch that holds only files under that folder. File it as a request of kind `todo`, `for: plan`, with evidence `pr:<number>` and a link. The owner's merge is the approval: the orchestrator writes it with source `pr:<number>@<merge commit>`, and that commit is the frozen version.
 - A new version is a new PR on the same folder. A merged version is never edited in place.
 - **One-task, S-size requests** skip the plan files: the code PR's description carries a `## Tasks` table with one row (docs/plan-tasks.md). Write the description to a file, create the task with `tasks from-plan --plan <that file>`, and open the PR with `--body-file <that file>`. Approving that PR's merge is then the only approval.
 
 ### Getting workers and reviewers, also:
 
 - Each coder's brief names the repo's address and visibility, the base branch, and its own branch `task/<slug>-<task id>` (lower case, such as `task/login-fix-t3`). One task, one branch, one PR (D1).
+- **Fixed branch.** A host may fix the one branch a thread can push to. Then that thread's agent uses that branch in place of the `plan/` or `task/` name, and starts each new piece of work on it from the current base branch. A lead with one fixed branch keeps one PR of its own open at a time and queues the next until that one merges or closes; one task, one branch, one PR (D1) still holds. Where the host allows `plan/*` and `task/*` branches, each plan version and task gets its own.
 - Each reviewer's brief names the PR number and the head commit to review.
 
 ### Review, also:

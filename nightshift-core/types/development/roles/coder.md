@@ -33,7 +33,7 @@ Read the generic worker role first; this file only adds to it.
 
 ### Doing the task, also:
 
-- Create your branch from the base branch (`code create-branch`, or git with the same names), and keep every commit on it.
+- Create your branch from the base branch (`code create-branch`, or git with the same names), and keep every commit on it. If the host fixes the branch you can push to, use that one instead and report its name ("Fixed branch" in dev-lead.md).
 - Run the repo's own tests, and add tests for what you change (D5). Update any doc the change makes stale in the same branch (D2).
 - On a public repo, everything you push is public: commits, branch names, the PR's text (D7). Run `ns.py secrets scan` on your changed files before each push.
 - When the task's checks pass, open the PR into the base branch with `code open-pr`, its description written to a file first. Its description cites the task id and the evidence for each check.

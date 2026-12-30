@@ -59,7 +59,7 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Schedules | `status/schedules.json` | the orchestrator | `schedules.json` |
 | Tools | `status/tools.json` | the orchestrator | `tools.json` |
 | Announcement | `announcements/<id>/announcement.md` | the orchestrator | `announcement.json` |
-| Ack | `announcements/<id>/acks/<role>-<lead number>.md` | the agent that read it | `ack.json` |
+| Ack | `announcements/<id>/acks/<thread>.md` | the thread that read it | `ack.json` |
 
 Notes on single records:
 
@@ -99,8 +99,8 @@ All steps of one effect share its `effect_id`, which is the id of its `intent` e
 
 An announcement tells every agent in an audience something for a while, and may hold effect types (a freeze). The rules for who reads, acks, sends, resends and flags are in the skill's actions.md, "announce"; this section only says how they are stored. Commands: docs/cli.md, "announce".
 
-- **Record.** `announcements/<id>/announcement.md`, written once by the orchestrator; the folder is named by its id. `audience` is `all`, `factory:<name>` or `role:<role>`. `text` and `why` are one short paragraph each. `urgency` is `urgent` or `normal`. `expires_at` is at most 30 days after `sent_at`. `request` is the request that asked for it, or `null` when the orchestrator sends one on its own (a tool down, a registry `after` step). Optional: `holds` (effect types that may not start while it is in force), `holds_in_incident` (the held types that stay held even for an effect whose key has an `incident` field; each must be in `holds`) and `renews` (the id of the announcement it continues).
-- **Ack.** `announcements/<id>/acks/<role>-<lead number>.md`, one file per agent, written by that agent: `role`, `lead_number` (from `status/agents.json`, `1` for an agent without one), `thread` (none for the orchestrator) and `read_at`. A replaced lead acks again under its new number, so nothing is overwritten; a second ack by the same agent changes nothing. Every agent acks every announcement for it, urgent or not.
+- **Record.** `announcements/<id>/announcement.md`, written once by the orchestrator; the folder is named by its id. `audience` is `all`, `factory:<name>` or `role:<role>`. `text` and `why` are one short paragraph each. `urgency` is `urgent` or `normal`. `expires_at` is at most 30 days after `sent_at`. `request` is the request that asked for it, or `null` when the orchestrator sends one on its own (a tool down, a registry `after` step). Optional: `holds` (effect types that may not start while it is in force, each named exactly, no patterns) and `renews` (the id of the announcement it continues). A freeze holds exactly the types it names and nothing else exempts an effect from it: an incident rollback is held only when a freeze names its type.
+- **Ack.** `announcements/<id>/acks/<thread>.md`, one file per thread, written by that thread: `thread`, `role` and `read_at`, all required. The file name is the thread id from `status/agents.json`; the one role with no thread id there (the orchestrator) uses its role name. Two agents of the same role, such as two coders, write two files, and a second ack by the same thread changes nothing. Every agent acks every announcement for it, urgent or not.
 - **Events.** One ledger kind, `announcement`, with `action` `sent`, `resent` or `ended` and the announcement's id (table above). The record is never edited: sending, resending and ending are only events.
 - **Active** means sent, `expires_at` in the future and no `ended` event for it. An announcement is **for** an agent when its audience is `all`, the agent's factory or the agent's role, from `status/agents.json`.
 - **Only inform or tighten.** An announcement never loosens a rule, changes a goal or lasts for good. `holds` is the only field a script acts on, and it can only add a refusal.

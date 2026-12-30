@@ -110,7 +110,7 @@ def test_audiences(audience):
     v.validate({**s["examples"][0], "audience": audience})
 
 
-@pytest.mark.parametrize("field", ["role", "lead_number", "read_at"])
+@pytest.mark.parametrize("field", ["thread", "role", "read_at"])
 def test_ack_needs_field(field):
     v, s = validator("ack")
     ex = dict(s["examples"][0])
@@ -118,11 +118,27 @@ def test_ack_needs_field(field):
     assert not v.is_valid(ex)
 
 
-def test_ack_without_thread_is_valid():
+def test_ack_thread_is_a_thread_id_or_the_orchestrator_role_name():
     v, s = validator("ack")
-    ex = dict(s["examples"][0], role="orchestrator", lead_number=1)
-    del ex["thread"]
-    v.validate(ex)
+    assert {ex["thread"] for ex in s["examples"]} >= {"orchestrator"}
+    assert not v.is_valid({**s["examples"][0], "thread": "Not A Thread"})
+    assert "lead_number" not in s["properties"]
+
+
+def test_ack_files_are_named_by_thread():
+    _, s = validator("ack")
+    assert s["x-path"].endswith("/acks/<thread>.md")
+    formats = (ROOT / "docs" / "formats.md").read_text()
+    assert "`announcements/<id>/acks/<thread>.md`" in formats
+    assert "<role>-<lead number>" not in formats
+
+
+def test_freeze_names_types_only():
+    _, s = validator("announcement")
+    assert "holds_in_incident" not in s["properties"]
+    for doc in ["docs/formats.md", "docs/cli.md", "skill/nightshift-core/templates/records/announcement.md"]:
+        text = (ROOT / doc).read_text()
+        assert "holds_in_incident" not in text and "holds-in-incident" not in text, doc
 
 
 def test_cli_lists_every_announce_subcommand():
@@ -132,6 +148,7 @@ def test_cli_lists_every_announce_subcommand():
         assert f"`announce {sub}" in section, sub
     for code in ["Exit 1", "Exit 2", "Exit 3", "Exit 4"]:
         assert code in section, code
+    assert "`frozen`" in section and "`held`" not in section
     assert "| `announce` | `nslib.announce` |" in cli
     stage2 = cli.split("### Stage 2 (exit 9 in the core)")[1]
     assert "announce" not in stage2

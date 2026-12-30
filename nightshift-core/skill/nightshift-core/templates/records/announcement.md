@@ -13,7 +13,6 @@ urgency: null  # required; urgent | normal
 sent_at: null  # required
 expires_at: null  # required; in the future, at most 30 days after sent_at
 request: null  # required; the request id that asked for it, or null when the orchestrator sends it on its own
-holds: []  # effect types that may not start while it is in force (a freeze)
-holds_in_incident: []  # held types that stay held even under an incident; each also in holds
+holds: []  # effect types that may not start while it is in force (a freeze), each named exactly, no patterns
 renews: null  # the id of the announcement this one continues
 ---

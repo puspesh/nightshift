@@ -2,9 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.nightshift.invalid/records/ack.json",
   "title": "Announcement ack",
-  "description": "One agent has read one announcement. One file per agent, named by role and lead number, so a replaced lead acks again under its new number and nothing is overwritten. A second ack by the same agent changes nothing. Agents without a lead number (workers, reviewers) use 1.",
-  "x-path": "announcements/<announcement id>/acks/<role>-<lead number>.md",
-  "x-writer": "the agent that read it",
+  "description": "One thread has read one announcement. One file per thread, named by the thread id from status/agents.json; the one role with no thread id there (the orchestrator) uses its role name. Two agents of the same role write two files, and a second ack by the same thread changes nothing.",
+  "x-path": "announcements/<announcement id>/acks/<thread>.md",
+  "x-writer": "the thread that read it",
   "type": "object",
   "allOf": [
     {
@@ -12,30 +12,40 @@
     }
   ],
   "properties": {
-    "lead_number": {
-      "$ref": "common.json#/$defs/lead_number"
-    },
     "thread": {
-      "$ref": "common.json#/$defs/thread",
-      "description": "The agent's thread from status/agents.json; left out by an agent with none of its own (the orchestrator)."
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/thread"
+        },
+        {
+          "$ref": "common.json#/$defs/role"
+        }
+      ],
+      "description": "The reading thread's id from status/agents.json, also the file name; the role name for the one role with no thread id (the orchestrator)."
     },
     "read_at": {
       "$ref": "common.json#/$defs/timestamp"
     }
   },
   "required": [
+    "thread",
     "role",
-    "lead_number",
     "read_at"
   ],
   "examples": [
     {
       "skill": "0.1.0",
       "written_at": "2026-12-30T10:21:40Z",
-      "role": "website-lead",
-      "lead_number": 2,
+      "role": "coder",
       "thread": "cmsg_01ExampleThread0000000001",
       "read_at": "2026-12-30T10:21:40Z"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T10:16:02Z",
+      "role": "orchestrator",
+      "thread": "orchestrator",
+      "read_at": "2026-12-30T10:16:02Z"
     }
   ]
 }

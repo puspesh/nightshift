@@ -61,15 +61,7 @@
         "$ref": "common.json#/$defs/name"
       },
       "uniqueItems": true,
-      "description": "Effect types from the registry that may not start while it is in force for their factory (a freeze)."
-    },
-    "holds_in_incident": {
-      "type": "array",
-      "items": {
-        "$ref": "common.json#/$defs/name"
-      },
-      "uniqueItems": true,
-      "description": "The held types that stay held even for an effect done under an incident (its key has an incident field). Each must be in holds."
+      "description": "Effect types from the registry, each named exactly with no patterns, that may not start while it is in force for its audience (a freeze). Nothing else exempts or holds an effect, an incident rollback included."
     },
     "renews": {
       "$ref": "common.json#/$defs/id",
@@ -102,8 +94,7 @@
       "request": null,
       "holds": [
         "merge_code_pr"
-      ],
-      "holds_in_incident": []
+      ]
     },
     {
       "skill": "0.1.0",

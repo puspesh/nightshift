@@ -269,7 +269,7 @@ def _root_of(path: Path, factory: str) -> Path | None:
     return None
 
 
-def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list[dict]) -> dict | None:
+def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list[dict] | None) -> dict | None:
     """Refuse a plan in the factory's own plans folder (a plan approved on a card) that may not start.
 
     Every task store's ``tasks from-plan`` calls this before it creates anything. ``root`` is the
@@ -277,7 +277,8 @@ def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list
     ``factories/<factory>/plans/`` (a plan approved by merge). Otherwise the plan must be the frozen
     ``<slug>/v<version>/work-plan.md``, and it needs an owner's approval event whose hashes match the
     frozen files when (D2) the factory's effective mode isn't ``automatic``, the plan goes beyond the
-    factory's envelope, or a ``for: plan`` request names this plan version. Result: ``approval_needed``
+    factory's envelope, or a ``for: plan`` request names this plan version, or ``rows`` is None (no
+    task table under ``## Tasks``, so the sizes can't be read). Result: ``approval_needed``
     (the reasons, [] when it may start without approval) and ``approval`` (the event's id, or None).
     """
     from . import effective, ledger
@@ -304,7 +305,9 @@ def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list
     if rules.get("mode") != "automatic":
         reasons.append(f"the factory's mode is {rules.get('mode') or 'unset'}, not automatic")
     envelope = rules.get("envelope") if isinstance(rules.get("envelope"), dict) else {}
-    reasons += beyond_envelope(read_envelope(path.read_text(encoding="utf-8")), rows, envelope)
+    if rows is None:  # no task table under ## Tasks: its sizes can't be read, so the owner decides
+        reasons.append("the plan has no task table under '## Tasks', so its sizes can't be read")
+    reasons += beyond_envelope(read_envelope(path.read_text(encoding="utf-8")), rows or [], envelope)
     plan_ref = f"{slug}/v{version}"
     req_dir = root / "requests"
     for req in sorted(req_dir.glob("*.md")) if req_dir.is_dir() else []:

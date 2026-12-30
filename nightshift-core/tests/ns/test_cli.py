@@ -113,7 +113,10 @@ def test_adapter_dispatch(monkeypatch, capsys, tmp_path, effective_stub):
 
     code, out = run("tasks", "list", "--factory", "development")
     assert code == 0 and out["argv"] == ["list", "--factory", "development"] and out["adapter"] == "example"
-    code, out = run("tasks", "from-plan", "--factory", "development")
+    plan = tmp_path / "work-plan.md"  # outside any factory's plans folder, so the card plan gate lets it by
+    plan.write_text("## Tasks\n")
+    code, out = run("tasks", "from-plan", "--factory", "development", "--plan", str(plan), "--slug", "x",
+                    "--version", "1")
     assert code == 0  # built on top of operations, not listed in the manifest
     code, out = run("tasks", "push")
     assert code == 9  # not an operation this adapter lists

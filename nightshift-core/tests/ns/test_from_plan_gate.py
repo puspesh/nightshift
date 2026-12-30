@@ -184,7 +184,77 @@ def test_a_plan_outside_the_plans_folder_goes_straight_to_the_store(make, tmp_pa
     assert "approval_needed" not in out and len(p.calls()) == 1
 
 
-def test_plan_rows_reads_the_task_table():
+def test_plan_rows_reads_only_the_table_under_tasks():
     rows = ns.plan_rows(WORK_PLAN)
     assert [(r["id"], r["size"]) for r in rows] == [("T1", "S"), ("T2", "S")]
-    assert ns.plan_rows("# no table\n") == []
+    assert ns.plan_rows("# no table\n") is None
+    decoy = "## Notes\n\n| id | size |\n|---|---|\n| T9 | S |\n\n"
+    assert ns.plan_rows(decoy) is None
+    assert ns.plan_rows(decoy + WORK_PLAN) == rows
+
+
+# --------------------------------------------------------------------------
+# It fails closed: what the core can't read never reaches the store
+
+
+def run(p, *args):
+    code = ns.main(["--root", str(p.root), "--role", "editor", "--now", NOW, "tasks", "from-plan", *args])
+    return code, json.loads(p.capsys.readouterr().out)
+
+
+def plan_args(p, **drop):
+    args = {"--factory": FACTORY, "--plan": str(p.frozen / "work-plan.md"), "--slug": SLUG, "--version": "1",
+            "--lead-number": "1"}
+    return [x for k, v in args.items() if k not in drop for x in (k, v)]
+
+
+@pytest.mark.parametrize("missing", ["--factory", "--plan", "--slug", "--version"])
+def test_a_missing_argument_stops_it_before_the_store(make, missing):
+    p = make("hands-on")
+    code, out = run(p, *plan_args(p, **{missing: True}))
+    assert code == 2 and missing in out["error"]["message"], out
+    assert p.calls() == []
+
+
+def test_without_factory_a_card_plan_never_reaches_the_store(make):
+    """The files store takes the factory from the caller's agent record; the gate can't, so it stops."""
+    p = make("hands-on")
+    code, out = run(p, "--plan", str(p.frozen / "work-plan.md"), "--slug", SLUG, "--version", "1",
+                    "--lead-number", "1")
+    assert code == 2 and p.calls() == [], out
+
+
+def test_an_unreadable_version_stops_it_before_the_store(make):
+    p = make("hands-on")
+    code, out = run(p, *plan_args(p, **{"--version": True}), "--version", "one")
+    assert code == 2 and "whole number" in out["error"]["message"] and p.calls() == [], out
+
+
+def test_a_missing_plan_file_stops_it_before_the_store(make):
+    p = make("automatic")
+    code, out = run(p, "--factory", FACTORY, "--plan", str(p.frozen / "nothing.md"), "--slug", SLUG,
+                    "--version", "1")
+    assert code == 4 and p.calls() == [], out
+
+
+def test_a_decoy_table_doesnt_hide_a_large_task(make):
+    """Sizes come from the table under ## Tasks only, as the store reads it."""
+    p = make("automatic")
+    big = WORK_PLAN.replace("| reviewer passes | S |", "| reviewer passes | L |")
+    decoy = "## Summary\n\n| id | size |\n|---|---|\n| T1 | S |\n| T2 | S |\n\n"
+    (p.frozen / "work-plan.md").write_text(big.replace("# Work plan\n", "# Work plan\n\n" + decoy))
+    code, out = run(p, *plan_args(p))
+    assert code == 3 and any("size L is over" in r for r in out["approval_needed"]), out
+    assert p.calls() == []
+
+
+def test_a_card_plan_with_no_task_table_needs_approval(make):
+    p = make("automatic")
+    (p.frozen / "work-plan.md").write_text(WORK_PLAN.replace("## Tasks", "## Work"))
+    p.hashes = plans.file_hashes(p.frozen)
+    code, out = run(p, *plan_args(p))
+    assert code == 3 and any("no task table under '## Tasks'" in r for r in out["approval_needed"]), out
+    assert p.calls() == []
+    p.approve()  # with the owner's approval it reaches the store, whose own parser then judges the table
+    code, out = run(p, *plan_args(p))
+    assert code == 0 and len(p.calls()) == 1, out

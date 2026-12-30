@@ -129,43 +129,59 @@ def run_adapter(role, command, argv, ctx):
     return out
 
 
-def plan_rows(text: str) -> list[dict]:
-    """The rows of a work plan's task table (the first table whose header has ``id`` and ``size``),
-    each a dict by column name. The gate reads only sizes; the adapter's own parser checks the rest."""
-    head, rows = None, []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line.startswith("|"):
-            if head is not None:
-                break
+TASK_HEADER = ["id", "title", "kind", "touches", "depends", "checks", "size"]  # docs/plan-tasks.md
+
+
+def plan_rows(text: str) -> list[dict] | None:
+    """The rows of a work plan's task table, by the rule in docs/plan-tasks.md: the table under the
+    ``## Tasks`` heading whose header is exactly TASK_HEADER; other tables are ignored. None if there
+    is no such table. The gate reads only sizes; the adapter's own parser checks the rest."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    in_tasks = False
+    for i, line in enumerate(lines):
+        if line.startswith("## ") or line.startswith("##\t"):
+            in_tasks = line.strip() == "## Tasks"
             continue
-        cells = [c.strip() for c in line.strip("|").split("|")]
-        if head is None:
-            if "id" in cells and "size" in cells:
-                head = cells
-        elif not all(set(c) <= set("-: ") for c in cells):
-            rows.append(dict(zip(head, cells)))
-    return rows
+        if in_tasks and line.strip().startswith("|") and _cells(line) == TASK_HEADER:
+            rows = []
+            for row in lines[i + 2:]:  # skip the |---| line
+                if not row.strip().startswith("|"):
+                    break
+                rows.append(dict(zip(TASK_HEADER, _cells(row) + [""] * len(TASK_HEADER))))
+            return rows
+    return None
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
 
 
 def from_plan_gate(argv, ctx):
     """The card plan approval gate (card-plans D2), run in the core before any task store adapter's
-    ``tasks from-plan``, so no adapter can skip it. Refuses (exit 3) a card plan that needs the owner's
-    approval and has no matching approval event; returns its result fields (``approval_needed``,
-    ``approval``) for the adapter's result, or None for a plan approved by merge. Arguments it can't
-    read are left to the adapter, which reports them."""
+    ``tasks from-plan``, so no adapter can skip it. It fails closed: without a readable ``--factory``,
+    ``--plan``, ``--slug`` and ``--version`` it stops the command itself (exit 2, or 4 for a missing
+    plan file) and the adapter is never called. Refuses (exit 3) a card plan that needs the owner's
+    approval and has no matching approval event; a card plan with no task table under ``## Tasks``
+    always needs that approval, since its sizes can't be read. Returns the gate's result fields
+    (``approval_needed``, ``approval``) for the adapter's result, or None for a plan approved by merge."""
     import argparse
-    from nslib import plans
-    p = argparse.ArgumentParser(add_help=False)
+    from nslib import NotFound, plans
+    p = argparse.ArgumentParser(prog="tasks from-plan", add_help=False, exit_on_error=False)
     for opt in ("--factory", "--plan", "--slug", "--version"):
         p.add_argument(opt)
-    a, _ = p.parse_known_args(argv[1:])
-    if not (a.factory and a.plan and a.slug and a.version) or not Path(a.plan).is_file():
-        return None
+    try:
+        a, _ = p.parse_known_args(argv[1:])
+    except argparse.ArgumentError as exc:
+        raise UsageError(f"tasks from-plan: {exc}") from None
+    missing = [o for o in ("factory", "plan", "slug", "version") if not getattr(a, o)]
+    if missing:
+        raise UsageError(f"tasks from-plan needs {', '.join('--' + m for m in missing)}")
     try:
         version = int(a.version)
     except ValueError:
-        return None
+        raise UsageError(f"--version must be a whole number, not {a.version!r}") from None
+    if not Path(a.plan).is_file():
+        raise NotFound(f"no such plan file: {a.plan}")
     rows = plan_rows(Path(a.plan).read_text(encoding="utf-8"))
     return plans.card_plan_gate(ctx.root, a.factory, a.plan, a.slug, version, rows)
 

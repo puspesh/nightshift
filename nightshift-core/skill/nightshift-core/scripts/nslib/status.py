@@ -2,7 +2,8 @@
 
 - ``status rebuild`` (orchestrator): ``status/waiting.json`` from requests and
   the ledger; ``schedules.json`` and ``tools.json`` from the applied config;
-  ``agents.json`` is checked, not rebuilt.
+  ``agents.json`` is checked, not rebuilt; ``page.json`` last, from the others
+  (nslib.page).
 - ``status write`` (a factory's lead): its own ``factories/<name>/status.json``
   (``status-<area>.json`` with areas), checked against its lead number.
 - ``agents set | raise-lead | end | remove`` (orchestrator): who holds each role.
@@ -24,7 +25,7 @@ from . import CheckFailed, NotFound, NsError, Refused, UsageError, ids, ledger, 
 CLOSING = ("approval", "answer", "withdrawn", "expired")
 CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
 WAITING_KINDS = ("question", "todo", "fyi", "approval", "lesson")
-PARTS = ("waiting", "agents", "schedules", "tools")
+PARTS = ("waiting", "agents", "schedules", "tools", "page")  # page last: it reads the others
 
 
 def _orchestrator(ctx):
@@ -497,6 +498,13 @@ def tool_result(ctx, name, ok, error=None, factory=None):
 # status rebuild and status write
 # --------------------------------------------------------------------------
 
+def build_page(ctx, notes) -> dict:
+    """status/page.json for the control page (nslib.page). An unreadable file is a note, never a finding."""
+    from . import page
+    ns = _nightshift(ctx)
+    return page.build(ctx, ns, _requests(ctx, []), notes)
+
+
 def rebuild(ctx, only=None):
     _orchestrator(ctx)
     parts = only or list(PARTS)
@@ -513,7 +521,8 @@ def rebuild(ctx, only=None):
             continue
         data = {"waiting": lambda: build_waiting(ctx, notes, findings),
                 "schedules": lambda: build_schedules(ctx, notes, findings),
-                "tools": lambda: build_tools(ctx, notes)}[part]()
+                "tools": lambda: build_tools(ctx, notes),
+                "page": lambda: build_page(ctx, notes)}[part]()
         (written if records.write_json_if_changed(path, data, ctx) else unchanged).append(records.rel(ctx, path))
     result = {"written": written, "unchanged": unchanged}
     if notes:

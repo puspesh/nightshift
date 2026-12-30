@@ -1,0 +1,259 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T10:06:00+08:00",
+  "stages": {
+    "in": {
+      "count": 0,
+      "oldest_wait": null,
+      "blocked": 0,
+      "oldest_blocked_wait": null,
+      "limit": 300,
+      "median": null,
+      "finished_24h": 0,
+      "state": "green"
+    },
+    "triage": {
+      "count": 0,
+      "oldest_wait": null,
+      "blocked": 0,
+      "oldest_blocked_wait": null,
+      "limit": 300,
+      "median": null,
+      "finished_24h": 0,
+      "state": "green"
+    },
+    "queue": {
+      "count": 0,
+      "oldest_wait": null,
+      "blocked": 0,
+      "oldest_blocked_wait": null,
+      "limit": 7200,
+      "median": null,
+      "finished_24h": 0,
+      "state": "green"
+    },
+    "plan": {
+      "count": 0,
+      "oldest_wait": null,
+      "blocked": 0,
+      "oldest_blocked_wait": null,
+      "limit": 14400,
+      "median": null,
+      "finished_24h": 0,
+      "state": "green"
+    },
+    "build": {
+      "count": 0,
+      "oldest_wait": null,
+      "blocked": 0,
+      "oldest_blocked_wait": null,
+      "limit": 14400,
+      "median": null,
+      "finished_24h": 0,
+      "state": "green"
+    },
+    "review": {
+      "count": 0,
+      "oldest_wait": null,
+      "blocked": 0,
+      "oldest_blocked_wait": null,
+      "limit": 7200,
+      "median": null,
+      "finished_24h": 0,
+      "state": "green"
+    },
+    "waiting_on_owner": {
+      "count": 0,
+      "oldest_wait": null,
+      "blocked": 0,
+      "oldest_blocked_wait": null,
+      "limit": 14400,
+      "median": null,
+      "finished_24h": 0,
+      "state": "green"
+    },
+    "live": {
+      "count": 0,
+      "oldest_wait": null,
+      "blocked": 0,
+      "oldest_blocked_wait": null,
+      "limit": null,
+      "median": null,
+      "finished_24h": 0,
+      "state": "green"
+    }
+  },
+  "bottleneck": null,
+  "factories": {
+    "content": {
+      "stages": {
+        "in": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 300,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "triage": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 300,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "queue": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 7200,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "plan": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 14400,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "build": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 14400,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "review": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 7200,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "waiting_on_owner": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 14400,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "live": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": null,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        }
+      },
+      "bottleneck": null
+    },
+    "marketing": {
+      "stages": {
+        "in": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 300,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "triage": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 300,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "queue": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 7200,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "plan": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 14400,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "build": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 14400,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "review": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 7200,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "waiting_on_owner": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": 14400,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        },
+        "live": {
+          "count": 0,
+          "oldest_wait": null,
+          "blocked": 0,
+          "oldest_blocked_wait": null,
+          "limit": null,
+          "median": null,
+          "finished_24h": 0,
+          "state": "green"
+        }
+      },
+      "bottleneck": null
+    }
+  }
+}

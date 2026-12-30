@@ -1,0 +1,358 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T10:09:00+08:00",
+  "role": "orchestrator",
+  "needs_you": [
+    {
+      "group": "doable",
+      "number": "R-7",
+      "request": "dev-lead-20261230T011500Z-t1t2",
+      "kind": "todo",
+      "for": null,
+      "icon": "todo",
+      "factory": "marketing",
+      "short": "Connect the task store",
+      "since": "2026-12-30T09:15:00+08:00",
+      "unblocks": 0,
+      "command": "show R-7",
+      "source": "status/waiting.json"
+    },
+    {
+      "group": "doable",
+      "number": "R-8",
+      "request": "dev-lead-20261230T012000Z-t3t4",
+      "kind": "approval",
+      "for": "setup",
+      "icon": "approve",
+      "factory": "marketing",
+      "short": "Approve marketing goals",
+      "since": "2026-12-30T09:20:00+08:00",
+      "unblocks": 0,
+      "command": "show R-8",
+      "source": "status/waiting.json"
+    }
+  ],
+  "blocks": [
+    {
+      "name": "content",
+      "kind": "factory",
+      "source": "factories/content/status.json",
+      "readable": true,
+      "written_at": "2026-12-30T07:10:00+08:00",
+      "state": "idle",
+      "reason": "Nothing queued",
+      "open_work": 0,
+      "run_deadline": null,
+      "ended_at": null,
+      "setup_todos_open": 0,
+      "goal": null,
+      "stuck": null,
+      "icons": {
+        "incident": {
+          "key": null,
+          "source": null
+        },
+        "release": null,
+        "needs_you": {
+          "count": 0,
+          "items": [],
+          "source": "status/waiting.json"
+        },
+        "agents": {
+          "running": 0,
+          "all": 1,
+          "items": [
+            {
+              "role": "content-lead",
+              "kind": "lead",
+              "state": "idle",
+              "last_seen": "2026-12-30T07:10:00+08:00"
+            }
+          ],
+          "source": "status/agents.json"
+        },
+        "in_progress": {
+          "count": 0,
+          "items": [],
+          "source": "factories/content/status.json"
+        },
+        "blocked": {
+          "count": 0,
+          "items": [],
+          "source": "factories/content/status.json"
+        }
+      }
+    },
+    {
+      "name": "research",
+      "kind": "factory",
+      "source": "factories/research/status.json",
+      "readable": false,
+      "written_at": null,
+      "state": null,
+      "reason": null,
+      "open_work": 0,
+      "run_deadline": null,
+      "ended_at": null,
+      "setup_todos_open": 0,
+      "goal": null,
+      "stuck": null,
+      "icons": {
+        "incident": {
+          "key": null,
+          "source": null
+        },
+        "release": null,
+        "needs_you": {
+          "count": 0,
+          "items": [],
+          "source": "status/waiting.json"
+        },
+        "agents": {
+          "running": 1,
+          "all": 1,
+          "items": [
+            {
+              "role": "research-lead",
+              "kind": "lead",
+              "state": "running",
+              "last_seen": "2026-12-30T09:30:00+08:00"
+            }
+          ],
+          "source": "status/agents.json"
+        },
+        "in_progress": {
+          "count": 0,
+          "items": [],
+          "source": "factories/research/status.json"
+        },
+        "blocked": {
+          "count": 0,
+          "items": [],
+          "source": "factories/research/status.json"
+        }
+      }
+    },
+    {
+      "name": "old-site",
+      "kind": "factory",
+      "source": "archive/old-site-2026-12-28/status.json",
+      "readable": true,
+      "written_at": "2026-12-28T10:10:00+08:00",
+      "state": "ended",
+      "reason": "Ended: replaced by the new site",
+      "open_work": 0,
+      "run_deadline": null,
+      "ended_at": "2026-12-28T10:10:00+08:00",
+      "setup_todos_open": 0,
+      "goal": null,
+      "stuck": null,
+      "icons": {
+        "incident": {
+          "key": null,
+          "source": null
+        },
+        "release": null,
+        "needs_you": {
+          "count": 0,
+          "items": [],
+          "source": "status/waiting.json"
+        },
+        "agents": {
+          "running": 0,
+          "all": 0,
+          "items": [],
+          "source": "status/agents.json"
+        },
+        "in_progress": {
+          "count": 0,
+          "items": [],
+          "source": "archive/old-site-2026-12-28/status.json"
+        },
+        "blocked": {
+          "count": 0,
+          "items": [],
+          "source": "archive/old-site-2026-12-28/status.json"
+        }
+      }
+    },
+    {
+      "name": "marketing",
+      "kind": "factory",
+      "source": "factories/marketing/status.json",
+      "readable": true,
+      "written_at": "2026-12-30T09:10:00+08:00",
+      "state": "setup",
+      "reason": "Waiting on setup to-dos",
+      "open_work": 0,
+      "run_deadline": null,
+      "ended_at": null,
+      "setup_todos_open": 2,
+      "goal": null,
+      "stuck": null,
+      "icons": {
+        "incident": {
+          "key": null,
+          "source": null
+        },
+        "release": null,
+        "needs_you": {
+          "count": 2,
+          "items": [
+            "R-7",
+            "R-8"
+          ],
+          "source": "status/waiting.json"
+        },
+        "agents": {
+          "running": 0,
+          "all": 1,
+          "items": [
+            {
+              "role": "marketing-lead",
+              "kind": "lead",
+              "state": "idle",
+              "last_seen": "2026-12-30T09:10:00+08:00"
+            }
+          ],
+          "source": "status/agents.json"
+        },
+        "in_progress": {
+          "count": 0,
+          "items": [],
+          "source": "factories/marketing/status.json"
+        },
+        "blocked": {
+          "count": 0,
+          "items": [],
+          "source": "factories/marketing/status.json"
+        }
+      }
+    },
+    {
+      "name": "orchestrator",
+      "kind": "orchestrator",
+      "source": "status/agents.json",
+      "readable": true,
+      "written_at": "2026-12-30T10:08:00+08:00",
+      "threads": {
+        "in_use": 1,
+        "max": 6,
+        "source": "status/agents.json"
+      }
+    }
+  ],
+  "health_inputs": {
+    "tools_failing": [],
+    "agents": [
+      {
+        "role": "orchestrator",
+        "kind": "orchestrator",
+        "factory": null,
+        "state": "running",
+        "last_seen": "2026-12-30T10:08:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "steward",
+        "kind": "steward",
+        "factory": null,
+        "state": "idle",
+        "last_seen": "2026-12-30T06:00:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "content-lead",
+        "kind": "lead",
+        "factory": "content",
+        "state": "idle",
+        "last_seen": "2026-12-30T07:10:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "research-lead",
+        "kind": "lead",
+        "factory": "research",
+        "state": "running",
+        "last_seen": "2026-12-30T09:30:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "marketing-lead",
+        "kind": "lead",
+        "factory": "marketing",
+        "state": "idle",
+        "last_seen": "2026-12-30T09:10:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      }
+    ],
+    "threads": {
+      "in_use": 1,
+      "max": 6,
+      "source": "status/agents.json"
+    },
+    "readings": [],
+    "status_files": [
+      {
+        "path": "status/waiting.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:07:00+08:00"
+      },
+      {
+        "path": "status/agents.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:08:00+08:00"
+      },
+      {
+        "path": "status/schedules.json",
+        "readable": true,
+        "written_at": "2026-12-30T06:10:00+08:00"
+      },
+      {
+        "path": "status/tools.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:05:00+08:00"
+      },
+      {
+        "path": "status/flow.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:06:00+08:00"
+      },
+      {
+        "path": "status/releases.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:06:00+08:00"
+      },
+      {
+        "path": "factories/content/status.json",
+        "readable": true,
+        "written_at": "2026-12-30T07:10:00+08:00"
+      },
+      {
+        "path": "factories/research/status.json",
+        "readable": false,
+        "written_at": null
+      },
+      {
+        "path": "archive/old-site-2026-12-28/status.json",
+        "readable": true,
+        "written_at": "2026-12-28T10:10:00+08:00"
+      },
+      {
+        "path": "factories/marketing/status.json",
+        "readable": true,
+        "written_at": "2026-12-30T09:10:00+08:00"
+      }
+    ]
+  },
+  "latest": [],
+  "freeze": [],
+  "published": {
+    "artifact": null
+  }
+}

@@ -67,8 +67,6 @@ CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-a
           "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
-AUTO_WINDOW = timedelta(days=30)
-CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
 CLOSED = ("answer", "withdrawn", "expired")
 SHA_RE = re.compile(r"^[0-9a-f]{7,64}$")
 RECORD_DIRS = ("requests", "changes", "agents", "steward", "ledger", "factories")
@@ -1017,40 +1015,44 @@ def run_checks(ctx, only=None, since=None, confirmed=()):
 
 
 # --------------------------------------------------------------------------
-# Counting verified runs per action (for the move-to-auto proposal, stage 2)
+# Streaks of verified runs per factory and action, and the auto proposals (nslib.auto)
 # --------------------------------------------------------------------------
 
-def counts_per_action(ctx) -> dict:
-    """Verified effects in a row per effect type, newest first, within 30 days.
+def _rules_or_none(ctx, factory):
+    """The factory's rules in force, or None for one the config can't read (an ended factory)."""
+    try:
+        return rules(ctx, factory)
+    except (ImportError, NsError):
+        return None
 
-    A failed or unverifiable check ends the run of an effect type; effects
-    not checked yet, or still pending, are passed over.
-    """
-    cutoff = ctx.now - AUTO_WINDOW
-    intents, latest = {}, {}
-    for e in ledger.events(ctx.root, kind=("intent",) + CHECK_KINDS):
-        if e.get("kind") == "intent":
-            intents[e.get("effect_id") or e.get("id")] = e
-        else:
-            latest[e.get("effect_id")] = e.get("kind")
-    counts, stopped = {}, set()
-    for eid, e in sorted(intents.items(), key=lambda kv: str(kv[1].get("written_at")), reverse=True):
-        t = e.get("effect_type")
-        if not t:
-            continue
-        counts.setdefault(t, 0)
-        if t in stopped:
-            continue
-        when = e.get("written_at")
-        if when and records.parse_time(when) < cutoff:
-            stopped.add(t)
-            continue
-        result = latest.get(eid)
-        if result == "verified":
-            counts[t] += 1
-        elif result in ("failed", "unverifiable"):
-            stopped.add(t)
-    return counts
+
+def _days(ctx):
+    from . import auto
+    return lambda f: auto.settings(_rules_or_none(ctx, f) or {})["days"]
+
+
+def counts_per_action(ctx) -> dict:
+    """``counts_per_action`` for the report: each factory's streak per action (docs/formats.md)."""
+    from . import auto
+    return auto.counts(ctx, _days(ctx))
+
+
+def auto_proposals(ctx) -> tuple[dict, list]:
+    """(counts_per_action, auto_proposals): one propose-auto request per streak at auto_after.
+
+    Only proposes: the request goes to the orchestrator, who raises it to the owner as a change
+    card. Nothing here changes rules or writes a change file."""
+    from . import auto
+    known = {}
+
+    def rules_of(f):
+        if f not in known:
+            known[f] = _rules_or_none(ctx, f)
+        return known[f] or {}
+
+    found = auto.streaks(ctx, lambda f: auto.settings(rules_of(f))["days"])
+    live = {k: v for k, v in found.items() if known.get(k[0]) is not None}  # an ended factory gets no proposal
+    return ({f"{f}:{a}": s["runs"] for (f, a), s in found.items()}, auto.propose(ctx, rules_of, live))
 
 
 # --------------------------------------------------------------------------
@@ -1194,6 +1196,9 @@ def run(ctx, since=None, own=None) -> dict:
     confirmed = list(own.get("confirmed") or [])
     to_confirm = carry_unconfirmed(ctx, extra.get("to_confirm") or [], confirmed, flags)
     raise_requests(ctx, flags)
+    from . import audit
+    audit_out = audit.build(ctx)
+    counts, proposed = auto_proposals(ctx)
     fields = {
         "run_at": records.now_iso(ctx),
         "since": since,
@@ -1202,12 +1207,14 @@ def run(ctx, since=None, own=None) -> dict:
         "to_confirm": to_confirm,
         "confirmed": confirmed,
         "proposals": [],
-        "counts_per_action": counts_per_action(ctx),
+        "counts_per_action": counts,
+        "auto_proposals": proposed,
     }
     out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm, confirmed))
     from . import index
     idx = index.build(ctx)
-    return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "index": idx["path"]}
+    return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "index": idx["path"],
+            "audit": audit_out, "proposals": [], "auto_proposals": proposed}
 
 
 # --------------------------------------------------------------------------

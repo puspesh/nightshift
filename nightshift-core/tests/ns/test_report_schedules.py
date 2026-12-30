@@ -173,3 +173,27 @@ def test_status_rebuild_ignores_a_field_edited_after_apply(files):
     edit_field(root, cid, ["steward", "daily_report", "weekly_review"])
     assert [s[0] for s in steward(root)] == ["project:steward:07:00"]
     assert schedules_check(root) == []
+
+
+def test_a_no_card_change_with_the_field_and_a_matching_hash_written_in_is_refused(files):
+    """The reviewer's round-2 route: a tightening needs no card, so nothing outside the file holds its
+    hash. With schedules_on and a hash that matches it written in, apply works the list out again
+    from the files and refuses."""
+    root, cid = init(files, daily_report="07:30", weekly_review="Mon 08:00")
+    as_before_this_version(root, cid)
+    cfg = records.parse_yaml((root / "nightshift.yaml").read_text())
+    cfg["threads_max"] = 5
+    req = write(files.parent / "threads.md", {"command": "set threads_max", "short": "Fewer threads"},
+                block("nightshift.yaml", records.dump_yaml(cfg)))
+    p = ok(root, "orchestrator", "change", "propose", "--project", "--from", req)
+    assert p["class"] == "tighten"
+    path = find_change(root, p["id"])
+    fields, body = records.split_front_matter(path.read_text())
+    fields["schedules_on"] = ["daily_report", "weekly_review"]
+    fields["hash"] = apply_mod.change_hash(fields, read_change(root, p["id"])[2])
+    path.write_text(records.join_front_matter(fields, body))
+    validate(root, p["id"])
+    code, err = run(root, "orchestrator", "change", "apply", p["id"])
+    assert code == 3 and "switches on" in err["error"]["message"], err
+    assert read_change(root, p["id"])[0]["status"] == "proposed"
+    assert [s[0] for s in steward(root)] == ["project:steward:07:00"]

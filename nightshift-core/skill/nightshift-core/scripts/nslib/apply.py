@@ -1140,6 +1140,15 @@ def apply(ctx, cid: str, did: str | None = None) -> dict:
             now = _tree_hash(root / rel) if rel.endswith("/") else _file_hash(root / rel)
             if now != want:
                 raise Refused(f"{rel} changed since this change was proposed; propose it again")
+        # Like the class, schedules_on isn't trusted from the file: a change applied without a card has
+        # no approval holding its hash. Worked out again from the files and the nightshift.yaml the base
+        # check just confirmed, it must match, so an honest change always does.
+        plain = not (end_blocks(fields) or fields.get("pause") or fields.get("resume"))
+        want = schedules_switched_on(root, fields, files) if plain else None
+        have = fields.get("schedules_on")
+        if (list(have or []) != want) if plain else have is not None:
+            raise Refused(f"change {cid} says it switches on {have or 'no'} schedule(s), but its files switch on "
+                          f"{want or 'none'}; propose it again")
         _validator_ok(root, cid, fields, files)
         from . import classify
         cls = classify.classify(root, cid)

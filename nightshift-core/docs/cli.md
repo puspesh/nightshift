@@ -78,7 +78,8 @@ Library calls other modules share, so there is one of each:
 | `init`, `type`, `change`, `policy`, `setup` | `nslib.apply`, `nslib.policy`, `nslib.setup_todos` | T12 |
 | `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
 | `announce` | `nslib.announce` | S1 (announcements T2) |
-| `flow`, `releases`, `report`, `plan` | none in core: exit 9 | stage 2 |
+| `plan freeze`, `plan check` | `nslib.plans` | S4 (card-plans T1) |
+| `flow`, `releases`, `report`, `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
 
@@ -296,6 +297,16 @@ Writer: orchestrator. Writes the `resent` event. Result: `event`. Exit 3 for any
 
 `announce end <id> --source S`
 Writer: orchestrator. Ends it early with the `ended` event; `--source` is what ends it, in the form `ledger append` takes (such as the owner's message id or the effect's event). Result: `event`. Exit 3 for any other role or if it is already ended or expired, 4 if no such announcement.
+
+### plan (S4)
+
+For a plan whose home is project files and which the owner approves on a card (`plan_home.approved_by: card`). The draft lives in `factories/<factory>/plans/<slug>/`; each frozen version is a `v<N>/` folder under it, never edited (docs/formats.md, "Plans approved on a card"). A plan approved by merging needs neither command: its merged commit is the frozen version.
+
+`plan freeze --factory F --slug S --lead-number N`
+Writer: a lead of factory F in `status/agents.json`, with its current lead number; a lead named in design.md's `lead` must be the caller. Reads `version` from the front matter of the draft's design.md and work-plan.md, checks the task table with the parser `tasks from-plan` uses (the factory's task store adapter, docs/plan-tasks.md), then copies design.md, work-plan.md and decisions.md into `v<N>/` (whole or not at all). Result: `path`, `version`, `plan` (`<slug>/v<N>`, for the request's `plan`), `files`, `hashes` (`[{effect: design, hash}, {effect: work-plan, hash}]`, the hashes of `v<N>/design.md` and `v<N>/work-plan.md`, ready for the request's `hashes`). decisions.md is copied but not hashed: decisions logged while the card waits don't void it. Exit 3 if `v<N>/` exists already (a frozen version is never rewritten), for any other role or a stale lead number. Exit 1 if the two files' versions differ or one is missing, or the task table is broken (its `findings`, as from-plan gives them). Exit 4 if one of the three files is missing. Exit 2 for a malformed factory or slug.
+
+`plan check --factory F --slug S --version N --request ID`
+Anyone (the orchestrator runs it before it writes the approval for a plan card). Hashes `v<N>/design.md` and `v<N>/work-plan.md` again and compares them with the request's `hashes` entries `design` and `work-plan`. Result: `matches` (true), `plan`, `request`, `hashes`. Exit 1 when a file changed or the request has no hash for it: `matches` false, `changed` (each `file`, `problem`, and `asked` and `now` hashes), `hashes` (the current ones, for asking again); the approval is void and nothing is written. A change to decisions.md never fails it. Exit 3 if the request isn't `for: plan`, or names another factory or plan version. Exit 4 if there is no such request or no `v<N>/`.
 
 ### Stage 2 (exit 9 in the core)
 

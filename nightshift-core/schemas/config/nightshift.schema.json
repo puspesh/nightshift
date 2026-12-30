@@ -18,12 +18,14 @@
     "skill": {
       "description": "The core skill name and version this project runs on, e.g. 'nightshift-core 0.1'. The orchestrator checks the major version on every wake.",
       "type": "string",
-      "pattern": "^[a-z][a-z0-9-]* [0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+      "pattern": "^[a-z][a-z0-9-]* [0-9]+\\.[0-9]+(\\.[0-9]+)?$",
+      "x-merge": "replace"
     },
     "time_zone": {
       "description": "IANA time zone. Every clock time and schedule in the project uses it.",
       "type": "string",
-      "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$"
+      "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$",
+      "x-merge": "replace"
     },
     "repos": {
       "description": "Short names of the project's own repos, used by scope.repos and services.task_store.home.",
@@ -31,7 +33,8 @@
       "items": {
         "$ref": "common.schema.json#/$defs/name"
       },
-      "uniqueItems": true
+      "uniqueItems": true,
+      "x-merge": "shrink"
     },
     "services": {
       "description": "The adapter behind each service role. null = not chosen yet. A string is the adapter name; an object adds adapter options.",
@@ -63,7 +66,8 @@
             }
           }
         ]
-      }
+      },
+      "x-merge": "replace"
     },
     "commit_author": {
       "description": "Author of every agent commit: the owner's name and code-host noreply address, never a private email. Agent commits add the Nightshift-Run and Nightshift-Role trailers.",
@@ -82,33 +86,40 @@
           "type": "string",
           "pattern": "^[^@\\s]+@users\\.noreply\\.[a-z0-9.-]+$"
         }
-      }
+      },
+      "x-merge": "replace"
     },
     "threads_max": {
       "description": "Transitory threads running at once for the whole project (workers, reviewers, validators, incident leads). Standing threads are not counted.",
       "type": "integer",
-      "minimum": 1
+      "minimum": 1,
+      "x-merge": "down"
     },
     "incident_slots": {
       "description": "Of threads_max, how many are kept free for incidents.",
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "x-merge": "replace"
     },
     "steward": {
       "description": "The steward's daily run. Must come before daily_report.",
-      "$ref": "common.schema.json#/$defs/clock"
+      "$ref": "common.schema.json#/$defs/clock",
+      "x-merge": "replace"
     },
     "daily_report": {
       "description": "The one summary a day (stage 2).",
-      "$ref": "common.schema.json#/$defs/clock"
+      "$ref": "common.schema.json#/$defs/clock",
+      "x-merge": "replace"
     },
     "weekly_review": {
       "description": "Stage 2.",
-      "$ref": "common.schema.json#/$defs/weekly"
+      "$ref": "common.schema.json#/$defs/weekly",
+      "x-merge": "replace"
     },
     "request_expiry": {
       "description": "How long a request or card to the owner stays open before it expires. Default 7d.",
-      "$ref": "common.schema.json#/$defs/duration"
+      "$ref": "common.schema.json#/$defs/duration",
+      "x-merge": "replace"
     },
     "stage_wait_limits": {
       "$ref": "#/$defs/stage_wait_limits"
@@ -121,13 +132,16 @@
         "started_by": {
           "enum": [
             "relay"
-          ]
+          ],
+          "x-merge": "replace"
         },
         "at_once": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "x-merge": "down"
         }
-      }
+      },
+      "x-merge": "merge"
     },
     "relay": {
       "description": "Stage 2: the relay that holds write tokens and receives outside events.",
@@ -153,10 +167,11 @@
           },
           "uniqueItems": true
         }
-      }
+      },
+      "x-merge": "replace"
     },
     "models": {
-      "description": "default: any agent that names no model. reviewer: what model: different-from-worker means.",
+      "description": "default: any agent that names none. reviewer: what model: different-from-worker means. known: every model name agents may use; the validator refuses any other.",
       "type": "object",
       "required": [
         "default"
@@ -164,12 +179,31 @@
       "additionalProperties": false,
       "properties": {
         "default": {
-          "$ref": "common.schema.json#/$defs/model"
+          "$ref": "common.schema.json#/$defs/model",
+          "x-merge": "replace"
         },
         "reviewer": {
-          "$ref": "common.schema.json#/$defs/model"
+          "$ref": "common.schema.json#/$defs/model",
+          "x-merge": "replace"
+        },
+        "known": {
+          "description": "Model names agents in this project may use. default and reviewer must be in it. The default list is the only place the core names a vendor's models; a project changes it here.",
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/model"
+          },
+          "uniqueItems": true,
+          "minItems": 1,
+          "default": [
+            "opus",
+            "sonnet",
+            "haiku",
+            "fable"
+          ],
+          "x-merge": "shrink"
         }
-      }
+      },
+      "x-merge": "merge"
     },
     "factories": {
       "description": "Names of this project's factories; each has factories/<name>/.",
@@ -177,7 +211,8 @@
       "items": {
         "$ref": "common.schema.json#/$defs/name"
       },
-      "uniqueItems": true
+      "uniqueItems": true,
+      "x-merge": "replace"
     }
   },
   "$defs": {

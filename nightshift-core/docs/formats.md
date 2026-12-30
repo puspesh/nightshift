@@ -52,7 +52,7 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Checkpoint | `agents/<role>/state.md` | the agent that holds the role | `checkpoint.json` |
 | Role file | `type/roles/<role>.md` in a factory type; generic roles in the core skill | the type's author | `role.json` |
 | Brief | none: the opening message to an agent | the lead, or the orchestrator for a new lead | `brief.json` |
-| Steward report | `steward/<date>.md` and `steward/latest.json` (same fields) | the steward | `steward-report.json` |
+| Steward report | `steward/<date>.md`; a later run the same day writes `steward/<date>-2.md`, `-3.md` and so on, and `steward/latest.json` (same fields) is the newest | the steward | `steward-report.json` |
 | Factory status | `factories/<name>/status.json` (`status-<area>.json` with several areas) | that area's lead | `status.json` |
 | Waiting on the owner | `status/waiting.json` | the orchestrator | `waiting.json` |
 | Agents | `status/agents.json` | the orchestrator | `agents.json` |
@@ -89,6 +89,22 @@ One file per event, never edited, moved or deleted. Every event has `id`, `kind`
 | `verified`, `failed`, `unverifiable`, `pending-check` | the checking agent | what it read, such as the live URL or deploy | what it read | the effect fields, `checker`, `evidence`; `pending-check` also `next_check_at` |
 
 All steps of one effect share its `effect_id`, which is the id of its `intent` event. `source` always points to something that can be opened again: an approval cites the card's decision id, the owner's message id, or the PR number and merge commit.
+
+## Files carried by a change
+
+A change file proposes files, and a `change` ledger event keeps its copy of the approved files, in the same form: the body holds one fenced block per file, with the file's path relative to `nightshift/` after `path=`. The text inside the fence is the whole file.
+
+````markdown
+```yaml path=factories/website/factory.yaml
+factory: website
+asks_per_day: 3
+```
+````
+
+- One block per file, each path at most once, never absolute and never with `..`.
+- A block whose content has a line of three backticks can't be carried; such a file is refused.
+- A change that carries a factory's `type/type.yaml` carries its whole type (`/factory new`, `update type`) and replaces the pinned copy. Any other `type/` file is laid on top of the pinned copy.
+- `nslib.effective.files_from_body` and `files_to_body` read and write this form; the validator and the classifier read a change through them, and `config check-hash` reads the ledger's approved copies the same way.
 
 ## Checking a record
 

@@ -209,5 +209,5 @@ def test_no_relative_links():
 def test_type_names_no_repo_owner_or_branch():
     """Which repo, its address and its base branch are settings of a project and a factory."""
     text = "\n".join(p.read_text() for p in TYPE.rglob("*") if p.is_file())
-    for word in ["nightshift-core", "puspesh", "main", "master"]:
+    for word in ["nightshift-core", "main", "master", "address"]:
         assert not re.search(rf"\b{word}\b", text), word

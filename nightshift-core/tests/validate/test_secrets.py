@@ -19,7 +19,20 @@ CASES = {
     "url-credentials": "https://user" + ":" + "hunter2x@db.example.invalid/x",
     "assignment": "password: " + "Zq7x9" + "Lm2Pw4Kd8Rt",
     "email-address": "write to someone" + "@" + "mail-provider.io",
+    "auth-header": "Authorization: Bear" + "er abcdefgh12345678",
 }
+
+MORE = [
+    "export STORE_PA" + "SS=s3cr3tX",
+    "Authorization: Bas" + "ic dXNlcjpwYXNzd29yZA==",
+    "signing_key: " + "a1b2c3d4" * 8,
+    "password: " + "hunter22",
+]
+
+
+@pytest.mark.parametrize("line", MORE)
+def test_more_shapes(line):
+    assert scan_text(line)
 
 
 @pytest.mark.parametrize("kind,line", sorted(CASES.items()))
@@ -33,6 +46,7 @@ def test_each_kind_is_found(kind, line):
     "email: \"1234567+example-owner@users.noreply.github.com\"", "contact: someone@example.com",
     "api_key: none", "secret_ref: relay", "token_file: config/token-name.txt",
     "role_file: roles/lead.md", "the token is named, never stored",
+    "key: [pr, head_commit]", "key = _scalar(m.group(1), n)", "search: find_merge", "keys: 3",
 ])
 def test_references_are_not_secrets(line):
     assert scan_text(line) == []

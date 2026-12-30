@@ -14,13 +14,17 @@ Kinds:
 - ``token``: a token with a well-known prefix, as services issue them.
 - ``jwt``: a signed web token (three base64url parts).
 - ``url-credentials``: a user and password inside a URL.
-- ``assignment``: a field named like a secret (password, token, api key,
-  ...) holding a long mixed value rather than a reference.
+- ``assignment``: a field or variable named like a secret (password, pass,
+  token, secret, key, ...) holding a value rather than a reference: 12
+  characters or more, or 6 or more for a password.
+- ``auth-header``: an Authorization header with its credentials.
 - ``email-address``: a personal email address. Noreply addresses and the
   reserved example domains are allowed.
 
-Patterns name the shape of a credential, never a vendor, so a new service
-needs no change here unless its tokens have no recognisable shape.
+Kinds name the shape of a credential, never a vendor. The ``token`` list is
+the one place in the core where vendor prefixes can't be avoided: a prefix
+is what makes such a token recognisable. A new service needs a new prefix
+only if its tokens have no other recognisable shape.
 """
 
 from __future__ import annotations
@@ -49,9 +53,11 @@ _PATTERNS = [
 ]
 
 _ASSIGN = re.compile(
-    r"(?i)(?<![A-Za-z0-9])(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|"
-    r"private[_-]?key|client[_-]?secret|auth[_-]?token|bearer)"
-    r"[A-Za-z0-9_-]*[\"']?\s*[:=]\s*[\"']?([^\s\"',#}\]]+)")
+    r"(?i)(?<![A-Za-z0-9])((?:[A-Za-z0-9]+[_-])*"
+    r"(password|passwd|pass|pwd|secret|token|key|apikey|credential|credentials|bearer)"
+    r"(?:[_-][A-Za-z0-9]+)*)[\"']?\s*[:=]\s*[\"']?([^\s\"',#}\]]+)")
+_PASSWORD_WORDS = {"password", "passwd", "pass", "pwd"}
+_AUTH_HEADER = re.compile(r"(?i)\bauthorization\s*[:=]\s*[\"']?(bearer|basic|token|digest)\s+[A-Za-z0-9+/=._~-]{8,}")
 
 _EMAIL = re.compile(r"(?<![A-Za-z0-9._%+-])([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b")
 _ALLOWED_EMAIL_DOMAINS = re.compile(
@@ -66,14 +72,21 @@ _REFERENCE = re.compile(r"^(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|<[^>]*>|\{\{.*\}\}|nu
 MAX_BYTES = 2_000_000
 
 
-def _looks_secret(value: str) -> bool:
-    if _REFERENCE.match(value) or len(value) < 12:
+def _looks_secret(value: str, word: str = "") -> bool:
+    if _REFERENCE.match(value):
+        return False
+    # Code (a call, an index) or a URL (url-credentials covers those) is not a secret value.
+    if any(c in value for c in "()[]{}\\") or re.match(r"^[a-z][a-z0-9+.-]*://", value):
+        return False
+    if word.lower() in _PASSWORD_WORDS:
+        return len(value) >= 6 and not re.fullmatch(r"[a-z]+(?:[._/-][a-z0-9]+)*", value)
+    if len(value) < 12:
         return False
     classes = sum(bool(re.search(p, value)) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]"))
     if classes < 2:
         return False
     # A plain name made of words, such as a file name or a field reference, is not a secret.
-    if re.fullmatch(r"[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*", value):
+    if re.fullmatch(r"[a-z]+(?:[._/-][a-z0-9]+)*", value):
         return False
     return True
 
@@ -87,8 +100,10 @@ def scan_text(text: str, path: str = "") -> list[dict]:
             if pattern.search(line):
                 kinds.add(kind)
         for m in _ASSIGN.finditer(line):
-            if _looks_secret(m.group(2)):
+            if _looks_secret(m.group(3), m.group(2)):
                 kinds.add("assignment")
+        if _AUTH_HEADER.search(line):
+            kinds.add("auth-header")
         for m in _EMAIL.finditer(line):
             local, domain = m.group(1), m.group(2)
             if not (_ALLOWED_EMAIL_DOMAINS.search(domain) or _ALLOWED_EMAIL_LOCAL.match(local)):

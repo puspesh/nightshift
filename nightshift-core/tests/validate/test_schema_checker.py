@@ -110,3 +110,13 @@ def test_front_matter():
     assert split_front_matter("no front matter\n") == ({}, "no front matter\n")
     with pytest.raises(YamlError):
         split_front_matter("---\nid: x\n")
+
+
+def test_length_and_field_counts():
+    base = "https://schemas.nightshift.invalid/records/common.json"
+    from nslib import validate as v
+    out = []
+    v._check("abcdef", {"maxLength": 3}, base, "", out)
+    v._check({}, {"minProperties": 1}, base, "", out)
+    v._check({"a": 1, "b": 2}, {"maxProperties": 1}, base, "", out)
+    assert len(out) == 3

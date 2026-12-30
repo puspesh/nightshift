@@ -206,6 +206,19 @@ def _factory_rules(root: Path, name: str):
     return eff.effective(root, name)[0]
 
 
+def _compare_lock(root: Path, after_root: Path, name: str, changed: dict, d: Diff):
+    """A lock follows its type/; any other difference in it is a loosening."""
+    rel = f"factories/{name}/type.lock.yaml"
+    before = eff.read_yaml_if(root / rel) or {}
+    after = eff.read_yaml_if(after_root / rel) or {}
+    if _key(before.get("excluded_principles") or []) != _key(after.get("excluded_principles") or []):
+        d.looser(rel, "an edit to principles.md or a policy-kind doc (principles left out)")
+        return
+    type_changed = any(r.startswith(f"factories/{name}/type/") for r in changed)
+    if not type_changed:
+        d.looser(rel, "unlisted: type.lock.yaml changed without its type")
+
+
 def _read(root: Path, rel: str):
     p = Path(root) / rel
     return p.read_text(encoding="utf-8") if p.is_file() else None
@@ -232,8 +245,11 @@ def classify(root, change_id: str) -> dict:
             elif parts[0] == "factories" and len(parts) >= 3:
                 name = parts[1]
                 factories.add(name)
-                if parts[2] in ("factory.yaml", "type.lock.yaml") or _factory_rules(root, name) is None:
+                if parts[2] == "factory.yaml" or _factory_rules(root, name) is None:
                     continue  # judged on the effective rules below; a new factory is judged whole
+                if parts[2] == "type.lock.yaml":
+                    _compare_lock(root, after_root, name, changed, d)
+                    continue
                 if parts[2] == "type" and parts[-1] == "type.yaml" and len(parts) == 4:
                     continue
                 tdef = eff.read_yaml_if(after_root / "factories" / name / "type" / "type.yaml") or {}
@@ -255,7 +271,8 @@ def classify(root, change_id: str) -> dict:
         return {"class": "loosen", "class_rule": loosen[0]["rule"], "reasons": d.reasons}
     if d.reasons:
         return {"class": "tighten", "class_rule": d.reasons[0]["rule"], "reasons": d.reasons}
-    return {"class": "tighten", "class_rule": "no change to the rules", "reasons": []}
+    # Nothing on the list: only a pause (above) tightens without a field diff.
+    return {"class": "loosen", "class_rule": "unlisted", "reasons": []}
 
 
 def cli(argv: list[str], ctx) -> dict:

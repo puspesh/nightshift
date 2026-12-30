@@ -126,6 +126,14 @@ def _other_model(s):
     s["factories"]["dev"]["type"]["agents"]["coder"]["tools"] = ["code", "second_opinion"]
 
 
+def _scope_escape(s):
+    s["factories"]["dev"]["type"]["areas"][0]["scope"] = {"app": ["src/../../other/**"]}
+
+
+def _models_not_in_known(s):
+    s["nightshift"]["models"]["known"] = ["opus"]
+
+
 def _actions_unknown(s):
     s["factories"]["dev"]["factory"]["actions"] = {"launch_rocket": "approval"}
 
@@ -175,10 +183,12 @@ CASES = [
     ("names", _names_place), ("names", _names_service),
     ("roles", _roles_lead), ("roles", _roles_file), ("roles", _roles_tool), ("roles", _roles_no_reviewer),
     ("area-overlap", _area_inside), ("area-overlap", _area_across), ("area-overlap", _area_outside),
+    ("area-overlap", _scope_escape),
     ("provides", _provides_intake),
     ("primary", _primary), ("primary", _primary_none),
     ("principles", _principles_pack), ("principles", _principles_clash), ("principles", _principles_excluded),
     ("models", _models_same), ("models", _models_unknown), ("models", _models_reviewer_pinned),
+    ("models", _models_not_in_known),
     ("other-model", _other_model),
     ("actions", _actions_unknown),
     ("auto-effects", _auto_never), ("auto-effects", _auto_no_undo),
@@ -233,6 +243,15 @@ def test_tasks_depend_only_on_provided_names(ns_root, spec):
     assert len(got) == 1 and "db-ready" in got[0]["message"]
 
 
+def test_known_models_come_from_config(ns_root, spec):
+    spec["nightshift"]["models"]["known"] = ["opus", "fable", "house-model"]
+    spec["factories"]["dev"]["type"]["agents"]["coder"]["model"] = "house-model"
+    root = build(ns_root, spec)
+    assert findings(root, "models") == []
+    assert "house-model" in v.known_models(spec["nightshift"])
+    assert v.known_models({"models": {"default": "opus"}}) == {"opus", "sonnet", "haiku", "fable"}  # schema default
+
+
 # --- lock ---------------------------------------------------------------------
 
 def test_lock_matches(ns_root, spec):
@@ -268,6 +287,11 @@ def test_lock_missing_is_a_schema_finding(ns_root, spec):
 def test_globs_overlap(a, b, expected):
     assert v.globs_overlap(a, b) is expected
     assert v.globs_overlap(b, a) is expected
+
+
+@pytest.mark.parametrize("a,b", [("src/../x/**", "docs/**"), ("/etc/**", "app/**")])
+def test_escaping_patterns_overlap_everything(a, b):
+    assert v.globs_overlap(a, b) and not v.glob_within(a, "**")
 
 
 @pytest.mark.parametrize("inner,outer,expected", [

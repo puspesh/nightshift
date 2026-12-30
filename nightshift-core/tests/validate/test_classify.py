@@ -91,11 +91,63 @@ def test_resume_is_loosen_by_default(root):
     assert classify(root, CID)["class"] == "loosen"  # asks_per_day goes back up to the type's 5
 
 
-def test_no_change(root):
+def test_no_change_is_unlisted(root):
     same = (root / "factories/dev/factory.yaml").read_text()
     write_change(root, CID, {"factories/dev/factory.yaml": same})
+    assert classify(root, CID) == {"class": "loosen", "class_rule": "unlisted", "reasons": []}
+
+
+@pytest.mark.parametrize("command", ["/factory dev resume", "/factory dev end", "give the lead merge rights"])
+def test_commands_with_no_files_loosen(root, command):
+    write_change(root, CID, {}, command=command)
+    assert classify(root, CID)["class"] == "loosen"
+
+
+def _lock_with(root, **extra):
+    from nslib.effective import parse_yaml
+    lock = parse_yaml((root / "factories/dev/type.lock.yaml").read_text())
+    lock.update(extra)
+    return dump(lock) + "\n"
+
+
+def test_leaving_out_a_principle_loosens(root):
+    write_change(root, CID, {"factories/dev/type.lock.yaml":
+                             _lock_with(root, excluded_principles=[{"id": "D2", "why": "not needed"}])})
     out = classify(root, CID)
-    assert out == {"class": "tighten", "class_rule": "no change to the rules", "reasons": []}
+    assert out["class"] == "loosen" and "principles left out" in out["class_rule"]
+
+
+def test_lock_alone_loosens(root):
+    write_change(root, CID, {"factories/dev/type.lock.yaml":
+                             _lock_with(root, source={"repo": "example-owner/other", "commit": "fff0000"})})
+    assert classify(root, CID)["class_rule"] == "unlisted: type.lock.yaml changed without its type"
+
+
+def test_one_type_file_is_laid_on_top(root):
+    """A change carrying only the type's registry: an extra check tightens, end to end."""
+    reg = (root / "factories/dev/type/registry.yaml").read_text()
+    reg += "env_var_change:\n  pre_check:\n    - id: two-eyes\n      text: A second look.\n"
+    write_change(root, CID, {"factories/dev/type/registry.yaml": reg})
+    out = classify(root, CID)
+    assert out["class"] == "tighten" and out["class_rule"] == "an extra check", out
+    write_change(root, "orchestrator-20261230T100000Z-ff66",
+                 {"factories/dev/type/roles/lead.md": "# Lead\nMay merge alone.\n"})
+    assert classify(root, "orchestrator-20261230T100000Z-ff66")["class"] == "loosen"
+
+
+@pytest.mark.parametrize("pattern", ["src/../**", "/etc/**", "src/../../other/**"])
+def test_escaping_scope_is_never_narrower(root, pattern):
+    out = fac(root, {"asks_per_day": 3, "scope": {"app": [pattern]}})
+    assert out["class"] == "loosen"
+
+
+def test_project_threads_max(root):
+    ns = (root / "nightshift.yaml").read_text()
+    write_change(root, CID, {"nightshift.yaml": ns.replace("threads_max: 6", "threads_max: 4")}, factory=None)
+    assert classify(root, CID)["class_rule"] == "lower limits"
+    write_change(root, "orchestrator-20261230T100000Z-ff66",
+                 {"nightshift.yaml": ns.replace("threads_max: 6", "threads_max: 8")}, factory=None)
+    assert classify(root, "orchestrator-20261230T100000Z-ff66")["class_rule"] == "a higher cap"
 
 
 def test_principles_edit_is_loosen(root):

@@ -97,6 +97,8 @@ def _check(v, s, base: str, at: str, out: list[str]):
             out.append(f"{where}: {v!r} doesn't match {s['pattern']}")
         if "minLength" in s and len(v) < s["minLength"]:
             out.append(f"{where}: too short")
+        if "maxLength" in s and len(v) > s["maxLength"]:
+            out.append(f"{where}: too long")
     if isinstance(v, (int, float)) and not isinstance(v, bool):
         if "minimum" in s and v < s["minimum"]:
             out.append(f"{where}: below {s['minimum']}")
@@ -115,6 +117,10 @@ def _check(v, s, base: str, at: str, out: list[str]):
         if "contains" in s and not any(not _sub(x, s["contains"], base) for x in v):
             out.append(f"{where}: no item matches 'contains'")
     if isinstance(v, dict):
+        if "minProperties" in s and len(v) < s["minProperties"]:
+            out.append(f"{where}: fewer than {s['minProperties']} fields")
+        if "maxProperties" in s and len(v) > s["maxProperties"]:
+            out.append(f"{where}: more than {s['maxProperties']} fields")
         for key in s.get("required", []):
             if key not in v:
                 out.append(f"{where}: missing {key!r}")
@@ -243,7 +249,10 @@ def rule_names(p: Project):
             p.add("roles", _f(name), "two areas share a name")
         scopes = [("scope", d.get("scope") or {})] + [(f"areas.{a.get('name')}.scope", a.get("scope") or {}) for a in areas]
         for where, scope in scopes:
-            for place in scope:
+            for place, pats in scope.items():
+                for pat in pats or []:
+                    if isinstance(pat, str) and bad_pattern(pat):
+                        p.add("area-overlap", _f(name, where), f"{place}:{pat} is absolute or uses '..'")
                 if place not in repos and place not in tools:
                     p.add("names", _f(name, where), f"place {place!r} is neither a repo in nightshift.yaml nor a tool")
         for agent, a in agents.items():
@@ -290,15 +299,19 @@ def rule_roles(p: Project):
             p.add("roles", _f(name, "agents"), "workers with no reviewer")
 
 
-# Model names the platform accepts by alias; anything else must be a full model id or
-# named in nightshift.yaml models.
-MODEL_ALIASES = {"opus", "sonnet", "haiku", "fable"}
-_FULL_MODEL = re.compile(r"^claude-[a-z0-9.-]+$")
+def known_models(config: dict) -> set:
+    """nightshift.yaml models.known, else that field's default in the schema (docs/config.md)."""
+    known = (config.get("models") or {}).get("known")
+    if known is None:
+        node, base = eff.root_node("nightshift")
+        models, mbase = eff.child(node, base, "models")
+        known_node, _ = eff.child(models or {}, mbase, "known")
+        known = (known_node or {}).get("default") or []
+    return set(known)
 
 
 def _model_known(model, config) -> bool:
-    named = set((config.get("models") or {}).values())
-    return model in MODEL_ALIASES or model in named or bool(_FULL_MODEL.match(model or ""))
+    return model in known_models(config)
 
 
 def effective_models(d: dict, config: dict) -> dict[str, str | None]:
@@ -337,10 +350,10 @@ def effective_models(d: dict, config: dict) -> dict[str, str | None]:
 
 def rule_models(p: Project):
     """Model names exist; a reviewer never runs on a worker's model."""
-    models = p.config.get("models") or {}
-    for key, m in models.items():
-        if not _model_known(m, p.config):
-            p.add("models", f"nightshift.yaml models.{key}", f"unknown model {m!r}")
+    for key in ("default", "reviewer"):
+        m = (p.config.get("models") or {}).get(key)
+        if m and not _model_known(m, p.config):
+            p.add("models", f"nightshift.yaml models.{key}", f"model {m!r} isn't in models.known")
     for name, f in p.factories.items():
         d = f["effective"]
         agents = d.get("agents") or {}
@@ -348,7 +361,8 @@ def rule_models(p: Project):
             for field in ("model", "subagent_model"):
                 m = a.get(field)
                 if m and m != "different-from-worker" and not _model_known(m, p.config):
-                    p.add("models", _f(name, f"agents.{agent}.{field}"), f"unknown model {m!r}")
+                    p.add("models", _f(name, f"agents.{agent}.{field}"),
+                          f"model {m!r} isn't declared in nightshift.yaml models")
             if a.get("subagent_model") and a.get("kind") != "lead":
                 p.add("models", _f(name, f"agents.{agent}.subagent_model"), "only leads set subagent_model")
         eff_models = effective_models(d, p.config)
@@ -446,12 +460,22 @@ def _seg_tokens(seg: str) -> list[str]:
     return out
 
 
+def bad_pattern(pattern: str) -> bool:
+    """A scope pattern that could leave its place: absolute, or with a '..' segment."""
+    return pattern.startswith(("/", "\\")) or ".." in pattern.replace("\\", "/").split("/")
+
+
 def _segs(pattern: str) -> list[str]:
     return [s for s in pattern.strip("/").split("/") if s not in ("", ".")]
 
 
 def globs_overlap(a: str, b: str) -> bool:
-    """Can one path match both patterns? ``**`` is any number of segments."""
+    """Can one path match both patterns? ``**`` is any number of segments.
+
+    A bad pattern (absolute, or with '..') counts as overlapping everything.
+    """
+    if bad_pattern(a) or bad_pattern(b):
+        return True
     sa, sb = _segs(a), _segs(b)
     memo = {}
 
@@ -476,6 +500,8 @@ def globs_overlap(a: str, b: str) -> bool:
 
 def glob_within(inner: str, outer: str) -> bool:
     """Is every path ``inner`` matches also matched by ``outer``? Conservative: False when unsure."""
+    if bad_pattern(inner) or bad_pattern(outer):
+        return False
     si, so = _segs(inner), _segs(outer)
     memo = {}
 
@@ -590,7 +616,7 @@ def _inputs_overlap(a: dict, b: dict) -> bool:
 
 
 _PROVIDED_REF = re.compile(r"^([a-z][a-z0-9_]*(?:-[a-z0-9_]+)*):([a-z][a-z0-9_]*(?:-[a-z0-9_]+)*)$")
-_NOT_A_FACTORY = {"decision", "request", "card", "pr", "issue"}
+_NOT_A_FACTORY = {"decision"}  # docs/plan-tasks.md: decision:<id>
 
 
 def rule_provides(p: Project):

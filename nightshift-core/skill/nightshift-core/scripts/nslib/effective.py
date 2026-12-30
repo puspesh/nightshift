@@ -422,10 +422,12 @@ def overlay(root, change_id: str | None):
                     dst = scratch / src.relative_to(root)
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(src, dst)
-        # A change that carries a type/ file replaces the whole pinned type.
-        for fac in {Path(r).parts[1] for r in files if r.startswith("factories/") and len(Path(r).parts) > 3
-                    and Path(r).parts[2] == "type"}:
-            shutil.rmtree(scratch / "factories" / fac / "type", ignore_errors=True)
+        # A change that carries a type's type.yaml carries the whole type (/factory new,
+        # update type), so it replaces the pinned copy; other type/ files are laid on top.
+        for rel in files:
+            parts = Path(rel).parts
+            if len(parts) == 4 and parts[0] == "factories" and parts[2:] == ("type", "type.yaml"):
+                shutil.rmtree(scratch / "factories" / parts[1] / "type", ignore_errors=True)
         for rel, text in files.items():
             dst = scratch / rel
             dst.parent.mkdir(parents=True, exist_ok=True)

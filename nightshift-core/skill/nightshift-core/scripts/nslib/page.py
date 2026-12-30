@@ -409,12 +409,23 @@ def _tools_failing(tools) -> list:
     return out
 
 
-def _health_agents(agents: list) -> list:
+def _brief_limit(a: dict):
+    """A transitory agent's limit: the seconds from its start to its brief's deadline; None if either is missing."""
+    try:
+        span = records.parse_time(a.get("deadline")) - records.parse_time(a.get("started_at"))
+    except (NsError, TypeError):
+        return None
+    return max(0, int(span.total_seconds()))
+
+
+def _health_agents(agents: list, notes: list) -> list:
+    for a in agents:
+        if a.get("kind") not in LONG_RUNNING and a.get("state") == "running" and not a.get("deadline"):
+            notes.append(f"{a.get('role')} has no deadline in {AGENTS}: its silence has no limit on the page")
     return [{"role": a.get("role"), "kind": a.get("kind"), "factory": a.get("factory"),
              "state": a.get("state") if a.get("state") in AGENT_STATES else "stale",
              "last_seen": a.get("last_seen"),
-             # A transitory agent's limit is its brief's deadline, which agents.json doesn't hold yet.
-             "limit": STANDING_LIMIT if a.get("kind") in LONG_RUNNING else None,
+             "limit": STANDING_LIMIT if a.get("kind") in LONG_RUNNING else _brief_limit(a),
              "source": AGENTS} for a in agents]
 
 
@@ -530,7 +541,7 @@ def build(ctx, ns: dict, requests: dict, notes: list) -> dict:
         "role": ctx.role,
         "needs_you": data["needs_you"],
         "blocks": blocks,
-        "health_inputs": {"tools_failing": _tools_failing(tools), "agents": _health_agents(agents),
+        "health_inputs": {"tools_failing": _tools_failing(tools), "agents": _health_agents(agents, notes),
                           "threads": threads, "readings": _readings(statuses, leads), "status_files": rd.files},
         "latest": _latest(root, releases, changes),
         "freeze": _freeze(root),

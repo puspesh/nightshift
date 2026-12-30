@@ -19,6 +19,14 @@ function walk(dir, rel, out) {
   return out;
 }
 const tree = walk(sampleRoot, '', {});
+// NS_BREAK=<path under nightshift/> cuts that file off, as status rebuild would then list it.
+const broken = process.env.NS_BREAK;
+if (broken) {
+  tree['nightshift/' + broken] = '{"skill": "0.1.0", "written_at": "2026-12-3';
+  const pj = JSON.parse(tree['nightshift/status/page.json']);
+  pj.health_inputs.status_files.forEach((f) => { if (f.path === broken) { f.readable = false; f.written_at = null; } });
+  tree['nightshift/status/page.json'] = JSON.stringify(pj);
+}
 
 function stub(args) {
   const { tree, now } = args;
@@ -65,6 +73,11 @@ function stub(args) {
   out.blocks = await page.$$eval('[data-block]', (els) => els.map((e) => ({ name: e.getAttribute('data-block'), state: e.getAttribute('data-state'),
     icons: Array.from(e.querySelectorAll('[data-icon]')).map((i) => i.getAttribute('data-icon')) })));
   out.start = (await page.$('#start')) !== null;
+  out.startCommands = await page.$$eval('#start button', (els) => els.map((e) => e.textContent.trim()));
+  out.needsUnknown = (await page.$('#needs[data-unknown]')) !== null;
+  out.needsText = (await page.textContent('#needs')).trim();
+  out.unknownIcons = await page.$$eval('[data-unknown="true"][data-icon]', (els) => els.map((e) => e.closest('[data-block]').getAttribute('data-block') + ':' + e.getAttribute('data-icon')));
+  out.latestUnknown = (await page.$('[aria-label="Latest"] [data-unknown]')) !== null;
   out.targets = await page.$$eval('button', (els) => els.filter((e) => e.offsetParent !== null).map((e) => {
     const r = e.getBoundingClientRect(), after = getComputedStyle(e, '::after');
     const w = Math.max(r.width, parseFloat(after.width) || 0), h = Math.max(r.height, parseFloat(after.height) || 0);

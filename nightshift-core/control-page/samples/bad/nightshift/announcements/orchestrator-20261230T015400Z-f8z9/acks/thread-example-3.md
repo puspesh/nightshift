@@ -1,5 +1,5 @@
 ---
-thread: cmsg_Example2
-role: agent-2
+thread: thread-example-3
+role: agent-3
 read_at: '2026-12-30T10:00:00+08:00'
 ---

@@ -364,8 +364,8 @@ def build(out=OUT):
         for ann, n in acks.items():
             for i in range(n):
                 (base / "announcements" / ann / "acks").mkdir(parents=True, exist_ok=True)
-                (base / "announcements" / ann / "acks" / f"cmsg_Example{i}.md").write_text(
-                    f"---\nthread: cmsg_Example{i}\nrole: agent-{i}\nread_at: '{at(10)}'\n---\n")
+                (base / "announcements" / ann / "acks" / f"thread-example-{i}.md").write_text(
+                    f"---\nthread: thread-example-{i}\nrole: agent-{i}\nread_at: '{at(10)}'\n---\n")
         if day != "first":
             (base / "reports").mkdir(parents=True, exist_ok=True)
             for d in ("2026-12-28", "2026-12-29", "2026-12-30"):

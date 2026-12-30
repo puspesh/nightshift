@@ -7,6 +7,7 @@ are at least 44 px, and no outside request is made.
 """
 import functools
 import json
+import os
 import shutil
 import subprocess
 
@@ -18,13 +19,14 @@ NODE = shutil.which("node")
 
 
 @functools.lru_cache(maxsize=None)
-def visit(day):
+def visit(day, broken=None):
     if not NODE:
         pytest.skip("no JavaScript runtime (node) installed")
     probe = subprocess.run([NODE, "-e", "require('playwright')"], capture_output=True, text=True)
     if probe.returncode:
         pytest.skip("no headless browser library (playwright) for node")
-    out = subprocess.run([NODE, str(HERE / "browser_check.cjs"), str(PAGE), day], capture_output=True, text=True, timeout=120)
+    env = dict(os.environ, NS_BREAK=broken) if broken else None
+    out = subprocess.run([NODE, str(HERE / "browser_check.cjs"), str(PAGE), day], capture_output=True, text=True, timeout=120, env=env)
     if out.returncode and "Executable doesn't exist" in out.stderr:
         pytest.skip("no browser installed for playwright")
     assert out.returncode == 0, out.stderr
@@ -67,6 +69,7 @@ def test_bad_day():
 def test_first_day():
     r = visit("first")
     assert r["status"] == "Setup incomplete" and r["start"]
+    assert r["startCommands"] == ["/factory status"]  # no factory type named: the page can't know them
     assert r["needs"] == ["Approve project settings", "Allow the page to read files"]
     assert [b["name"] for b in r["blocks"]] == ["orchestrator"]
 
@@ -79,3 +82,19 @@ def test_edge_states_day():
     assert icons["research"] == [] and icons["marketing"] == ["needs_you"]  # unknown hides counts; setup shows needs you only
     assert r["status"] == "Setup incomplete"
     assert r["healthSentence"] == "1 problem: factories/research/status.json can't be read."
+
+
+def test_unreadable_waiting_json_shows_unknown_never_nothing_needs_you():
+    r = visit("normal", "status/waiting.json")
+    assert r["needsUnknown"] and "Nothing needs you" not in r["needsText"]
+    assert "status/waiting.json can\u2019t be read" in r["needsText"]
+    assert r["unknownIcons"] == ["development:needs_you", "content:needs_you"]  # never "0 need you"
+    assert r["status"].startswith("Running \u00b7 1 problem") and r["errors"] == []
+
+
+def test_unreadable_releases_and_agents_show_unknown():
+    rel = visit("normal", "status/releases.json")
+    assert rel["latestUnknown"] and rel["unknownIcons"] == ["development:release", "content:release"]
+    ag = visit("normal", "status/agents.json")
+    assert ag["unknownIcons"] == ["development:agents", "content:agents"]
+    assert dict((b["name"], b["state"]) for b in ag["blocks"])["orchestrator"] == "unknown"  # its threads icon with it

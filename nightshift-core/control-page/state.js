@@ -29,6 +29,19 @@
 
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
 
+  /* Whether a source file can be read: false when page.json lists it unreadable, unless the
+   * page read it fine just now, or when the page's own read just now failed. Every card and icon
+   * whose source can't be read shows "unknown", never an empty or ok value. */
+  function readable(page, live, source) {
+    if (!source) return true;
+    var l = live && live[source];
+    if (l && l.readable === false) return false;
+    if (l && l.readable === true) return true;
+    var files = (page.health_inputs && page.health_inputs.status_files) || [];
+    for (var i = 0; i < files.length; i++) if (files[i].path === source && !files[i].readable) return false;
+    return true;
+  }
+
   // --- blocks --------------------------------------------------------------------------------
 
   var STATES = {
@@ -67,7 +80,11 @@
     var readable = seen ? seen.readable : block.readable;
     var written = seen && seen.readable ? seen.written_at : block.written_at;
     if (!readable) return made('unknown', { note: "Its status file can't be read" });
-    if (block.kind === 'orchestrator') return made('running');
+    if (block.kind === 'orchestrator') {
+      var me = ((page.health_inputs && page.health_inputs.agents) || []).filter(function (a) { return a.kind === 'orchestrator'; })[0];
+      var quiet = silentFor(me, now);
+      return quiet !== null ? made('not_heard_from', { note: 'Silent for ' + formatAge(quiet) }) : made('running');
+    }
     if (block.ended_at || block.state === 'ended') {
       var gone = block.ended_at ? since(block.ended_at, now) : 0;
       return made('ended', { hidden: gone > ENDED_SHOWN });
@@ -158,18 +175,22 @@
 
   /* Needs you as page.json orders it, filtered to one factory if asked. `count` leaves the doc
    * edits line out, as the You tile does; `more` is true when there are over three lines. */
-  function needs(page, now, factory) {
+  function needs(page, now, factory, live) {
+    if (!readable(page, live, 'status/waiting.json')) return { unknown: true, top: [], all: [], count: null, more: false };
     var all = (page.needs_you || []).filter(function (i) {
       return factory === undefined || (i.group !== 'doc_edits' && i.factory === factory);
     });
     var lines = all.map(function (i) { return needLine(i, now); });
     var count = all.filter(function (i) { return i.group !== 'doc_edits'; }).length;
-    return { top: lines.slice(0, TOP), all: lines, count: count, more: lines.length > TOP };
+    return { unknown: false, top: lines.slice(0, TOP), all: lines, count: count, more: lines.length > TOP };
   }
 
   var CHECK_TONE = { verified: 'good', failed: 'bad', waiting: 'warn', unverifiable: 'warn' };
 
-  function latest(page, now, factory) {
+  /* Latest: releases, changes and announcements. When releases.json can't be read, `unknown`
+   * says so and the other entries still show. */
+  function latest(page, now, factory, live) {
+    var unknown = !readable(page, live, 'status/releases.json');
     var all = (page.latest || []).filter(function (e) { return factory === undefined || e.factory === factory; });
     var lines = all.map(function (e) {
       var rel = e.type === 'release';
@@ -179,7 +200,7 @@
         age: formatAge(since(e.at, now)), entry: e
       };
     });
-    return { top: lines.slice(0, TOP), all: lines, more: lines.length > TOP };
+    return { unknown: unknown, top: lines.slice(0, TOP), all: lines, more: lines.length > TOP };
   }
 
   // --- health and the status line ------------------------------------------------------------
@@ -282,7 +303,7 @@
   }
 
   return {
-    STATES: STATES, IDLE_RED: IDLE_RED, ENDED_SHOWN: ENDED_SHOWN,
+    STATES: STATES, IDLE_RED: IDLE_RED, ENDED_SHOWN: ENDED_SHOWN, readable: readable,
     formatAge: formatAge, since: since, blockState: blockState, iconsShown: iconsShown,
     ring: ring, stageLevel: stageLevel, stuckLine: stuckLine,
     needs: needs, latest: latest, healthProblems: healthProblems, healthSentence: healthSentence,

@@ -61,6 +61,11 @@ def test_nothing_is_approved_from_the_page():
     assert not re.search(r"'(approve|merge|apply) ", app)
 
 
+def test_no_factory_type_in_a_copied_command():
+    app = text("app.js")
+    assert not re.search(r"copy\('/factory new ", app) and "/factory new development" not in app
+
+
 def test_no_vendor_or_factory_names_in_the_page():
     for name in SOURCES:
         body = text(name).lower().replace(SVG_NS, "")

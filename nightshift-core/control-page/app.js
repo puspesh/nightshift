@@ -34,7 +34,7 @@
     var cur = rootPath, parts = rel.split('/');
     for (var i = 0; i < parts.length; i++) {
       var entries = await listDir(cur);
-      if (!entries) return null;
+      if (!entries) throw new Error('listing failed');
       var hit = entries.filter(function (e) { return base(e.path) === parts[i]; })[0];
       if (!hit) return null;
       cur = hit.path;
@@ -52,10 +52,14 @@
     } catch (e) { return { readable: false }; }
   }
 
+  /* The names in a folder: [] when it doesn't exist, null when it can't be read. */
   async function names(rel) {
-    var p = await resolve(rel);
-    var entries = p ? await listDir(p) : null;
-    return entries ? entries.map(function (e) { return base(e.path); }) : [];
+    try {
+      var p = await resolve(rel);
+      if (!p) return [];
+      var entries = await listDir(p);
+      return entries ? entries.map(function (e) { return base(e.path); }) : null;
+    } catch (e) { return null; }
   }
 
   // --- state --------------------------------------------------------------------------------
@@ -81,17 +85,25 @@
       live[p] = { readable: r.readable, written_at: r.readable ? r.written_at : null };
     }));
     D.reads = reads; D.live = live;
-    D.steward = (await readJson('steward/latest.json')).body || null;
+    D.stewardRead = await readJson('steward/latest.json');
+    D.steward = D.stewardRead.body || null;
     var acks = {};
     await Promise.all((D.page.freeze || []).map(async function (f) {
-      acks[f.announcement] = (await names('announcements/' + f.announcement + '/acks')).length;
+      var n = await names('announcements/' + f.announcement + '/acks');
+      acks[f.announcement] = n === null ? null : n.length;
     }));
     D.acks = acks;
-    D.reports = (await names('reports')).filter(function (n) { return /^\d{4}-\d{2}-\d{2}.*\.md$/.test(n); }).sort().reverse();
+    var reps = await names('reports');
+    D.reports = reps === null ? null : reps.filter(function (n) { return /^\d{4}-\d{2}-\d{2}.*\.md$/.test(n); }).sort().reverse();
     D.loadedAt = now();
   }
 
   function body(rel) { var r = D.reads[rel]; return r && r.readable ? r.body : null; }
+  /* A file that can't be read shows "unknown", never an empty or ok value. */
+  function known(rel) { return S.readable(D.page, D.live, rel); }
+  function unknownText(rel) { return 'Unknown: ' + rel + ' can\u2019t be read.'; }
+  function unknownBox(rel) { return h('div', { cls: 'none', 'data-unknown': 'true', text: unknownText(rel) }); }
+  function unknownLine(what, rel) { return line({ glyph: '?', tone: 'idle', text: what + ' unknown: ' + rel + ' can\u2019t be read' }, function () { openDrawer({ type: 'health' }); }); }
 
   // --- small DOM helpers ----------------------------------------------------------------------
 
@@ -184,6 +196,11 @@
 
   function needsCard(n, title, factory) {
     var lines = n.top.map(function (l) { return line(l, function () { openDrawer({ type: 'need', number: l.item.number || null, fold: l.item.group === 'doc_edits' }); }); });
+    if (n.unknown) {
+      return h('section', { cls: 'card o3', 'aria-label': title, id: factory ? 'f-needs' : 'needs', 'data-unknown': 'true' }, [
+        h('div', { cls: 'row' }, [h('h2', { cls: 'h2', text: title }), h('span', { cls: 'count', text: '?' })]),
+        h('div', { cls: 'lines' }, [unknownLine('Needs you', 'status/waiting.json')])]);
+    }
     return h('section', { cls: 'card o3', 'aria-label': title, id: factory ? 'f-needs' : 'needs' }, [
       h('div', { cls: 'row' }, [h('h2', { cls: 'h2', text: title }), n.count ? h('span', { cls: 'count', text: String(n.count) }) : null]),
       h('div', { cls: 'lines' }, lines),
@@ -194,9 +211,10 @@
   function feedCard(f, factory) {
     return h('section', { cls: 'card o5', 'aria-label': 'Latest' }, [
       h('div', { cls: 'row' }, [h('h2', { cls: 'h2', text: 'Latest' })]),
+      f.unknown ? h('div', { cls: 'lines', 'data-unknown': 'true' }, [unknownLine('Releases', 'status/releases.json')]) : null,
       h('div', { cls: 'lines' }, f.top.map(function (l) { return line(l, function () { openDrawer({ type: 'entry', id: l.entry.id }); }); })),
       f.more ? h('button', { cls: 'seeall', type: 'button', onclick: function () { openDrawer({ type: 'feed', factory: factory }); }, text: 'See all' }) : null,
-      f.all.length ? null : h('div', { cls: 'none', text: 'Nothing yet.' })]);
+      f.all.length || f.unknown ? null : h('div', { cls: 'none', text: 'Nothing yet.' })]);
   }
 
   function ringSvg(goal, tone) {
@@ -216,6 +234,11 @@
     var pos = { incident: 'p-tl', release: 'p-tc', needs_you: 'p-tr', agents: 'p-bl', in_progress: 'p-bc', blocked: 'p-br' };
     var icons = shown.map(function (k) {
       var v = ic[k], text, cls = 'zero', label, open;
+      var src = k === 'release' ? 'status/releases.json' : v && v.source;
+      if (!known(src)) {
+        return h('button', { cls: 'fb ' + pos[k] + ' zero', type: 'button', 'aria-label': k.replace('_', ' ') + ' unknown: ' + src + ' can\u2019t be read', title: 'unknown', 'data-icon': k, 'data-unknown': 'true',
+          onclick: function () { openDrawer({ type: 'health' }); } }, [h('span', { text: '?' })]);
+      }
       if (k === 'incident') { text = '!'; if (v && v.key) { cls = 'bad'; label = 'Incident ' + v.key; open = { type: 'incident', key: v.key }; } else label = 'No incident'; }
       if (k === 'release') { if (v) { text = '\u2191 ' + v.number; cls = v.check === 'failed' ? 'bad' : v.check === 'verified' ? 'good' : 'warn'; label = 'Last release ' + v.number + ', ' + v.check; open = { type: 'entry', release: v.number }; } else { text = '\u2191'; label = 'No release'; } }
       if (k === 'needs_you') { text = '\u25C7 ' + v.count; if (v.count) { cls = 'warn'; open = { type: 'needs', factory: b.name }; } label = v.count + ' need you'; }
@@ -241,10 +264,11 @@
   function orchTile(b, st) {
     var t = b.threads || { in_use: 0, max: 0 };
     return h('div', { cls: 'ftile', 'data-block': 'orchestrator', 'data-state': st.key }, [
-      h('button', { cls: 'ftile-main ' + (st.key === 'unknown' ? 'b-unknown' : 'b-idle'), type: 'button', 'aria-label': 'Orchestrator, open health', onclick: function () { openDrawer({ type: 'health' }); } }, [
+      h('button', { cls: 'ftile-main ' + (st.key === 'unknown' ? 'b-unknown' : st.key === 'not_heard_from' ? 'b-warn' : 'b-idle'), type: 'button', 'aria-label': 'Orchestrator, ' + st.label + ', open health', onclick: function () { openDrawer({ type: 'health' }); } }, [
         h('span', { cls: 'ft-letter', text: '\u25CE' }), h('span', { cls: 'ft-name', text: 'Orchestrator' }),
         h('span', { cls: 'ft-state t-' + st.tone, text: st.glyph + ' ' + st.label })]),
-      st.key === 'unknown' ? null : h('button', { cls: 'fb p-bc ' + (t.in_use >= t.max ? 'bad' : ''), type: 'button', 'data-icon': 'threads', 'aria-label': 'Threads in use, ' + t.in_use + ' of ' + t.max, onclick: function () { openDrawer({ type: 'health' }); } }, [h('span', { text: t.in_use + '/' + t.max })])]);
+      st.key === 'unknown' ? null : known(t.source) ? h('button', { cls: 'fb p-bc ' + (t.in_use >= t.max ? 'bad' : ''), type: 'button', 'data-icon': 'threads', 'aria-label': 'Threads in use, ' + t.in_use + ' of ' + t.max, onclick: function () { openDrawer({ type: 'health' }); } }, [h('span', { text: t.in_use + '/' + t.max })])
+        : h('button', { cls: 'fb p-bc zero', type: 'button', 'data-icon': 'threads', 'data-unknown': 'true', 'aria-label': 'Threads unknown: ' + t.source + ' can\u2019t be read', onclick: function () { openDrawer({ type: 'health' }); } }, [h('span', { text: '?' })])]);
   }
 
   function flowExtra() { var f = body('status/flow.json'); return f ? S.since(f.written_at, now()) || 0 : 0; }
@@ -257,11 +281,11 @@
     if (!facs.length) {
       main.appendChild(h('section', { cls: 'card o2', id: 'start' }, [
         h('h2', { cls: 'h2', text: 'Start your first factory' }),
-        h('div', { cls: 'sub', style: 'color:var(--ink)', text: 'Paste one in the project chat:' }),
-        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' }, ['/factory new development', '/factory status'].map(function (c) {
-          return h('button', { cls: 'btn', type: 'button', onclick: function () { copy(c); } }, [h('span', { cls: 'mono', text: c })]); }))]));
+        h('div', { cls: 'sub', style: 'color:var(--ink)' }, ['In the project chat, type ', h('span', { cls: 'mono', text: '/factory new <type>' }), ' with one of your factory types, or see where setup stands:']),
+        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px' }, [
+          h('button', { cls: 'btn', type: 'button', onclick: function () { copy('/factory status'); } }, [h('span', { cls: 'mono', text: '/factory status' })])])]));
     }
-    main.appendChild(h('div', { cls: 'grid2 top' }, [needsCard(S.needs(p, t), 'Needs you'), feedCard(S.latest(p, t))]));
+    main.appendChild(h('div', { cls: 'grid2 top' }, [needsCard(S.needs(p, t, undefined, D.live), 'Needs you'), feedCard(S.latest(p, t, undefined, D.live))]));
     main.appendChild(h('section', { cls: 'card o4', 'aria-label': 'Factories' }, [
       h('h2', { cls: 'h2', text: 'Factories' }),
       h('div', { cls: 'ftiles' }, blocks.map(function (x) { return x.b.kind === 'factory' ? tile(x.b, x.s) : orchTile(x.b, x.s); }))]));
@@ -292,7 +316,7 @@
       main.appendChild(h('section', { cls: 'card' }, [h('div', { cls: 'none', text: "Its status file can't be read, so its counts are unknown." })]));
       return;
     }
-    main.appendChild(h('div', { cls: 'grid2' }, [needsCard(S.needs(p, t, b.name), 'Needs you', b.name), feedCard(S.latest(p, t, b.name), b.name)]));
+    main.appendChild(h('div', { cls: 'grid2' }, [needsCard(S.needs(p, t, b.name, D.live), 'Needs you', b.name), feedCard(S.latest(p, t, b.name, D.live), b.name)]));
     var fl = body('status/flow.json'), stages = fl && fl.factories && fl.factories[b.name] ? fl.factories[b.name].stages : null;
     var extra = flowExtra();
     main.appendChild(h('section', { cls: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, [
@@ -302,20 +326,20 @@
         return h('button', { cls: 'sc', type: 'button', 'aria-label': s[1] + ', ' + (x ? x.count : 0), style: 'background:' + lv[0] + ';color:' + lv[1] + ';border-color:' + lv[1],
           onclick: function () { openDrawer({ type: 'stage', factory: b.name, stage: s[0] }); } }, [
           h('span', { cls: 'n' }, [String(x ? x.count : 0), h('span', { cls: 'mk', text: x && x.blocked ? '!' : lv[2] })]), h('span', { cls: 'l', text: s[1] })]);
-      })) : h('div', { cls: 'none', text: 'Stages unknown: status/flow.json has no entry for it.' }),
+      })) : fl ? h('div', { cls: 'none', text: 'No stages for it in status/flow.json yet.' }) : unknownBox('status/flow.json'),
       S.stuckLine(b, st.key, extra) ? h('div', { style: 'font-size:13px', text: S.stuckLine(b, st.key, extra) }) : null]));
     var silent = {};
     S.healthProblems(p, t, D.live).forEach(function (x) { if (x.kind === 'silent') silent[x.text.split(' ')[0]] = true; });
     main.appendChild(h('section', { cls: 'card', style: 'display:flex;flex-direction:column;gap:10px' }, [
       h('h2', { cls: 'h2', text: 'Agents' }),
-      h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, b.icons.agents.items.map(function (a) {
+      !known(b.icons.agents.source) ? unknownBox(b.icons.agents.source) : h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, b.icons.agents.items.map(function (a) {
         var g = silent[a.role] ? ['?', 'warn'] : AGENT[a.state] || ['?', 'idle'];
         return h('button', { cls: 'chip ' + (g[1] === 'bad' ? 'bad' : g[1] === 'warn' ? 'warn' : g[1] === 'pause' ? 'pause' : ''), type: 'button', 'aria-label': a.role + ', ' + (silent[a.role] ? 'silent' : a.state),
           onclick: function () { openDrawer({ type: 'agent', role: a.role }); } }, [h('span', { cls: 'gl ' + TONE[g[1]], text: g[0] }), h('span', { text: a.role })]);
       }))]));
     var goals = status && status.goals ? status.goals : [];
     main.appendChild(h('section', { cls: 'card', style: 'display:flex;flex-direction:column;gap:12px' }, [h('h2', { cls: 'h2', text: 'Goals' })].concat(
-      goals.length ? goals.map(function (g, i) { return goalBar(g, i === 0 && b.goal ? b.goal.better : null, t); }) : [h('div', { cls: 'none', text: 'No goal readings.' })])));
+      !status ? [unknownBox(b.source)] : goals.length ? goals.map(function (g, i) { return goalBar(g, i === 0 && b.goal ? b.goal.better : null, t); }) : [h('div', { cls: 'none', text: 'No goal readings.' })])));
   }
 
   function goalBar(g, better, t) {
@@ -331,7 +355,7 @@
 
   function toolLines(name) {
     var tools = body('status/tools.json'), failing = (D.page.health_inputs.tools_failing || []).map(function (x) { return x.name; });
-    if (!tools) return [];
+    if (!tools) return known('status/tools.json') ? [] : [unknownLine('Tools', 'status/tools.json')];
     return tools.tools.filter(function (x) { return failing.indexOf(x.name) >= 0 && (x.used_by || []).some(function (u) { return u.indexOf(name + ':') === 0; }); })
       .map(function (x) { return line({ glyph: '!', tone: 'bad', text: x.name + ' failing: ' + (x.last_error || '') }, function () { openDrawer({ type: 'health' }); }); });
   }
@@ -348,9 +372,9 @@
   function panel(d) {
     var p = D.page, t = now(), out = { title: '', crumb: '', kids: [], source: '' };
     if (d.type === 'needs') {
-      var n = S.needs(p, t, d.factory);
+      var n = S.needs(p, t, d.factory, D.live);
       out.title = 'Needs you'; out.crumb = d.factory || 'Project';
-      out.kids = [h('div', { cls: 'lines' }, n.all.map(function (l) { return line(l, function () { openDrawer({ type: 'need', number: l.item.number || null, fold: l.item.group === 'doc_edits' }); }); }))];
+      out.kids = n.unknown ? [unknownBox('status/waiting.json')] : [h('div', { cls: 'lines' }, n.all.map(function (l) { return line(l, function () { openDrawer({ type: 'need', number: l.item.number || null, fold: l.item.group === 'doc_edits' }); }); }))];
       out.source = 'From status/page.json';
     } else if (d.type === 'need') {
       var it = p.needs_you.filter(function (x) { return d.fold ? x.group === 'doc_edits' : x.number === d.number; })[0];
@@ -366,9 +390,9 @@
       }
       out.source = it ? 'From ' + it.source : '';
     } else if (d.type === 'feed') {
-      var f = S.latest(p, t, d.factory);
+      var f = S.latest(p, t, d.factory, D.live);
       out.title = 'Latest'; out.crumb = d.factory || 'Project';
-      out.kids = [h('div', { cls: 'lines' }, f.all.map(function (l) { return line(l, function () { openDrawer({ type: 'entry', id: l.entry.id }); }); }))];
+      out.kids = (f.unknown ? [unknownBox('status/releases.json')] : []).concat([h('div', { cls: 'lines' }, f.all.map(function (l) { return line(l, function () { openDrawer({ type: 'entry', id: l.entry.id }); }); }))]);
     } else if (d.type === 'entry') {
       var e = p.latest.filter(function (x) { return d.release ? x.number === d.release : x.id === d.id; })[0];
       var rel = d.release ? (body('status/releases.json') || { releases: [] }).releases.filter(function (r) { return r.number === d.release; })[0] : null;
@@ -382,31 +406,33 @@
     } else if (d.type === 'health') {
       healthPanel(out, t);
     } else if (d.type === 'report') {
-      var today = D.reports[0] ? D.reports[0].slice(0, 10) : null;
+      var reportsKnown = D.reports !== null, reports = D.reports || [];
+      var today = reports[0] ? reports[0].slice(0, 10) : null;
       var edits = p.needs_you.filter(function (x) { return x.group === 'doc_edits'; })[0];
-      out.title = 'Daily report'; out.crumb = today || 'No report yet';
-      out.kids = [today ? h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [cmdBtn('Copy show report ' + today, 'show report ' + today)]) : h('div', { cls: 'none', text: 'No report yet.' })];
+      out.title = 'Daily report'; out.crumb = today || (reportsKnown ? 'No report yet' : 'Unknown');
+      out.kids = [!reportsKnown ? unknownBox('reports/') : today ? h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [cmdBtn('Copy show report ' + today, 'show report ' + today)]) : h('div', { cls: 'none', text: 'No report yet.' })];
       if (edits) out.kids.push(section('Doc edits', edits.numbers.map(function (num) {
         return h('div', { cls: 'row', style: 'padding:4px 0' }, [h('span', { cls: 'mono', text: num }), h('span', { style: 'display:flex;gap:6px' }, [cmdBtn('Accept', 'accept ' + num), cmdBtn('Reject', 'reject ' + num)])]); })));
-      if (D.reports.length > 1) out.kids.push(section('Past reports', D.reports.slice(1).map(function (r) { var dd = r.slice(0, 10); return h('div', { style: 'padding:4px 0' }, [cmdBtn(dd, 'show report ' + dd)]); })));
+      if (reports.length > 1) out.kids.push(section('Past reports', reports.slice(1).map(function (r) { var dd = r.slice(0, 10); return h('div', { style: 'padding:4px 0' }, [cmdBtn(dd, 'show report ' + dd)]); })));
       out.source = 'From reports/';
     } else if (d.type === 'details') {
       var b = p.blocks.filter(function (x) { return x.name === d.factory; })[0], sb = body(b.source) || {};
-      var sch = (body('status/schedules.json') || { schedules: [] }).schedules.filter(function (s) { return s.factory === d.factory; });
-      var tl = (body('status/tools.json') || { tools: [] }).tools.filter(function (x) { return (x.used_by || []).some(function (u) { return u.indexOf(d.factory + ':') === 0; }); });
+      var schF = body('status/schedules.json'), toF = body('status/tools.json'), sbOk = !!body(b.source);
+      var sch = (schF || { schedules: [] }).schedules.filter(function (s) { return s.factory === d.factory; });
+      var tl = (toF || { tools: [] }).tools.filter(function (x) { return (x.used_by || []).some(function (u) { return u.indexOf(d.factory + ':') === 0; }); });
       out.title = d.factory; out.crumb = 'Details';
-      out.kids = [facts([['Status file', b.written_at ? S.formatAge(S.since(b.written_at, t)) + ' old' : "can't be read"], ['Lead state', sb.state], ['Open asks', (sb.open_requests || []).length]]),
-        section('Schedules', [list(sch.map(function (s) { return s.when + ' ' + s.role + (s.on ? '' : ', off'); }))]),
-        section('Tools', [list(tl.map(function (x) { return x.name + (x.last_error_at && (!x.last_success_at || x.last_error_at > x.last_success_at) ? ', failing' : ', ok'); }))]),
-        section('Recent runs', [list((sb.last_runs || []).map(function (r) { return r.run + ': ' + r.result; }))]),
+      out.kids = [facts([['Status file', sbOk ? S.formatAge(S.since(sb.written_at, t)) + ' old' : 'unknown, can\u2019t be read'], ['Lead state', sbOk ? sb.state : 'unknown'], ['Open asks', sbOk ? (sb.open_requests || []).length : 'unknown']]),
+        section('Schedules', [schF ? list(sch.map(function (s) { return s.when + ' ' + s.role + (s.on ? '' : ', off'); })) : unknownBox('status/schedules.json')]),
+        section('Tools', [!toF ? unknownBox('status/tools.json') : list(tl.map(function (x) { return x.name + (x.last_error_at && (!x.last_success_at || x.last_error_at > x.last_success_at) ? ', failing' : ', ok'); }))]),
+        section('Recent runs', [sbOk ? list((sb.last_runs || []).map(function (r) { return r.run + ': ' + r.result; })) : unknownBox(b.source)]),
         h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [cmdBtn('Copy pause', '/factory ' + d.factory + ' pause'), cmdBtn('Copy status', '/factory ' + d.factory + ' status')])];
       out.source = 'From ' + b.source;
     } else if (d.type === 'stage') {
-      var sb2 = body(p.blocks.filter(function (x) { return x.name === d.factory; })[0].source) || { tasks: [] };
+      var src2 = p.blocks.filter(function (x) { return x.name === d.factory; })[0].source, sb2 = body(src2);
       var map = { queue: ['ready', 'waiting'], build: ['build'], review: ['review'] };
-      var tasks = (sb2.tasks || []).filter(function (x) { return (map[d.stage] || []).indexOf(x.stage) >= 0; });
+      var tasks = ((sb2 && sb2.tasks) || []).filter(function (x) { return (map[d.stage] || []).indexOf(x.stage) >= 0; });
       out.title = d.stage.replace(/_/g, ' '); out.crumb = d.factory;
-      out.kids = map[d.stage] ? [h('div', { cls: 'lines' }, tasks.map(function (x) { return line({ glyph: x.blocked ? '!' : '\u2022', tone: x.blocked ? 'bad' : 'idle', text: x.id, age: S.formatAge(S.since(x.stage_since, t)) }, function () { copy('show task ' + x.id); }); }))]
+      out.kids = map[d.stage] && !sb2 ? [unknownBox(src2)] : map[d.stage] ? [h('div', { cls: 'lines' }, tasks.map(function (x) { return line({ glyph: x.blocked ? '!' : '\u2022', tone: x.blocked ? 'bad' : 'idle', text: x.id, age: S.formatAge(S.since(x.stage_since, t)) }, function () { copy('show task ' + x.id); }); }))]
         : [h('div', { cls: 'none', text: 'Counted in status/flow.json; tap a task stage to see tasks.' })];
       out.source = 'From the lead\u2019s status file and status/flow.json';
     } else if (d.type === 'agent') {
@@ -452,7 +478,7 @@
     out.kids = [
       h('div', { cls: 'pill wrap hsent ' + (problems.length ? 's-warn' : 's-good'), id: 'health-sentence', text: S.healthSentence(problems) }),
       section('Exceptions', [problems.length ? list(problems.map(function (x) { return x.text; })) : h('div', { cls: 'none', text: 'None.' })]),
-      section('Announcements in force', [list(S.activeFreezes(p, t).map(function (f) { return 'Holds ' + f.holds.join(', ') + ' until ' + clock(f.ends_at) + ', read by ' + (D.acks[f.announcement] || 0); }))]),
+      section('Announcements in force', [list(S.activeFreezes(p, t).map(function (f) { return 'Holds ' + f.holds.join(', ') + ' until ' + clock(f.ends_at) + ', read by ' + (D.acks[f.announcement] === null || D.acks[f.announcement] === undefined ? 'unknown' : D.acks[f.announcement]); }))]),
       section('Threads', [h('div', { cls: 'v', text: hi.threads.in_use + ' of ' + hi.threads.max }), h('div', { cls: 'slots' }, slots)]),
       section('Memory and CPU', [busiest ? list(['Busiest: ' + busiest.name + ', memory ' + lastOf(busiest.r).memory + '%, CPU ' + lastOf(busiest.r).cpu + '%, ' + busiest.r.length + ' readings']) : h('div', { cls: 'none', text: 'No readings.' })]),
       section('Disk', [disk === null ? h('div', { cls: 'none', text: 'No readings.' }) : h('div', { style: 'display:flex;gap:12px;align-items:center' }, [
@@ -460,9 +486,9 @@
           svg('path', { d: 'M10 50 A40 40 0 0 1 90 50', fill: 'none', stroke: 'var(--track)', 'stroke-width': 10, 'stroke-linecap': 'round' }),
           svg('path', { d: 'M10 50 A40 40 0 0 1 90 50', fill: 'none', 'stroke-width': 10, 'stroke-linecap': 'round', pathLength: 100, style: 'stroke:' + (disk >= 85 ? 'var(--bad)' : 'var(--good)') + ';stroke-dasharray:' + disk + ' 100' })]),
         h('div', { cls: 'v', text: disk + '% on ' + fullest.name })])]),
-      section('Outside calls', [list(((body('status/tools.json') || { tools: [] }).tools).map(function (x) { return x.name + ': ' + (x.last_error_at && (!x.last_success_at || x.last_error_at > x.last_success_at) ? 'failing' : 'ok'); }))]),
-      section('Schedules', [list(((body('status/schedules.json') || { schedules: [] }).schedules).map(function (s) { return s.when + ' ' + s.role + (s.on ? '' : ', off'); }))]),
-      section('Steward', [h('div', { text: D.steward ? 'Last run ' + S.formatAge(S.since(D.steward.run_at, t)) + ' ago, ' + (function (n) { return n + (n === 1 ? ' flag' : ' flags'); })(D.steward.checks.filter(function (c) { return c.result === 'flag'; }).length) : 'No run yet' })]),
+      section('Outside calls', [!body('status/tools.json') ? unknownBox('status/tools.json') : list((body('status/tools.json').tools).map(function (x) { return x.name + ': ' + (x.last_error_at && (!x.last_success_at || x.last_error_at > x.last_success_at) ? 'failing' : 'ok'); }))]),
+      section('Schedules', [!body('status/schedules.json') ? unknownBox('status/schedules.json') : list(body('status/schedules.json').schedules.map(function (s) { return s.when + ' ' + s.role + (s.on ? '' : ', off'); }))]),
+      section('Steward', [h('div', { text: D.steward ? 'Last run ' + S.formatAge(S.since(D.steward.run_at, t)) + ' ago, ' + (function (n) { return n + (n === 1 ? ' flag' : ' flags'); })(D.steward.checks.filter(function (c) { return c.result === 'flag'; }).length) : D.stewardRead && D.stewardRead.missing ? 'No run yet' : unknownText('steward/latest.json') })]),
       section('Status files', [list(read.map(function (x) { return x.path + ': ' + (x.r.readable ? S.formatAge(S.since(x.r.written_at, t)) + ' old' : 'unknown, can\u2019t be read'); }))]),
       h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, [cmdBtn('Copy pause all', '/factory all pause')])];
     out.source = 'From status/page.json and the status files';

@@ -200,3 +200,36 @@ def test_needs_top_three_and_see_all():
     assert not three["more"]
     held = dict(items[0], group="held")
     assert one("needs", page(needs=[held]), NOW)["top"][0]["text"].endswith("after the freeze")
+
+
+# --- a file that can't be read is unknown, never empty or ok ------------------------------------
+
+def test_readable_follows_status_files_and_the_pages_own_read():
+    p = page(status_files=[{"path": "status/waiting.json", "readable": False, "written_at": None}])
+    assert run(("readable", [p, {}, "status/waiting.json"]),
+               ("readable", [p, {"status/waiting.json": {"readable": True, "written_at": at(1)}}, "status/waiting.json"]),
+               ("readable", [page(), {"status/agents.json": {"readable": False}}, "status/agents.json"]),
+               ("readable", [page(), {}, "status/agents.json"]),
+               ("readable", [page(), {}, None])) == [False, True, False, True, True]
+
+
+def test_needs_you_is_unknown_when_waiting_json_cant_be_read():
+    items = [{"group": "doable", "number": "R-1", "icon": "approve", "short": "x", "since": at(1), "factory": "development", "command": "show R-1"}]
+    p = page(needs=items, status_files=[{"path": "status/waiting.json", "readable": False, "written_at": None}])
+    n = one("needs", p, NOW, None, {})
+    assert n["unknown"] is True and n["count"] is None and n["all"] == []  # never "Nothing needs you"
+    assert one("needs", page(needs=items), NOW, None, {})["unknown"] is False
+    assert one("needs", page(needs=items), NOW, None, {"status/waiting.json": {"readable": False}})["unknown"] is True
+
+
+def test_latest_says_releases_are_unknown_when_releases_json_cant_be_read():
+    p = page(status_files=[{"path": "status/releases.json", "readable": False, "written_at": None}])
+    assert one("latest", p, NOW, None, {})["unknown"] is True
+    assert one("latest", page(), NOW, None, {})["unknown"] is False
+
+
+def test_orchestrator_block_follows_its_silence():
+    p = page(agents=[agent("orchestrator", "orchestrator", None, seen=27 * 60)])
+    orch = p["blocks"][-1]
+    assert one("blockState", orch, p, NOW, {})["key"] == "not_heard_from"
+    assert one("blockState", orch, page(agents=[agent("orchestrator", "orchestrator", None, seen=5)]), NOW, {})["key"] == "running"

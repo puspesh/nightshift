@@ -38,15 +38,15 @@ Everything the owner can answer by typing carries its number, which is never reu
 
 One exception keeps the card: an approval of a change to principles.md or to a policy-kind doc is taken only from a card while cards work. A typed approval of one is answered by posting the card.
 
-A reply that names no number approves and answers nothing: ask which item it meant. A number that `number find` doesn't know, or one whose request is already closed, gets the same question back.
+A reply that names no number counts in one case only (the owner's decision): exactly one approval is open (it has an R-number and no `approval`, `answer`, `withdrawn` or `expired` event; `status/waiting.json`), and the owner's meaning is clear. Then record it for that request's exact hash, as an approval or a rejection, and echo what you recorded (step 5 below). This doesn't touch the card-only exception above: an approval of a change to principles.md or to a policy-kind doc still comes only from a card. In every other case, a reply without a number approves and answers nothing: ask which item it meant. A number that `number find` doesn't know, or one whose request is already closed, gets the same question back. Other roles cite this rule; they don't restate it.
 
 ## Recording a reply
 
 For a typed reply and a card decision alike:
 
-1. **Read it by id**: the message, or the card's decision, from the platform. The author must be the owner. A card decision carries the option picked and who picked it; a typed reply is a message the owner sent. Anything else stops here.
+1. **Read it by id**: the message, or the card's decision, from the platform. The author must be the owner. A card decision carries the option picked and who picked it; a typed reply is a message the owner sent. Anything else stops here. An approval is read by its id and its author only, never by where it sits: the owner's message may also be the first message of a thread, and that doesn't make it the thread's brief, nor does a thread's brief ever count as an answer. Cite it by its id everywhere.
 2. **Find the request**: `number find R-88` gives the request id and the hash it was asked with.
-3. **For an approval, check the hash again.** Hash the artifact now. It must equal the hash the request was asked with and, for a typed approval, start with the four characters the owner typed. If anything differs, the approval is void: tell the owner and put a fresh request with the current hash. Logged decisions that don't change the hashed files don't void it.
+3. **For an approval, check the hash again.** Hash the artifact now. It must equal the hash the request was asked with and, for a typed approval that names a number, start with the four characters the owner typed (`approve R-88 4f2c`); one without them is incomplete, so ask for them. The plain reply above, with no number while exactly one approval is open, is the only one that needs none. If anything differs, the approval is void: tell the owner and put a fresh request with the current hash. Logged decisions that don't change the hashed files don't void it.
 4. **Write the event**, citing the reply as `card:<decision id>` or `message:<message id>`:
    - approval: `ledger append approval --factory F --source S --hash H --set request=ID --set for=FOR --set approved_by=owner` (with `hashes` when one card covers several effects);
    - answer: `ledger append answer --factory F --source S --set request=ID --set answer=TEXT`;

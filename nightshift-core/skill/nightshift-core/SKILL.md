@@ -42,7 +42,7 @@ Every agent, in every mode, uses the eight standard actions in [actions.md](acti
 
 ## Running ns.py
 
-Find the script by name, because the folders above the skill can carry ids:
+The script is always `scripts/ns.py` in the folder of the SKILL.md you read; use that path. Where the folder is depends on how the skill was installed: as a folder in project files, the project instructions or your brief name it; as an account skill, find it by name, because the folders above it can carry ids:
 
 ```
 ls ~/.claude/skills/*/*/nightshift-core/scripts/ns.py ~/.claude/skills/*/nightshift-core/scripts/ns.py 2>/dev/null

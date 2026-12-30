@@ -136,6 +136,13 @@ def serve(state, method: str, path: str, body):
         if sha not in repo["commits"]:
             return 404, {"message": "No commit found", "status": "404"}
         return 200, _commit_json(sha, repo["commits"][sha])
+    if method == "GET" and rest in ("/branches", "/pulls"):  # one page holds everything here
+        if int(query.get("page") or 1) > 1:
+            return 200, []
+        if rest == "/branches":
+            return 200, [{"name": b, "commit": {"sha": s}} for b, s in sorted(repo["branches"].items())]
+        return 200, [_pr_json(address, repo, pr) for _, pr in sorted(repo["prs"].items())
+                     if pr["state"] == query.get("state", "open")]
     if method == "POST" and rest == "/git/refs":
         name = body["ref"].removeprefix("refs/heads/")
         if name in repo["branches"]:

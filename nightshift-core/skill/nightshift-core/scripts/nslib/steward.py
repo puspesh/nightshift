@@ -44,8 +44,8 @@ And one with temporary factories (plan factory-end, "Temporary factories"):
   proposed. "Met since" is dated in ``_met_since``; the check carries it in
   its ``met_since`` so the next run knows when a goal was first seen met.
 
-And four with the full steward (plan steward-full, "New checks"): ``stale-docs``,
-``handovers``, ``tool-grants`` and ``plans-store``, below with their rules.
+And five with the full steward (plan steward-full, "New checks"): ``stale-docs``,
+``handovers``, ``tool-grants``, ``plans-store`` and ``cleanups``, below with their rules.
 
 Every check reads only through records, the ledger and the adapters, and
 names service roles, never providers, so it works the same for any factory.
@@ -64,7 +64,7 @@ from types import SimpleNamespace
 from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hashing, ledger, records
 
 CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements",
-          "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store")
+          "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store", "cleanups")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
 CLOSED = ("answer", "withdrawn", "expired")
@@ -975,6 +975,107 @@ def check_plans_store(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
+CLEANUP_AGE = timedelta(days=14)
+MAX_LISTED = 20
+
+
+def _open_task_keys(ctx, factory) -> list[str] | None:
+    """Lowercase keys an open task's branch or draft would carry: its id's ``<slug>-<row>`` (and the id).
+
+    None when the task store can't be read, so nothing is listed as unexplained by mistake."""
+    try:
+        _, call = adapter(ctx, "task_store", factory)
+        tasks = call(["list", "--factory", factory]).get("tasks") or []
+    except (NotEnabled, NsError, ImportError):
+        return None
+    keys = []
+    for t in tasks:
+        if t.get("stage") == "done" or not t.get("id"):
+            continue
+        tid = str(t["id"]).lower()
+        m = re.match(r"^([a-z0-9-]+)/v[0-9]+/(t[0-9.]+)$", tid)
+        keys += [tid] + ([f"{m.group(1)}-{m.group(2)}"] if m else [])
+    return keys
+
+
+def _named(name: str, keys: list[str]) -> bool:
+    low = str(name or "").lower()
+    return any(k in low for k in keys)
+
+
+def _default_tip(call, address):
+    """The default branch's tip sha (never listed as a cleanup), read only when an old branch is found."""
+    try:
+        return ((main_line(call(["commit-log", "--repo", address]).get("commits") or []) or [{}])[0]).get("sha")
+    except NsError:
+        return None
+
+
+def check_cleanups(ctx, ns, since):
+    """Branches and draft PRs older than 14 days with no open task naming them: one flag listing all.
+
+    Read through the code host's list_branches and list_drafts (and, once an old branch is found,
+    commit_log for the default branch's tip, which is never listed); the factory's base branches
+    aren't listed either.
+    Nothing is deleted: the orchestrator raises one owner to-do with the list (decision D1)."""
+    repos, notes = code_repos(ctx, ns)
+    if not repos:
+        return {"result": "skipped", "detail": "; ".join(notes) or "no factory declares a code host"}, [], {}
+    cutoff = ctx.now - CLEANUP_AGE
+    old, flags, seen, read = [], [], set(), 0
+    for r in repos:
+        if not r["address"]:
+            if ("no-address", r["repo"]) not in seen:
+                seen.add(("no-address", r["repo"]))
+                flags.append(_no_address("cleanups", r))
+            continue
+        if r["address"] in seen:
+            continue
+        seen.add(r["address"])
+        keys = _open_task_keys(ctx, r["factory"])
+        if keys is None:
+            notes.append(f"{r['factory']}: its task store can't be read, so {r['repo']} wasn't checked")
+            continue
+        _, call = adapter(ctx, "code_host", r["factory"])
+        keep = {b for b in _base_branches(_rules_or_none(ctx, r["factory"]) or {}).values()}
+        for op, argv in (("list_branches", ["list-branches"]), ("list_drafts", ["list-drafts"])):
+            try:
+                answer = call(argv + ["--repo", r["address"]])
+            except NotEnabled:
+                flags.append(_flag("cleanups", f"can't run: code host has no {op}",
+                                   f"old branches and drafts in {r['repo']} weren't listed", r["factory"]))
+                continue
+            except NsError as exc:
+                flags.append(_flag("cleanups", f"couldn't list {r['repo']}'s {op[5:]}", f"{exc.name}: {exc}",
+                                   r["factory"]))
+                continue
+            read += 1
+            if op == "list_branches":
+                found = [b for b in answer.get("branches") or []
+                         if b.get("last_commit_at") and b.get("name") not in keep
+                         and records.parse_time(b["last_commit_at"]) < cutoff and not _named(b.get("name"), keys)]
+                tip = _default_tip(call, r["address"]) if found else None
+                for b in found:
+                    if tip is None or b.get("sha") != tip:
+                        old.append((r, f"branch {b.get('name')} (last commit {b['last_commit_at']})"))
+            else:
+                for d in answer.get("drafts") or []:
+                    when = d.get("updated_at")
+                    if when and records.parse_time(when) < cutoff and not _named(d.get("branch"), keys):
+                        old.append((r, f"draft PR {d.get('number')} on {d.get('branch')} (updated {when})"))
+    if old:
+        factories = {r["factory"] for r, _ in old}
+        listed = [f"{r['repo']}: {what}" for r, what in old]
+        more = f"; and {len(listed) - MAX_LISTED} more" if len(listed) > MAX_LISTED else ""
+        flags.append(_flag("cleanups", f"{len(listed)} branch(es) and draft PR(s) older than 14 days with no open "
+                           f"task: {'; '.join(listed[:MAX_LISTED])}{more}. The owner deletes each by hand; "
+                           "no agent deletes them",
+                           "code host list_branches and list_drafts, against the open tasks in the task store",
+                           factories.pop() if len(factories) == 1 else None))
+    detail = f"{read} list(s) read" + (f"; {'; '.join(notes)}" if notes else "")
+    return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
+
+
 RUNNERS = {
     "commits": check_commits,
     "approvals": check_approvals,
@@ -988,6 +1089,7 @@ RUNNERS = {
     "handovers": check_handovers,
     "tool-grants": check_tool_grants,
     "plans-store": check_plans_store,
+    "cleanups": check_cleanups,
 }
 
 

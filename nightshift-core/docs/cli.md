@@ -82,7 +82,8 @@ Library calls other modules share, so there is one of each:
 | `flow`, `releases` | `nslib.flow`, `nslib.releases`; exit 9 until they are wired | S2 (status-generators T2 to T4) |
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
-| `report`, `plan graph` | none in core: exit 9 | stage 2 |
+| `report daily`, `report weekly` | `nslib.report`; exit 9 until daily-report T2 and T3 build them | S5 (daily-report T1 to T3) |
+| `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
 
@@ -347,6 +348,16 @@ Writer: orchestrator, before it writes an approval under the rule (after `plan c
 `rule suspend --rule AR-n --reason R --source S`
 Writer: orchestrator, on a bad outcome (a failed acceptance check on a plan approved under it, more than 2 review rounds on one of its tasks, a rollback of one of its effects, or the owner overturning one of its approvals); `--source` is that evidence, in the form `ledger append` takes. Sets the rule's `status` to `suspended` and writes a `rule` event with action `suspended`, `reason` and the source. It applies at once: later `rule check` runs exit 3. Result: `rule`, `event`. Exit 3 for another role or a rule that isn't `active`; 4 if there is no such rule. Lifting a suspension is a change the owner approves (action `changed`); the owner's revoke is recorded by the orchestrator at once, citing the owner's card or message (action `revoked`).
 
+### report (S5)
+
+The daily report and the weekly review: docs/formats.md, "Daily report and weekly review". Both read only records already written and write only their own file; the orchestrator posts the file as written.
+
+`report daily [--date D]`
+Writer: steward. Exit 9 until daily-report T2 builds it. Writes `reports/<D>.md` for the day D (yyyy-mm-dd, default today in the project's time zone); a later run the same day writes `reports/<D>-2.md`, `-3.md` and so on, never overwriting, and the newest is the one posted. The front matter and the seven parts follow `schemas/records/daily-report.json`: Needs you from `status/waiting.json` and `requests/` (never cut), Done from the ledger since `since`, At risk or blocked from the leads' status files, `status/flow.json` and the steward's flags, Bottleneck from flow.json, Goals from the leads' goal readings, Next from `status/schedules.json` and ready tasks, and the Health line from the status files' ages and `steward/latest.json`. Outside Needs you it keeps to 15 lines, cutting Goals to off-track ones first and then Done, and counts what it cut. Result: `path`, `date`, `shown`, `lines`, `cut` (how many lines each part lost). Exit 2 for a date that isn't yyyy-mm-dd.
+
+`report weekly [--week W]`
+Writer: steward. Exit 9 until daily-report T3 builds it. Writes `reviews/<W>.md` for the ISO week W (`yyyy-Www`, default the week that ended last, in the project's time zone), following `schemas/records/weekly-review.json`: Needs you with every open request marked "whenever" (never cut), then Goals, Expired and parked, and Rules that keep being broken, from the week's records. A later run for the same week writes `reviews/<W>-2.md` and so on, never overwriting. Result: `path`, `week`, `shown`, `lines`. Exit 2 for a week that isn't `yyyy-Www`.
+
 ### Stage 2 (exit 9 in the core)
 
-`report` (daily report, weekly review), `plan graph`. They are listed so nobody builds them under another name.
+`plan graph`. It is listed so nobody builds it under another name.

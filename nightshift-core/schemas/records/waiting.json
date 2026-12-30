@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/waiting.json",
+  "title": "Waiting on the owner (status/waiting.json)",
+  "description": "Rebuilt from requests and the ledger, so a compacted orchestrator can't renumber anything.",
+  "x-path": "status/waiting.json",
+  "x-writer": "the orchestrator",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "$ref": "common.json#/$defs/number"
+          },
+          "request": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "kind": {
+            "enum": [
+              "question",
+              "todo",
+              "fyi",
+              "approval",
+              "lesson"
+            ]
+          },
+          "for": {
+            "$ref": "common.json#/$defs/approval_for"
+          },
+          "factory": {
+            "$ref": "common.json#/$defs/factory"
+          },
+          "short": {
+            "$ref": "common.json#/$defs/short"
+          },
+          "since": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "unblocks": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/task_id"
+            }
+          },
+          "blocks_incident": {
+            "type": "boolean"
+          },
+          "held_by_freeze": {
+            "type": "boolean"
+          },
+          "card": {
+            "type": "string"
+          },
+          "expires_at": {
+            "$ref": "common.json#/$defs/timestamp"
+          }
+        },
+        "required": [
+          "number",
+          "request",
+          "kind",
+          "factory",
+          "short",
+          "since",
+          "unblocks",
+          "blocks_incident",
+          "held_by_freeze"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "approval"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "for"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "plan_prs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "factory": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "pr": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "since": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "request": {
+            "$ref": "common.json#/$defs/id"
+          }
+        },
+        "required": [
+          "factory",
+          "pr",
+          "since"
+        ]
+      }
+    },
+    "pending_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "effect_id": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "factory": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "next_check_at": {
+            "$ref": "common.json#/$defs/timestamp"
+          }
+        },
+        "required": [
+          "effect_id",
+          "factory",
+          "next_check_at"
+        ]
+      }
+    },
+    "queued": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "factory": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "cap": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "since": {
+            "$ref": "common.json#/$defs/timestamp"
+          }
+        },
+        "required": [
+          "request",
+          "factory",
+          "cap"
+        ]
+      },
+      "description": "Items held because a cap was reached."
+    }
+  },
+  "required": [
+    "items",
+    "plan_prs",
+    "pending_checks",
+    "queued"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:06:00+08:00",
+      "items": [
+        {
+          "number": "R-91",
+          "request": "dev-lead-20261230T100211-a7k2",
+          "kind": "approval",
+          "for": "effect",
+          "factory": "development",
+          "short": "Approve env var for flags",
+          "since": "2026-12-30T10:03:00+08:00",
+          "unblocks": [
+            "pricing-toggle/v2/T4"
+          ],
+          "blocks_incident": false,
+          "held_by_freeze": false,
+          "expires_at": "2027-01-06T10:02:11+08:00"
+        }
+      ],
+      "plan_prs": [],
+      "pending_checks": [],
+      "queued": []
+    }
+  ]
+}

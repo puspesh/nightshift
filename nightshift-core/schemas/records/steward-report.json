@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/steward-report.json",
+  "title": "Steward report",
+  "description": "One report per steward run (markdown), plus the latest as steward/latest.json with the same fields.",
+  "x-path": "steward/<date>.md, steward/latest.json",
+  "x-writer": "the steward",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "run_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "flag",
+              "skipped",
+              "error"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "result"
+        ]
+      }
+    },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "check": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "what": {
+            "type": "string"
+          },
+          "factory": {
+            "$ref": "common.json#/$defs/factory"
+          },
+          "request": {
+            "$ref": "common.json#/$defs/id"
+          }
+        },
+        "required": [
+          "check",
+          "what"
+        ]
+      }
+    },
+    "proposals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string"
+          },
+          "intake": {
+            "$ref": "common.json#/$defs/id"
+          }
+        },
+        "required": [
+          "what"
+        ]
+      },
+      "description": "Empty in the core; proposals come with stage 2."
+    },
+    "counts_per_action": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "description": "Verified runs in a row per action name."
+    }
+  },
+  "required": [
+    "id",
+    "run_at",
+    "checks",
+    "flags",
+    "proposals",
+    "counts_per_action"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-31T07:02:00+08:00",
+      "id": "steward-20261231T070000-s9d8",
+      "run_at": "2026-12-31T07:00:00+08:00",
+      "checks": [
+        {
+          "check": "merges_vs_ledger",
+          "result": "pass"
+        },
+        {
+          "check": "checkpoint_size",
+          "result": "flag",
+          "detail": "agents/dev-lead/state.md is 4.6 KB"
+        }
+      ],
+      "flags": [
+        {
+          "check": "checkpoint_size",
+          "what": "dev-lead checkpoint over 4 KB",
+          "factory": "development",
+          "request": "steward-20261231T070130-f2g3"
+        }
+      ],
+      "proposals": [],
+      "counts_per_action": {
+        "merge_code_pr": 2
+      }
+    }
+  ]
+}

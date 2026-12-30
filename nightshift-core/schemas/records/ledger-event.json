@@ -1,0 +1,339 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/ledger-event.json",
+  "title": "Ledger event",
+  "description": "One file per event, never edited, moved or deleted. Who writes it: the orchestrator writes approvals, answers, asked, changes, hand-offs, withdrawals and expiries; the agent doing an effect writes its intent and done; the checking agent writes the check.",
+  "x-path": "ledger/<yyyy-mm>/<id>.md",
+  "x-writer": "whoever the event is about",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "asked"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "number",
+          "request"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "approval"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "for",
+          "request",
+          "approved_by"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "answer"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "request",
+          "answer"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "withdrawn",
+              "expired"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "request",
+          "reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "change"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "change"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "hand-off"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "intake",
+          "to_factory"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "intent",
+              "done",
+              "done-by-owner",
+              "verified",
+              "failed",
+              "unverifiable",
+              "pending-check"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "effect_type",
+          "effect_key",
+          "effect_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "intent"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "approval"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "done",
+              "done-by-owner"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "evidence"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "verified",
+              "failed",
+              "unverifiable",
+              "pending-check"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "checker",
+          "evidence"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "pending-check"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "next_check_at"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "kind": {
+      "enum": [
+        "approval",
+        "asked",
+        "answer",
+        "change",
+        "hand-off",
+        "withdrawn",
+        "expired",
+        "intent",
+        "done",
+        "done-by-owner",
+        "verified",
+        "failed",
+        "unverifiable",
+        "pending-check"
+      ]
+    },
+    "by": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory"
+    },
+    "source": {
+      "$ref": "common.json#/$defs/source"
+    },
+    "hash": {
+      "$ref": "common.json#/$defs/hash"
+    },
+    "policy_hash": {
+      "$ref": "common.json#/$defs/hash"
+    },
+    "short": {
+      "$ref": "common.json#/$defs/short"
+    },
+    "request": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "number": {
+      "$ref": "common.json#/$defs/number"
+    },
+    "card": {
+      "type": "string",
+      "description": "Decision card id, for asked events posted as a card."
+    },
+    "for": {
+      "$ref": "common.json#/$defs/approval_for"
+    },
+    "hashes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "effect": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "hash": {
+            "$ref": "common.json#/$defs/hash"
+          }
+        },
+        "required": [
+          "effect",
+          "hash"
+        ]
+      }
+    },
+    "approved_by": {
+      "type": "string",
+      "description": "owner, or a rule id such as AR-1 (stage 2)."
+    },
+    "answer": {
+      "type": "string",
+      "description": "The answer, for answer events."
+    },
+    "change": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "intake": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "to_factory": {
+      "$ref": "common.json#/$defs/name"
+    },
+    "effect_type": {
+      "$ref": "common.json#/$defs/name"
+    },
+    "effect_key": {
+      "type": "string"
+    },
+    "effect_id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "approval": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "evidence": {
+      "$ref": "common.json#/$defs/evidence"
+    },
+    "checker": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "next_check_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "by",
+    "factory",
+    "source",
+    "hash",
+    "policy_hash"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T14:22:40+08:00",
+      "id": "dev-lead-20261230T142240-t6y3",
+      "kind": "intent",
+      "by": "dev-lead",
+      "factory": "development",
+      "source": {
+        "kind": "pr",
+        "pr": 42,
+        "commit": "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
+      },
+      "hash": "9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d",
+      "policy_hash": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f",
+      "effect_type": "merge_code_pr",
+      "effect_key": "pr-42-9f8e7d6",
+      "effect_id": "dev-lead-20261230T142240-t6y3",
+      "approval": "orchestrator-20261230T141900-x2z4"
+    }
+  ]
+}

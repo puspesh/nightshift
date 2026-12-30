@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/role.json",
+  "title": "Role file",
+  "description": "What one role does. Generic roles live in the core skill; a factory type's role extends one by adding only its own lines.",
+  "x-path": "type/roles/<role>.md (core: skill/roles/<role>.md)",
+  "x-writer": "the type's author; changed only through /factory",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "role": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "extends": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "purpose": {
+      "type": "string"
+    },
+    "inputs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/name"
+      }
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "may_decide": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "asks_when": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reports": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "role",
+    "purpose",
+    "inputs",
+    "tools",
+    "checks",
+    "may_decide",
+    "asks_when",
+    "reports"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T09:00:00+08:00",
+      "role": "dev-lead",
+      "extends": "lead",
+      "purpose": "Plans and runs development work in its area",
+      "inputs": [
+        "intake items of kind change-request"
+      ],
+      "tools": [
+        "code_host",
+        "task_store"
+      ],
+      "checks": [
+        "acceptance checks frozen per plan version"
+      ],
+      "may_decide": [
+        "minor technical decisions, logged in decisions.md"
+      ],
+      "asks_when": [
+        "product decisions",
+        "anything outside the envelope"
+      ],
+      "reports": [
+        "run record",
+        "status.json"
+      ]
+    }
+  ]
+}

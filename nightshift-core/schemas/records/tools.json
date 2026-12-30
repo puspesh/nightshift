@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/tools.json",
+  "title": "Tools (status/tools.json)",
+  "description": "Each tool's last success and last error. The relay, triage and alert-test fields are filled once those exist (stage 2); the core writes tools only.",
+  "x-path": "status/tools.json",
+  "x-writer": "the orchestrator",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "role": {
+            "type": "string",
+            "description": "The service role it serves, e.g. code_host, task_store."
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "$ref": "common.json#/$defs/timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_error_at": {
+            "anyOf": [
+              {
+                "$ref": "common.json#/$defs/timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "last_success_at",
+          "last_error_at",
+          "last_error"
+        ]
+      }
+    },
+    "relay": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "enum": [
+            "up",
+            "down",
+            "unknown"
+          ]
+        },
+        "response_ms": {
+          "type": "integer"
+        },
+        "checked_at": {
+          "$ref": "common.json#/$defs/timestamp"
+        },
+        "fires_this_hour": {
+          "type": "object",
+          "properties": {
+            "alert_task": {
+              "type": "integer"
+            },
+            "account": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "required": [
+        "state",
+        "checked_at"
+      ]
+    },
+    "triage": {
+      "type": "object",
+      "properties": {
+        "running": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "run_today": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "running",
+        "run_today"
+      ]
+    },
+    "last_alert_test": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "common.json#/$defs/timestamp"
+        },
+        "result": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "event": {
+          "$ref": "common.json#/$defs/id"
+        }
+      },
+      "required": [
+        "at",
+        "result",
+        "event"
+      ]
+    }
+  },
+  "required": [
+    "tools"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:06:00+08:00",
+      "tools": [
+        {
+          "name": "github",
+          "role": "code_host",
+          "last_success_at": "2026-12-30T16:00:00+08:00",
+          "last_error_at": null,
+          "last_error": null
+        },
+        {
+          "name": "task_files",
+          "role": "task_store",
+          "last_success_at": "2026-12-30T16:01:00+08:00",
+          "last_error_at": null,
+          "last_error": null
+        }
+      ]
+    }
+  ]
+}

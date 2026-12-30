@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/agents.json",
+  "title": "Agents (status/agents.json)",
+  "description": "Every agent the orchestrator started, by role. Messages go to the thread id. Standing threads are listed but not counted against threads_max.",
+  "x-path": "status/agents.json",
+  "x-writer": "the orchestrator",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "common.json#/$defs/role"
+          },
+          "factory": {
+            "$ref": "common.json#/$defs/factory"
+          },
+          "area": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "thread": {
+            "$ref": "common.json#/$defs/thread"
+          },
+          "model": {
+            "type": "string"
+          },
+          "lead_number": {
+            "$ref": "common.json#/$defs/lead_number"
+          },
+          "standing": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "waiting",
+              "blocked",
+              "idle",
+              "paused",
+              "stale",
+              "archived"
+            ]
+          },
+          "started_at": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "last_seen": {
+            "$ref": "common.json#/$defs/timestamp"
+          }
+        },
+        "required": [
+          "role",
+          "factory",
+          "thread",
+          "model",
+          "standing",
+          "state",
+          "last_seen"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "role": {
+                  "pattern": "lead$"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "lead_number"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "agents"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:06:00+08:00",
+      "agents": [
+        {
+          "role": "dev-lead",
+          "factory": "development",
+          "area": "main",
+          "thread": "cmsg_01ExampleThreadId",
+          "model": "opus",
+          "lead_number": 1,
+          "standing": true,
+          "state": "running",
+          "last_seen": "2026-12-30T16:05:00+08:00"
+        },
+        {
+          "role": "steward",
+          "factory": null,
+          "thread": "cmsg_01ExampleStewardId",
+          "model": "sonnet",
+          "standing": true,
+          "state": "idle",
+          "last_seen": "2026-12-30T07:05:00+08:00"
+        }
+      ]
+    }
+  ]
+}

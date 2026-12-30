@@ -1,0 +1,197 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/change.json",
+  "title": "Change",
+  "description": "One file per setup or config change, written by the /factory command (proposal), then the validator, then the orchestrator as it applies.",
+  "x-path": "factories/<name>/changes/<id>.md, or changes/<id>.md for a project-level change (init, all pause, nightshift.yaml, principles.md, rules/)",
+  "x-writer": "the orchestrator (the validator thread writes the validator block)",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "approved",
+              "applying",
+              "active"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "validator"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "approved",
+              "applying",
+              "active"
+            ]
+          },
+          "class": {
+            "const": "loosen"
+          }
+        },
+        "required": [
+          "class"
+        ]
+      },
+      "then": {
+        "required": [
+          "approval"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "short": {
+      "$ref": "common.json#/$defs/short"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory"
+    },
+    "command": {
+      "type": "string",
+      "description": "The command text as typed, e.g. /factory development raise worker limit to 4."
+    },
+    "requested_by": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "diff": {
+      "type": "string",
+      "description": "Diff of the effective rules (type plus overrides), before and after."
+    },
+    "class": {
+      "enum": [
+        "tighten",
+        "loosen"
+      ]
+    },
+    "class_rule": {
+      "type": "string",
+      "description": "The fixed-list item that decided the class, or 'unlisted' (which means loosen)."
+    },
+    "hash": {
+      "$ref": "common.json#/$defs/hash"
+    },
+    "validator": {
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "boolean"
+        },
+        "run": {
+          "$ref": "common.json#/$defs/id"
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "passed",
+        "output"
+      ]
+    },
+    "status": {
+      "enum": [
+        "proposed",
+        "approved",
+        "applying",
+        "active",
+        "rolled-back",
+        "rejected",
+        "expired"
+      ]
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string"
+          },
+          "done_at": {
+            "anyOf": [
+              {
+                "$ref": "common.json#/$defs/timestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "step",
+          "done_at"
+        ]
+      },
+      "description": "The apply checklist; each step safe to repeat."
+    },
+    "approval": {
+      "$ref": "common.json#/$defs/id"
+    }
+  },
+  "required": [
+    "id",
+    "short",
+    "factory",
+    "command",
+    "diff",
+    "class",
+    "class_rule",
+    "hash",
+    "status",
+    "steps"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T11:40:00+08:00",
+      "id": "orchestrator-20261230T114000-m2p9",
+      "short": "Dev worker limit 3 to 4",
+      "factory": "development",
+      "command": "/factory development raise worker limit to 4",
+      "requested_by": "orchestrator",
+      "diff": "limits.workers: 3 -> 4",
+      "class": "loosen",
+      "class_rule": "a higher cap",
+      "hash": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
+      "validator": {
+        "passed": true,
+        "run": "validator-20261230T114130-q8r1",
+        "output": "12 rules checked, 0 failed"
+      },
+      "status": "approved",
+      "steps": [
+        {
+          "step": "write factory.yaml",
+          "done_at": null
+        },
+        {
+          "step": "render POLICY.md",
+          "done_at": null
+        },
+        {
+          "step": "ledger event with approved files",
+          "done_at": null
+        }
+      ],
+      "approval": "orchestrator-20261230T120512-c4d1"
+    }
+  ]
+}

@@ -1,0 +1,353 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/status.json",
+  "title": "Factory status (status.json)",
+  "description": "Per area, written by its lead after every change. status-<area>.json when a factory has several areas.",
+  "x-path": "factories/<name>/status.json (status-<area>.json)",
+  "x-writer": "the area's lead",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "factory": {
+      "$ref": "common.json#/$defs/name"
+    },
+    "area": {
+      "$ref": "common.json#/$defs/name"
+    },
+    "lead_number": {
+      "$ref": "common.json#/$defs/lead_number"
+    },
+    "state": {
+      "enum": [
+        "running",
+        "idle",
+        "paused",
+        "blocked",
+        "incident",
+        "setup",
+        "ended"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "One line on why the factory is in its state."
+    },
+    "current_task": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/task_id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "taken": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "intake": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "decision": {
+            "enum": [
+              "taken",
+              "rejected"
+            ]
+          },
+          "at": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "intake",
+          "decision",
+          "at"
+        ]
+      }
+    },
+    "plans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "waiting",
+              "approved",
+              "running",
+              "done",
+              "superseded",
+              "parked"
+            ]
+          }
+        },
+        "required": [
+          "slug",
+          "version",
+          "status"
+        ]
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "common.json#/$defs/task_id"
+          },
+          "stage": {
+            "$ref": "common.json#/$defs/task_stage"
+          },
+          "stage_since": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "blocked": {
+            "type": "boolean"
+          },
+          "waits_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "stage",
+          "stage_since"
+        ]
+      }
+    },
+    "last_runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "run": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "result": {
+            "type": "string"
+          },
+          "at": {
+            "$ref": "common.json#/$defs/timestamp"
+          }
+        },
+        "required": [
+          "run",
+          "at"
+        ]
+      }
+    },
+    "goals": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "target": {
+            "type": "number"
+          },
+          "pace_needed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "measured_at": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal",
+          "value",
+          "target",
+          "measured_at",
+          "source"
+        ]
+      }
+    },
+    "pending_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "effect_id": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "next_check_at": {
+            "$ref": "common.json#/$defs/timestamp"
+          }
+        },
+        "required": [
+          "effect_id",
+          "next_check_at"
+        ]
+      }
+    },
+    "open_requests": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/id"
+      }
+    },
+    "readings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "disk": {
+            "type": "number"
+          },
+          "memory": {
+            "type": "number"
+          },
+          "cpu": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "at"
+        ]
+      },
+      "maxItems": 24,
+      "description": "Newest 24 samples from the agent's own machine; older ones dropped."
+    },
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "common.json#/$defs/role"
+          },
+          "state": {
+            "type": "string"
+          },
+          "now": {
+            "type": "string"
+          },
+          "last_seen": {
+            "$ref": "common.json#/$defs/timestamp"
+          }
+        },
+        "required": [
+          "role",
+          "state",
+          "last_seen"
+        ]
+      },
+      "description": "One row per worker and reviewer under the lead."
+    }
+  },
+  "required": [
+    "factory",
+    "lead_number",
+    "state",
+    "reason",
+    "current_task",
+    "taken",
+    "plans",
+    "tasks",
+    "last_runs",
+    "goals",
+    "pending_checks",
+    "open_requests"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:05:00+08:00",
+      "factory": "development",
+      "area": "main",
+      "lead_number": 1,
+      "state": "running",
+      "reason": "2 tasks in build",
+      "current_task": "pricing-toggle/v2/T2",
+      "taken": [
+        {
+          "intake": "orchestrator-20261230T095900-r5t6",
+          "decision": "taken",
+          "at": "2026-12-30T10:00:00+08:00"
+        }
+      ],
+      "plans": [
+        {
+          "slug": "pricing-toggle",
+          "version": 2,
+          "status": "running"
+        }
+      ],
+      "tasks": [
+        {
+          "id": "pricing-toggle/v2/T2",
+          "stage": "build",
+          "stage_since": "2026-12-30T11:10:00+08:00",
+          "blocked": false
+        }
+      ],
+      "last_runs": [
+        {
+          "run": "dev-lead-20261229T090000-z1x2",
+          "result": "done",
+          "at": "2026-12-29T17:00:00+08:00"
+        }
+      ],
+      "goals": [
+        {
+          "goal": "G1",
+          "value": 3,
+          "target": 4,
+          "pace_needed": 4,
+          "measured_at": "2026-12-30T16:00:00+08:00",
+          "source": "task store"
+        }
+      ],
+      "pending_checks": [],
+      "open_requests": [
+        "dev-lead-20261230T100211-a7k2"
+      ],
+      "agents": [
+        {
+          "role": "coder-1",
+          "state": "running",
+          "now": "T2 toggle UI",
+          "last_seen": "2026-12-30T16:00:00+08:00"
+        }
+      ]
+    }
+  ]
+}

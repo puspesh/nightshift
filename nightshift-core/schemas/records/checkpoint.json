@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/checkpoint.json",
+  "title": "Checkpoint",
+  "description": "A long-running role's memory, written by the agent that currently holds the role. Under 4 KB. Pointers by id only, no copies of other files, no credentials. The files of record win where they disagree.",
+  "x-path": "agents/<role>/state.md",
+  "x-writer": "the agent that currently holds the role",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "role": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "agent": {
+      "$ref": "common.json#/$defs/thread"
+    },
+    "lead_number": {
+      "$ref": "common.json#/$defs/lead_number"
+    },
+    "last_event": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "opening": {
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "done_when": {
+          "type": "string"
+        },
+        "verify_first": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "waiting_on": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "corrections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "goal",
+        "scope",
+        "done_when",
+        "verify_first",
+        "waiting_on",
+        "corrections"
+      ],
+      "description": "The decision the agent faces when it resumes."
+    },
+    "pointers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Ids of plans, requests, run records, decisions and ledger events in play."
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "What no file holds yet, such as a tool call with no result. Never filled in with a guess."
+    }
+  },
+  "required": [
+    "role",
+    "agent",
+    "last_event",
+    "opening",
+    "pointers",
+    "unresolved"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:10:00+08:00",
+      "role": "dev-lead",
+      "agent": "cmsg_01ExampleThreadId",
+      "lead_number": 1,
+      "last_event": "dev-lead-20261230T142240-t6y3",
+      "opening": {
+        "goal": "Ship the pricing toggle (G1)",
+        "scope": "docs/plans/pricing-toggle, web/pricing",
+        "done_when": "merge check passed",
+        "verify_first": [
+          "PR #42 merged commit equals the reviewed commit"
+        ],
+        "waiting_on": [
+          "R-91"
+        ],
+        "corrections": []
+      },
+      "pointers": [
+        "pricing-toggle/v2",
+        "dev-lead-20261230T100000-k3fq",
+        "dev-lead-20261230T100211-a7k2"
+      ],
+      "unresolved": []
+    }
+  ]
+}

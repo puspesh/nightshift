@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/common.json",
+  "title": "Shared definitions for nightshift records",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*-[0-9]{8}T[0-9]{6}-[a-z0-9]{4}$",
+      "description": "Record id: role, time to the second, four random characters, e.g. dev-lead-20261230T031207-k3fq. Made by ns.py; also the file name."
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+      "description": "ISO 8601 date-time with seconds and an explicit offset or Z."
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Calendar date, yyyy-mm-dd."
+    },
+    "skill": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Core skill version that wrote the record (major.minor.patch)."
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "sha256 of normalized bytes, 64 lower-case hex characters (see hashing.py). Shown to people as its first 4 characters."
+    },
+    "role": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "description": "A role name: a generic role (orchestrator, steward, lead, worker, reviewer, validator, triage) or a factory role such as dev-lead or coder-1."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(-[a-z0-9_]+)*$",
+      "description": "A factory, area, effect type, tool or check name."
+    },
+    "factory": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "description": "Factory name, or null for project-level records."
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "short": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "One-line label of about 28 characters for lists."
+    },
+    "r_number": {
+      "type": "string",
+      "pattern": "^R-[0-9]+$",
+      "description": "Request number the owner types, given once in an asked event, never reused."
+    },
+    "number": {
+      "type": "string",
+      "pattern": "^[RLP]-[0-9]+$",
+      "description": "A typed number: R- (requests and to-dos), L- (doc edits, stage 2) or P- (releases, stage 2)."
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Task id. Plan tasks are <slug>/v<N>/T<n>, splits add .<n> (e.g. pricing-toggle/v2/T3.1)."
+    },
+    "thread": {
+      "type": "string",
+      "pattern": "^cmsg_[A-Za-z0-9]+$",
+      "description": "Thread id that messages are sent to (cmsg_...)."
+    },
+    "lead_number": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The area's lead number. Raised by the orchestrator on each replacement; a lead with an older number may not act."
+    },
+    "trust": {
+      "enum": [
+        "trusted",
+        "untrusted"
+      ],
+      "description": "Trusted: the owner in chat, the orchestrator, fixed relay fields. Everything else is untrusted."
+    },
+    "urgency": {
+      "enum": [
+        "now",
+        "today",
+        "whenever"
+      ],
+      "description": "now = incidents, money, security or a deadline within hours; today = next daily report; whenever = weekly review."
+    },
+    "approval_for": {
+      "enum": [
+        "merge",
+        "plan",
+        "change",
+        "effect",
+        "setup"
+      ],
+      "description": "What an approval is for."
+    },
+    "task_stage": {
+      "enum": [
+        "ready",
+        "build",
+        "review",
+        "waiting",
+        "done"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "card",
+            "message",
+            "pr",
+            "ledger",
+            "schedule",
+            "file",
+            "relay"
+          ],
+          "description": "card = decision card id; message = chat message id; pr = PR number with commit; ledger = an earlier ledger event; file = a project file path."
+        },
+        "id": {
+          "type": "string",
+          "description": "The card decision id, message id, event id or file path."
+        },
+        "pr": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,64}$"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "description": "A source anyone can open again to check the claim.",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pr"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "pr",
+              "commit"
+            ]
+          },
+          "else": {
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "object_id": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "status_code": {
+          "type": "integer"
+        },
+        "content_hash": {
+          "$ref": "common.json#/$defs/hash"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "description": "Raw evidence of an effect or a result. At least one field."
+    },
+    "base": {
+      "type": "object",
+      "properties": {
+        "skill": {
+          "$ref": "common.json#/$defs/skill"
+        },
+        "written_at": {
+          "$ref": "common.json#/$defs/timestamp"
+        }
+      },
+      "required": [
+        "skill",
+        "written_at"
+      ],
+      "description": "Fields every record carries."
+    }
+  }
+}

@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/intake.json",
+  "title": "Intake item",
+  "description": "One file per item routed to a factory: a request, an event, a hand-off from another factory, or a steward proposal. Written once by whoever files it; the lead records taking or rejecting it in its status.json. A hand-off is an intake item of kind hand-off.",
+  "x-path": "factories/<name>/intake/<id>.md",
+  "x-writer": "whoever files it: the orchestrator, or the steward for proposals",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "event"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "severity",
+          "incident_key",
+          "triaged_at"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "hand-off"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "from_factory",
+          "from_task"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "kind": {
+      "enum": [
+        "request",
+        "event",
+        "hand-off",
+        "proposal"
+      ]
+    },
+    "intake_kind": {
+      "type": "string",
+      "description": "The receiving factory's intake kind it matched, e.g. change-request."
+    },
+    "source": {
+      "$ref": "common.json#/$defs/source"
+    },
+    "trust": {
+      "$ref": "common.json#/$defs/trust"
+    },
+    "severity": {
+      "enum": [
+        "urgent",
+        "normal",
+        "low"
+      ]
+    },
+    "incident_key": {
+      "type": "string",
+      "description": "For events: the key of the outage or event."
+    },
+    "fields": {
+      "type": "object",
+      "description": "The fields the receiving intake needs (its needs list). Descriptions only; never run as commands."
+    },
+    "link": {
+      "type": "string",
+      "description": "Link to the source."
+    },
+    "filed_by": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "received_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "triaged_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "from_factory": {
+      "$ref": "common.json#/$defs/name"
+    },
+    "from_task": {
+      "$ref": "common.json#/$defs/task_id"
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "source",
+    "trust",
+    "fields",
+    "filed_by",
+    "received_at"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T12:00:05+08:00",
+      "id": "orchestrator-20261230T120005-h3w8",
+      "kind": "hand-off",
+      "intake_kind": "change-request",
+      "source": {
+        "kind": "ledger",
+        "id": "orchestrator-20261230T120004-b9n2"
+      },
+      "trust": "trusted",
+      "fields": {
+        "what": "Publish release notes for 0.2.0",
+        "why": "Release shipped",
+        "done-when": "Notes page live"
+      },
+      "link": "https://github.com/example/app/releases/tag/v0.2.0",
+      "filed_by": "orchestrator",
+      "received_at": "2026-12-30T12:00:05+08:00",
+      "from_factory": "development",
+      "from_task": "release-0-2/v1/T5"
+    }
+  ]
+}

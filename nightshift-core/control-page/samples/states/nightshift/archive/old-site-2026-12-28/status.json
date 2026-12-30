@@ -1,0 +1,24 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-28T10:10:00+08:00",
+  "factory": "old-site",
+  "lead_number": 1,
+  "state": "ended",
+  "reason": "Ended: replaced by the new site",
+  "current_task": null,
+  "taken": [],
+  "plans": [],
+  "tasks": [],
+  "last_runs": [
+    {
+      "run": "old-site-lead-20261229T161000Z-r0r1",
+      "result": "done",
+      "at": "2026-12-30T00:10:00+08:00"
+    }
+  ],
+  "goals": [],
+  "pending_checks": [],
+  "open_requests": [],
+  "readings": [],
+  "agents": []
+}

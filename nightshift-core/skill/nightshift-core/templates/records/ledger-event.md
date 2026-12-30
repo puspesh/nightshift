@@ -13,7 +13,7 @@ hash: null  # required; what this kind hashes (formats.md)
 policy_hash: null  # required; filled by ns.py from the policy in force
 short: null
 request: null  # required if kind is asked, approval, answer, withdrawn or expired
-number: null  # required if kind is asked; R-<n>
+number: null  # required if kind is asked (R-<n>, or L-<n> from the steward) or doc-edit (L-<n>)
 card: null  # decision card id, for asked events posted as a card
 for: null  # required if kind is approval; merge | plan | change | effect | setup
 hashes: []  # an approval under a rule must have them; each {effect: ..., hash: ...}, when one card covers several effects
@@ -31,7 +31,9 @@ evidence: null  # required if kind is done, done-by-owner, not-done or a check; 
 checker: null  # required if kind is verified, failed, unverifiable or pending-check
 next_check_at: null  # required if kind is pending-check
 reason: null  # required if kind is withdrawn or expired, or a rule event suspended or revoked
-action: null  # required if kind is announcement (sent | resent | ended) or rule (added | changed | suspended | revoked)
+action: null  # required if kind is announcement (sent | resent | ended), rule (added | changed | suspended | revoked) or doc-edit (accepted | rejected | reworded)
+old_hash: null  # required if kind is doc-edit: the hash of the old text (of the empty text for add)
+new_hash: null  # required if kind is doc-edit: the hash of the exact text to be written (of the empty text for retire)
 announcement: null  # required if kind is announcement; the announcement's id
 rule: null  # required if kind is rule; AR-<n>
 conditions: []  # an approval under a rule must have them; each {name, result: pass, evidence}, as rule check printed it

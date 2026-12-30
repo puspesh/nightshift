@@ -101,6 +101,16 @@ The steward generates both at the `daily_report` and `weekly_review` times (role
 - **A rerun the same day** (`reports/<date>-2.md` and later) is posted only when the owner asks for one. To make one, ask the steward to run the report again, then post the newest file it names (decision D2 of the daily-report plan).
 - **At a deadline**, check whether the question has reached the owner in a daily report with `nslib.report.shown_in(root, number)`. There is no command for it. It lists every one of the day's report files whose `shown` holds the number, `-2` and later included. A number listed there has reached the owner in a batch (actions.md, "At the deadline").
 
+### The control page
+
+The page in the skill's `control-page/` folder shows `status/page.json` and the files it names, read live as the viewer. It writes nothing, and it holds no controls: its buttons copy chat commands, and `show <id>` is answered as replies.md says.
+
+- **Publish** it as a private artifact, only once the skill version that holds it is approved and in use: never from a branch or a version still waiting. Then give the owner the link in one line. The owner opens it and presses "Allow" once, so the page can read `nightshift/`; that consent is the owner's, never yours or an agent's.
+- **Record** the artifact's id in `status/page.json` as `published.artifact`, the one field there you write by hand. `status rebuild` keeps it, and the page shows its own version from it.
+- **Republish** the same artifact, by the id in `published`, when a later approved skill version changes the page: never a second artifact.
+- **A new project**: `/factory init`'s apply step publishes the page the same way once a version with it is in use, and the owner allows it once.
+- Publishing gives the page to the owner alone. Sharing it further is the owner's to do.
+
 ### Starting agents
 
 Only you start threads. A lead asks with a request of kind `ask-orchestrator` that carries one brief per agent (`record check-brief` checks each).

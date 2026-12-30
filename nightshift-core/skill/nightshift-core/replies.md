@@ -35,6 +35,15 @@ Everything the owner can answer by typing carries its number, which is never reu
 | `R-89: <text>` | the answer to a question | an `answer` event with the text |
 | `done R-90` | the to-do is done | `effect done-by-owner` for an effect, else an `answer` event with `answer: done` |
 | `accept L-412`, `L-414: <new wording>` | doc edits | stage 2: reply that doc edits aren't enabled in this version |
+| `show R-88` | show that request again | nothing. An open request: put its card up again, the same request at the hash it was asked with, as a message if cards fail. A closed one: post the request (`record show ID`, after `number find R-88`) and the event that closed it |
+| `show P-45` | show that release | nothing. Post its entry from `status/releases.json`, or from its `numbered` event and the effect's events (`number find P-45`) once it has left that file |
+| `show agent <role>` | show that agent | nothing. Post its entry from `status/agents.json` and its last checkpoint line |
+| `show task <id>` | show that task | nothing. Post `tasks get <id>` from the factory's task store: its stage, flags and history |
+| `show incident <key>` | show that incident | nothing. Post the factory's status file lines that name the key and the open requests that unblock it |
+| `show report <date>` | show that day's daily report | nothing. Post the newest `reports/<date>*.md` as written, adding and cutting nothing |
+| `/factory <name> status` | show one factory in full | nothing (commands/factory.md, "/factory status") |
+
+`show` is how the owner, or the control page, brings an item back to chat: the page's buttons only copy these commands, and the owner pastes them. It reads records and writes none. Nothing is approved, answered or changed by `show`, nor from the page: an approval still needs the owner's own reply or card decision on the item shown, recorded as below. An id `show` doesn't know (no such number, role, task, key or report) gets that answer back, with the kinds it takes. L-numbers come with the lessons that name them (S10).
 
 One exception keeps the card: an approval of a change to principles.md or to a policy-kind doc is taken only from a card while cards work. A typed approval of one is answered by posting the card.
 

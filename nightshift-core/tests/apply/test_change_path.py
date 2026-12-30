@@ -267,3 +267,37 @@ def test_status_rebuild_keeps_a_paused_factory_off(files):
     sched = records.read_json(root / "status/schedules.json")["schedules"]
     assert all(not s["on"] for s in sched if s["factory"] == "dev")
     assert all(s["on"] for s in sched if s["role"] == "steward")
+
+
+def test_only_init_moves_a_file(files):
+    root = init_project(files)
+    new_factory(root, files)
+    victim = files.parent / "victim.txt"
+    victim.write_text("keep me\n")
+    req = write(files.parent / "mv.md", {"command": "/factory dev lower asks", "moves": {"x.md": "../../victim.txt"}},
+                block("factories/dev/factory.yaml", "factory: dev\nasks_per_day: 4\n"))
+    code, _ = run(root, "orchestrator", "change", "propose", "--factory", "dev", "--from", req)
+    assert code == 2
+    # A hand edit that adds moves after proposing breaks the hash, so it never applies either.
+    out = propose(root, files, "dev", "factory: dev\nasks_per_day: 4\n", "/factory dev lower asks", "mv2")
+    path = root / out["path"]
+    path.write_text(path.read_text().replace("status: proposed", 'moves:\n  x.md: "../../victim.txt"\nstatus: proposed'))
+    validate(root, out["id"])
+    code, _ = run(root, "orchestrator", "change", "apply", out["id"])
+    assert code == 3
+    assert victim.read_text() == "keep me\n"
+
+
+@pytest.mark.parametrize("edit", [("class: loosen", "class: tighten"), ("status: proposed", "status: applying")])
+def test_class_and_status_in_the_file_are_not_trusted(files, edit):
+    root = init_project(files)
+    new_factory(root, files)
+    out = propose(root, files, "dev", "factory: dev\nasks_per_day: 9\n", "/factory dev raise asks to 9", "cl")
+    assert out["class"] == "loosen"
+    if edit[0].startswith("class"):
+        validate(root, out["id"])
+    path = root / out["path"]
+    path.write_text(path.read_text().replace(*edit))
+    code, err = run(root, "orchestrator", "change", "apply", out["id"])
+    assert code == 3, err  # no validator output, or no approval for a loosening
+    assert "asks_per_day: 5" in (root / "factories/dev/factory.yaml").read_text()

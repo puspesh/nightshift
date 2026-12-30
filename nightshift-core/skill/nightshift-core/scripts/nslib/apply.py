@@ -380,12 +380,14 @@ def _base(root: Path, files: dict, factory: str | None) -> dict:
     return base
 
 
-def propose(ctx, factory: str | None, fields: dict, body: str) -> dict:
+def propose(ctx, factory: str | None, fields: dict, body: str, moves: dict | None = None) -> dict:
     """Write a change file from the command's input. Result: id, path, hash, class."""
     _orchestrator(ctx)
     root = Path(ctx.root)
     if not (root / "nightshift.yaml").is_file():
         raise NotFound("no nightshift.yaml: run /factory init first")
+    if "moves" in fields:
+        raise UsageError("moves is set only by init")
     command = str(fields.get("command") or "").strip()
     if not command:
         raise UsageError("a change needs command: the command text as typed")
@@ -439,8 +441,8 @@ def propose(ctx, factory: str | None, fields: dict, body: str) -> dict:
         if not files:
             raise UsageError("the change carries no files: put each new file in the body as a fenced block "
                              "with path=<path under nightshift/>")
-        if fields.get("moves"):
-            data["moves"] = fields["moves"]
+        if moves:
+            data["moves"] = moves
     data["base"] = _base(root, files, factory)
     data["hash"] = change_hash(data, files)
     data.update({"diff": "(computed below)", "class": "loosen", "class_rule": "unlisted", "status": "proposed",
@@ -504,9 +506,8 @@ def init(ctx, fields: dict, body: str) -> dict:
     # no steward, no schedules, no factories. The change carries it too, as its approved copy.
     _write_text(root / "nightshift.yaml", files["nightshift.yaml"])
     created.append("nightshift.yaml")
-    out = propose(ctx, None, {"command": "/factory init",
-                              "short": fields.get("short") or "Set up nightshift", "moves": moves},
-                  eff.files_to_body(files))
+    out = propose(ctx, None, {"command": "/factory init", "short": fields.get("short") or "Set up nightshift"},
+                  eff.files_to_body(files), moves=moves)
     return {"created": created, "change": out["id"], "hash": out["hash"], "short": out["short"],
             "class": out["class"], "diff": out["diff"]}
 
@@ -575,8 +576,13 @@ def _apply_files(root: Path, fields: dict, files: dict):
         _write_text(path, text)
 
 
+INIT_MOVES = {"principles.md": "../principles.md"}  # the one move there is: init takes principles.md in
+
+
 def _apply_moves(root: Path, fields: dict, cid: str):
     for rel, src in (fields.get("moves") or {}).items():
+        if not is_init(fields) or INIT_MOVES.get(rel) != src:
+            raise Refused(f"only init moves a file, and only {', '.join(INIT_MOVES.values())}: not {src}")
         old = (root / src).resolve()
         if old.is_file() and old != (root / rel).resolve():
             note = (f"Moved to nightshift/{rel} by /factory init (change {cid}). "
@@ -652,9 +658,19 @@ def apply(ctx, cid: str, did: str | None = None) -> dict:
         raise Refused(f"change {cid} is {fields['status']}")
     if change_hash(fields, files) != fields.get("hash"):
         raise Refused(f"change {cid} was edited after it was proposed (hash differs); propose it again")
-    if fields.get("status") == "proposed":
+    started = any(e.get("change") == cid for e in ledger.events(root, kind="change"))
+    if not started:
+        # Nothing is applied yet: check everything again, whatever the file's status and class say
+        # (neither is in the change's hash, so neither is trusted).
+        for rel, want in (fields.get("base") or {}).items():
+            now = _tree_hash(root / rel) if rel.endswith("/") else _file_hash(root / rel)
+            if now != want:
+                raise Refused(f"{rel} changed since this change was proposed; propose it again")
         _validator_ok(root, cid, fields, files)
-        if fields.get("class") == "loosen":
+        from . import classify
+        cls = classify.classify(root, cid)
+        fields["class"], fields["class_rule"] = cls["class"], cls["class_rule"]
+        if cls["class"] == "loosen":
             approval = _approval(root, fields)
             if not approval:
                 raise Refused(f"change {cid} is a loosening: it needs the owner's approval of hash "

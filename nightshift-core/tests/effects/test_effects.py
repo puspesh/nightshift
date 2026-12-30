@@ -55,7 +55,8 @@ def test_intent_refused_on_bad_approval(project, fake_adapter, over, reason):
         factory = over.pop("factory")
         a, _ = ledger.append(project.ctx("orchestrator"), "approval", factory=factory,
                              source={"kind": "card", "id": "d"}, hash=h,
-                             fields={"request": "r", "for": "effect", "approved_by": "owner"})
+                             fields={"request": "r", "for": "effect", "approved_by": "owner",
+                                     "policy_hash": HASH_A})
     else:
         a = project.approval(hash=h, **over)
     with pytest.raises(Refused) as e:
@@ -67,7 +68,8 @@ def test_intent_refused_on_bad_approval(project, fake_adapter, over, reason):
 def test_intent_refused_when_request_withdrawn(project, fake_adapter):
     a = project.approval()
     ledger.append(project.ctx("orchestrator"), "withdrawn", factory="dev", source={"kind": "file", "id": "r"},
-                  hash=HASH_A, fields={"request": "dev-lead-20261230T090000Z-req1", "reason": "plan changed"})
+                  hash=HASH_A, fields={"request": "dev-lead-20261230T090000Z-req1", "reason": "plan changed",
+                          "policy_hash": HASH_A})
     with pytest.raises(Refused, match="withdrawn"):
         intent_merge(project, a)
 

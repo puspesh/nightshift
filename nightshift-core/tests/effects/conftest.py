@@ -195,7 +195,8 @@ class Project:
         return Ctx(self.root, role)
 
     def approval(self, hash=HASH_A, **over):
-        fields = {"request": "dev-lead-20261230T090000Z-req1", "for": "effect", "approved_by": "owner"}
+        fields = {"request": "dev-lead-20261230T090000Z-req1", "for": "effect", "approved_by": "owner",
+                  "policy_hash": HASH_A}
         src = over.pop("source", {"kind": "card", "id": "decision-1"})
         role = over.pop("role", "orchestrator")
         fields.update(over)

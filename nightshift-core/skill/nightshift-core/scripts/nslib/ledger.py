@@ -222,6 +222,9 @@ def cli(argv, ctx) -> dict:
             raise Refused(f"{a.kind} events are written through 'effect', not 'ledger append'")
         if a.kind == "asked":
             raise Refused("asked events are written through 'number give', not 'ledger append'")
+        if a.kind == "rule":
+            raise Refused("rule events are written by 'change apply' (added, changed, revoked; S7 T3) and "
+                          "'rule suspend' (suspended), not 'ledger append': a rule is the owner's")
         records.need_role(ctx)
         if a.kind in ORCHESTRATOR_ONLY and records.role_kind(ctx.root, ctx.role) != "orchestrator":
             raise Refused(f"only the orchestrator writes {a.kind} events")

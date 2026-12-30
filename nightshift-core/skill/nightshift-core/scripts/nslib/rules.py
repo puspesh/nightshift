@@ -18,12 +18,12 @@ The readers are the ones other commands use: the task table through the task sto
 ``trust`` from the intake file, and models from status/agents.json.
 
 The reviewer condition (decision D1, its source settled as D2): each reviewer records its own verdict
-as a ``review`` ledger event (``ledger append review``) for the factory, the plan ``<slug>/v<N>`` and a
-hash of its frozen files. Only reviews of the request's factory, plan and frozen hashes count, and for
+as a ``review`` ledger event (``ledger append review``) for the factory, the plan ``<slug>/v<N>`` and the
+hash of the whole frozen folder (``ns.py hash --tree``: design.md, work-plan.md and decisions.md). Only reviews of the request's factory, plan and frozen hashes count, and for
 each role only its latest one, so a pass followed by a fail is a fail. The first role whose latest
 review passes is the plan's own reviewer; any other is a fresh reviewer. Each must be a reviewer of
 the factory in status/agents.json (ended agents included), and a fresh reviewer's model must differ
-from both the lead's (design.md's ``lead``) and the plan reviewer's.
+from both the lead's (the role that wrote the request, a lead of the factory) and the plan reviewer's.
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from . import CheckFailed, NotFound, Refused, UsageError, hashing, records
 
 RULE_ID = re.compile(r"^AR-[1-9][0-9]*$")
 SIZES = ("S", "M", "L")
+ENVELOPE_KEYS = ("threads_at_once", "threads_per_day", "review_rounds", "deadline", "largest_plan")
 KINDS = ("max_size", "touches_only", "no_new_effect_types", "inside_envelope", "trusted_input")
 EXCLUSIONS = ("plan_only", "no_product_decision", "no_policy_change", "trusted_input", "inside_envelope")
 
@@ -77,6 +78,9 @@ def standing(root, rule_id: str, text: str | None = None) -> tuple[dict | None, 
     ev = evs[-1]
     if ev.get("action") not in ("added", "changed"):
         return ev, f"{rule_id} was {ev.get('action')} by ledger event {ev.get('id')}"
+    if ev.get("change") in [e.get("change") for e in evs[:-1]]:
+        return ev, (f"ledger event {ev.get('id')} cites change {ev.get('change')}, which an earlier rule event "
+                    f"already cited: lifting a suspension takes a new change the owner approves")
     try:
         change, _, files, _ = effective.read_change(root, str(ev.get("change") or ""))
     except Exception:
@@ -121,11 +125,12 @@ def _run_records(root, factory: str, plan: str) -> list[dict]:
     for p in sorted(runs.glob("*/*.md")) if runs.is_dir() else []:
         try:
             fields, _ = records.read(p)
-        except Exception:  # an unreadable run record names no review and no input
+        except Exception:  # it might be this plan's: trusted_input fails on it
+            out.append({"unreadable": p.name})
             continue
         if fields.get("plan") == plan:
             out.append(fields)
-    return sorted(out, key=lambda f: str(f.get("written_at") or ""))
+    return sorted(out, key=lambda f: (0 if "unreadable" in f else 1, str(f.get("written_at") or "")))
 
 
 def _agent(root, role):
@@ -178,6 +183,9 @@ def _no_new_effect_types(value, plan):
 def _inside_envelope(value, plan):
     from . import plans
     env = plan["rules"].get("envelope") if isinstance(plan["rules"].get("envelope"), dict) else {}
+    unset = [k for k in ENVELOPE_KEYS if env.get(k) in (None, "")]
+    if unset:  # the shared reader lets a limit the factory doesn't set pass; a rule can't show "inside" then
+        return False, f"the factory's envelope sets no {', '.join(unset)}"
     beyond = plans.beyond_envelope(plans.read_envelope(plan["work"]), plan["rows"], env)
     if beyond:
         return False, "; ".join(beyond)
@@ -200,7 +208,8 @@ def _trusted_input(value, plan):
     if not plan["runs"]:
         return False, f"no run record of the factory names plan {plan['ref']}, so its input can't be shown"
     problems, intakes = [], []
-    for r in plan["runs"]:
+    problems += [f"run record {r['unreadable']} can't be read" for r in plan["runs"] if "unreadable" in r]
+    for r in (r for r in plan["runs"] if "unreadable" not in r):
         trig = r.get("trigger") if isinstance(r.get("trigger"), dict) else {}
         if trig.get("intake"):
             intakes.append(trig["intake"])
@@ -212,7 +221,7 @@ def _trusted_input(value, plan):
         try:
             f, _ = records.read(p)
         except Exception:
-            continue
+            continue  # already a problem above
         trig = f.get("trigger") if isinstance(f.get("trigger"), dict) else {}
         if f.get("plan") != plan["ref"] and trig.get("intake"):
             other_runs.add(trig["intake"])
@@ -227,8 +236,10 @@ def _trusted_input(value, plan):
                 intakes.append(e.get("intake"))
     idir = root / "factories" / factory / "intake"
     for p in sorted(idir.glob("*.md")) if idir.is_dir() else []:
-        text = _text(p) or ""
-        if plan["ref"] in text or plan["request"] in text:
+        text = _text(p)
+        if text is None:
+            problems.append(f"intake {p.stem} can't be read, so it can't be shown not to be the plan's input")
+        elif plan["ref"] in text or plan["request"] in text:
             intakes.append(p.stem)
     for iid in dict.fromkeys(i for i in intakes if i):
         p = idir / f"{iid}.md"
@@ -246,28 +257,32 @@ def _trusted_input(value, plan):
 
 
 def _lead(plan):
-    if plan["design"] is not None:
-        head, _ = records.split_front_matter(plan["design"]) if plan["design"].startswith("---") else ({}, "")
-        if head.get("lead"):
-            return head["lead"]
-    roles = list(dict.fromkeys(str(r.get("id", "")).rsplit("-", 2)[0] for r in plan["runs"] if r.get("id")))
-    return roles[0] if len(roles) == 1 else None
+    """(the plan's lead, None) or (None, why not): the request's writer, a lead of the factory in
+    status/agents.json; a design.md that names another lead fails."""
+    lead = plan["req"].get("role")
+    a = _agent(plan["root"], lead) if lead else None
+    if not a or a.get("kind") != "lead" or a.get("factory") != plan["factory"]:
+        return None, f"the request's writer {lead!r} isn't a lead of factory {plan['factory']} in status/agents.json"
+    named = plan["design_fields"].get("lead") if plan["design_fields"] is not None else None
+    if plan["design_fields"] is None or named != lead:
+        return None, f"design.md names lead {named!r}, not the request's writer {lead}"
+    return lead, None
 
 
 def _reviewer(value, plan):
     from . import ledger
-    lead = _lead(plan)
-    if not lead:
-        return False, "the plan names no lead (design.md lead, or one lead's run records), so models can't be compared"
+    lead, why = _lead(plan)
+    if why:
+        return False, why
     latest = {}
     for ev in ledger.events(plan["root"], kind="review", factory=plan["factory"]):
-        if ev.get("plan") == plan["ref"] and ev.get("hash") in plan["hashes"]:
+        if ev.get("plan") == plan["ref"] and plan["tree"] and ev.get("hash") == plan["tree"]:
             latest[ev.get("role")] = ev  # ledger order: a role's latest review counts
     passing = sorted((ev for ev in latest.values() if ev.get("result") == "pass"),
                      key=lambda e: (str(e.get("written_at") or ""), str(e.get("id") or "")))
     if not passing:
         failed = [r for r, ev in latest.items() if ev.get("result") != "pass"]
-        return False, (f"no passing review of {plan['ref']} at its frozen hashes"
+        return False, (f"no passing review of {plan['ref']} at the hash of its whole frozen folder"
                        + (f"; latest from {', '.join(failed)} is fail" if failed else ""))
     reviewers = [ev["role"] for ev in passing]
     models = {}
@@ -292,11 +307,53 @@ def _reviewer(value, plan):
 
 
 def _plan_only(value, plan):
-    return True, f"request {plan['request']} is for: plan"
+    """For a plan, and asking for exactly the frozen files it names (what plan check checks)."""
+    if plan["frozen"] is None:
+        return False, "the frozen plan has no readable design.md and work-plan.md to hash"
+    asked = {h.get("effect"): h.get("hash") for h in plan["asked"] or [] if isinstance(h, dict)}
+    off = [h["effect"] for h in plan["frozen"] if asked.get(h["effect"]) != h["hash"]]
+    if off:
+        return False, f"request {plan['request']}'s hashes don't match the frozen {', '.join(off)}"
+    return True, f"request {plan['request']} is for: plan, at the frozen files' hashes"
 
 
-DECISION_HEAD = re.compile(r"(?m)^#{2,3}\s+")
+HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 KEY_LINE = re.compile(r"^\s*(?:[-*+]\s*)?([A-Za-z][A-Za-z _]*?)\s*:\s*(.*)$")
+D_HEAD = re.compile(r"^D[1-9][0-9]*\s*:")
+
+
+def _decision_blocks(text: str):
+    """([(heading, {key: value}), ...], problems). Only D blocks may hold anything: the title line,
+    blank lines and a line "None ..." may stand outside them; anything else, a heading that isn't
+    ``D<n>: ...``, a line in a block that isn't ``key: value`` or a repeated key is a problem."""
+    blocks, problems, cur = [], [], None
+    for n, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
+        if not line.strip():
+            continue
+        h = HEADING.match(line)
+        if h:
+            if len(h[1]) == 1 and cur is None and not blocks:
+                continue  # the title
+            if not D_HEAD.match(h[2].strip()):
+                problems.append(f"line {n}: heading {h[2].strip()!r} isn't a decision D<n>: ...")
+                cur = None
+                continue
+            cur = (h[2].strip(), {})
+            blocks.append(cur)
+            continue
+        if cur is None:
+            if not re.match(r"^none\b", line.strip(), re.I):
+                problems.append(f"line {n}: text outside a decision: {line.strip()[:60]!r}")
+            continue
+        m = KEY_LINE.match(line)
+        if not m:
+            problems.append(f"line {n}: not key: value in {cur[0]}")
+            continue
+        key = m[1].strip().lower().replace(" ", "_")
+        if key in cur[1]:
+            problems.append(f"{cur[0]} gives {key} twice")
+        cur[1][key] = m[2].strip().lower()
+    return blocks, problems
 
 
 def _no_product_decision(value, plan):
@@ -304,26 +361,20 @@ def _no_product_decision(value, plan):
         return False, "the frozen plan has no readable decisions.md"
     if plan["design"] is None:
         return False, "the frozen plan has no readable design.md"
-    found = []
-    for block in DECISION_HEAD.split(plan["decisions"])[1:]:
-        head = block.split("\n", 1)[0].strip()
-        if not re.match(r"^D[0-9]+\b", head):
-            continue
-        fields = {}
-        for line in block.split("\n")[1:]:
-            m = KEY_LINE.match(line)
-            if m:
-                fields.setdefault(m[1].strip().lower().replace(" ", "_"), m[2].strip().lower())
+    blocks, found = _decision_blocks(plan["decisions"])
+    deciders = {a.get("role") for a in records.load_agents(plan["root"], include_ended=True)
+                if a.get("factory") == plan["factory"]}
+    for head, fields in blocks:
         missing = [k for k in ("size", "status", "decided_by") if not fields.get(k)]
         if missing:
             found.append(f"{head} has no readable {', '.join(missing)}")
             continue
-        if not re.fullmatch(r"minor\b.*", fields["size"]) or re.search(r"\bmajor\b", fields["size"]):
+        if fields["size"] != "minor":
             found.append(f"{head} is {fields['size']}, not minor")
-        if not re.fullmatch(r"settled\b.*", fields["status"]) or re.search(r"\bopen\b", fields["status"]):
+        if fields["status"] != "settled":
             found.append(f"{head} is {fields['status']}, not settled")
-        if re.search(r"\bowner\b", fields["decided_by"]):
-            found.append(f"{head} was decided by the owner")
+        if fields["decided_by"] not in deciders:
+            found.append(f"{head} was decided by {fields['decided_by']}, not a role of the factory")
     opened = _section(plan["design"], "Open decisions")
     if opened is None:
         found.append("design.md has no Open decisions section")
@@ -333,10 +384,11 @@ def _no_product_decision(value, plan):
             found.append(f"design.md has open decisions: {text.splitlines()[0][:80]}")
     if found:
         return False, "; ".join(found)
-    return True, "every decision is minor, settled and not the owner's; design.md has none open"
+    return True, (f"{len(blocks)} decision(s), each minor, settled and decided by a role of the factory; "
+                  "design.md has none open")
 
 
-POLICY_GLOBS = ("nightshift.yaml", "principles.md", "rules/**", "**/factory.yaml")
+POLICY_GLOBS = ("nightshift.yaml", "principles.md", "rules/**", "factories/*/factory.yaml")
 
 
 def _policy_paths(root) -> list[str]:
@@ -400,6 +452,13 @@ def _text(path: Path) -> str | None:
         return None
 
 
+def _front(path: Path) -> dict | None:
+    try:
+        return records.read(path)[0]
+    except Exception:
+        return None
+
+
 def _read_request(ctx, request_id: str) -> dict:
     records.check_id(request_id, "request id")
     req_path = Path(ctx.root) / "requests" / f"{request_id}.md"
@@ -444,8 +503,10 @@ def check(ctx, rule_id: str, request_id: str) -> dict:
             "places": list(scope or {}), "work": work, "rules": rules,
             "design": _text(folder / "design.md"), "decisions": _text(folder / "decisions.md"),
             "runs": _run_records(ctx.root, factory, ref),
-            "hashes": {h["hash"] for h in plans.file_hashes(folder)} if all(
-                (folder / n).is_file() for n in plans.HASHED) else set()}
+            "req": req, "design_fields": _front(folder / "design.md"),
+            "tree": hashing.digest_tree(folder) if all((folder / n).is_file() for n in plans.FILES) else None,
+            "asked": req.get("hashes"),
+            "frozen": plans.file_hashes(folder) if all((folder / n).is_file() for n in plans.HASHED) else None}
 
     names = [c.get("kind") for c in rule.get("when") or [] if isinstance(c, dict)]
     values = {c.get("kind"): c.get("value") for c in rule.get("when") or [] if isinstance(c, dict)}

@@ -89,7 +89,8 @@ class Project:
         tdir.mkdir(parents=True)
         (tdir / "type.yaml").write_text(records.dump_yaml(TYPE))
         (tdir / "registry.yaml").write_text(records.dump_yaml({}))
-        (root / "factories" / FACTORY / "factory.yaml").write_text(records.dump_yaml({"factory": FACTORY}))
+        (root / "factories" / FACTORY / "factory.yaml").write_text(records.dump_yaml({"factory": FACTORY, "envelope": {
+            "threads_at_once": 2, "threads_per_day": 4, "review_rounds": 2, "deadline": "3d", "largest_plan": "M"}}))
         (root / "status").mkdir()
         self.team()
         self.plan()
@@ -113,8 +114,9 @@ class Project:
                      agent("reviewer-9", "reviewer", "example-site", "fable"),
                      agent("coder-1", "worker", FACTORY, "haiku")])
 
-    def frozen_hash(self, name="design.md"):
-        return hashing.digest_file(self.root / "factories" / FACTORY / "plans" / SLUG / "v1" / name)
+    def frozen_hash(self):
+        """What a reviewer cites: the hash of the whole frozen folder (ns.py hash --tree)."""
+        return hashing.digest_tree(self.root / "factories" / FACTORY / "plans" / SLUG / "v1")
 
     def review(self, role, result, plan=PLAN, factory=FACTORY, h=None):
         """The reviewer writes its own verdict while it runs; reviewer-2 ends afterwards."""
@@ -124,19 +126,22 @@ class Project:
         self.team(reviewer_2="archived")
         return code, out
 
-    def put_in_force(self, action="added"):
-        """An applied change that carries rules/AR-1.md, and its rule ledger event over the file as written."""
+    def put_in_force(self, action="added", change=None):
+        """An applied change that carries rules/AR-1.md, and its rule ledger event over the file as written.
+        Each call is a new change (CHANGE first), unless ``change`` names one."""
         from nslib.effective import files_to_body
+        self.changes = getattr(self, "changes", 0) + 1
+        change = change or (CHANGE if self.changes == 1 else f"orchestrator-20261230T07{self.changes:02d}00Z-ch01")
         text = (self.root / "rules" / "AR-1.md").read_text()
         d = self.root / "changes"
         d.mkdir(exist_ok=True)
-        (d / f"{CHANGE}.md").write_text(records.join_front_matter(
-            {"skill": "0.1.0", "written_at": NOW, "id": CHANGE, "short": "Add AR-1", "factory": None,
+        (d / f"{change}.md").write_text(records.join_front_matter(
+            {"skill": "0.1.0", "written_at": NOW, "id": change, "short": "Add AR-1", "factory": None,
              "command": "/factory rules add", "class": "loosen", "status": "active"},
             "A rule.\n\n" + files_to_body({"rules/AR-1.md": text})))
         ctx = records.make_ctx(self.root, role="orchestrator", now=records.parse_time(NOW))
         ledger.append(ctx, "rule", factory=None, source={"kind": "ledger", "id": "orchestrator-20261230T065900Z-ap01"},
-                      hash=hashing.digest(text), fields={"rule": "AR-1", "action": action, "change": CHANGE})
+                      hash=hashing.digest(text), fields={"rule": "AR-1", "action": action, "change": change})
 
     def agents(self, rows):
         (self.root / "status" / "agents.json").write_text(json.dumps({"skill": "0.1.0", "written_at": NOW,
@@ -149,7 +154,8 @@ class Project:
         (v1 / "work-plan.md").write_text(work_text if work_text is not None else work_plan())
         (v1 / "decisions.md").write_text(decisions)
         if reviewed and (self.root / "ledger").is_dir():
-            self.reviewed()  # the reviewers pass the plan as frozen now
+            self.request()  # the lead asks again at the new hashes
+            self.reviewed()  # and the reviewers pass the plan as frozen now
 
     def intake(self, trust):
         d = self.root / "factories" / FACTORY / "intake"
@@ -167,10 +173,13 @@ class Project:
              "trigger": trigger, "plan": PLAN, "timeline": [{"at": NOW, "note": n} for n in notes]}))
 
     def request(self, **extra):
+        from nslib import plans
         d = self.root / "requests"
         d.mkdir(exist_ok=True)
+        v1 = self.root / "factories" / FACTORY / "plans" / SLUG / "v1"
+        hashes = plans.file_hashes(v1) if all((v1 / n).is_file() for n in plans.HASHED) else []
         fields = {"skill": "0.1.0", "written_at": NOW, "id": REQUEST, "role": "acme-lead", "kind": "approval",
-                  "for": "plan", "factory": FACTORY, "plan": PLAN, "hashes": [], **extra}
+                  "for": "plan", "factory": FACTORY, "plan": PLAN, "hashes": hashes, **extra}
         (d / f"{REQUEST}.md").write_text(records.join_front_matter(fields, "## Details\n"))
 
     def rule(self, in_force=False, **changes):
@@ -339,7 +348,7 @@ def minimal(project):
 
 
 @pytest.mark.parametrize("field,value,found", [("size", "major", "is major"), ("status", "open", "is open"),
-                                               ("decided_by", "owner", "decided by the owner")])
+                                               ("decided_by", "owner", "not a role of the factory")])
 def test_no_product_decision_fails(minimal, field, value, found):
     minimal.plan(decisions=DECISIONS.replace({"size": "- size: minor", "status": "- status: settled",
                                               "decided_by": "- decided_by: acme-lead"}[field], f"- {field}: {value}"))
@@ -581,3 +590,103 @@ def test_a_missing_frozen_file_fails_closed(minimal, missing):
     assert res["no_product_decision"] == "fail"
     if missing == "design.md":
         assert res["no_policy_change"] == "fail" and res["reviewer"] == "fail"
+
+
+# --------------------------------------------------------------------------
+# Round 2 review cases, and the same kind of hole found again
+
+def test_r2_1_no_role_writes_a_rule_event_with_ledger_append(project):
+    text = (project.root / "rules" / "AR-1.md").read_text()
+    for role in ("acme-lead", "reviewer-1", "coder-1", "orchestrator"):
+        code, out = project.run("ledger", "append", "rule", "--hash", hashing.digest(text), "--source",
+                                "message:cmsg_01X", "--set", "rule=AR-1", "--set", "action=added",
+                                "--set", f"change={CHANGE}", role=role)
+        assert code == 3 and "change apply" in out["error"]["message"], (role, out)
+
+
+def test_r2_1_an_old_change_cited_again_doesnt_lift_a_suspension(project):
+    path = project.root / "rules" / "AR-1.md"
+    approved = path.read_text()
+    assert project.run("rule", "suspend", "--rule", "AR-1", "--reason", "r", "--source", "message:cmsg_01X")[0] == 0
+    path.write_text(approved)
+    ctx = records.make_ctx(project.root, role="orchestrator", now=records.parse_time(NOW))
+    ledger.append(ctx, "rule", factory=None, source={"kind": "ledger", "id": "orchestrator-20261230T065900Z-ap01"},
+                  hash=hashing.digest(approved), fields={"rule": "AR-1", "action": "added", "change": CHANGE})
+    code, out = project.check()
+    assert code == 3 and "already cited" in out["error"]["message"], out
+
+
+def test_r2_2_a_review_of_one_file_doesnt_count(project):
+    v1 = project.root / "factories" / FACTORY / "plans" / SLUG / "v1"
+    for p in (project.root / "ledger").rglob("*.md"):
+        if "kind: review" in p.read_text():
+            p.unlink()
+    for role in ("reviewer-1", "reviewer-2"):
+        project.review(role, "pass", h=hashing.digest_file(v1 / "work-plan.md"))
+    assert "no passing review" in failed_only(project, "reviewer")
+
+
+def test_r2_2_a_plan_changed_after_its_reviews_fails(project):
+    v1 = project.root / "factories" / FACTORY / "plans" / SLUG / "v1"
+    (v1 / "decisions.md").write_text(DECISIONS + "\nEdited after the reviews.\n")
+    code, out = project.check()
+    assert code == 1 and results(out)["reviewer"] == "fail", out
+    (v1 / "design.md").write_text(design() + "\nEdited after the request.\n")
+    code, out = project.check()
+    assert results(out)["plan_only"] == "fail" and "don't match" in out["conditions"][6]["evidence"]
+
+
+@pytest.mark.parametrize("lead", ["reviewer-1", "coder-1", "someone-else"])
+def test_r2_3_the_lead_is_the_requests_writer_and_design_must_agree(project, lead):
+    project.plan(design_text=design().replace("lead: acme-lead", f"lead: {lead}"))
+    assert "design.md names lead" in failed_only(project, "reviewer")
+
+
+def test_r2_3_a_request_written_by_a_non_lead_fails(project):
+    project.request(role="coder-1")
+    assert "isn't a lead of factory" in failed_only(project, "reviewer")
+
+
+@pytest.mark.parametrize("decisions,why", [
+    ("# Decisions\n\n## Decision 1: price\n\n- size: major\n- status: open\n- decided_by: owner\n", "isn't a decision"),
+    ("# Decisions\n\n#### D1: price\n\n- size: major\n- status: settled\n- decided_by: acme-lead\n", "not minor"),
+    (DECISIONS.replace("- size: minor\n", "- size: minor\n- size: major\n"), "twice"),
+    ("# Decisions\n\n**D1: price is major, open, decided by the owner**\n", "outside a decision"),
+    (DECISIONS.replace("decided_by: acme-lead", "decided_by: Dana"), "not a role of the factory"),
+    (DECISIONS + "Some prose the lead added.\n", "not key: value"),
+])
+def test_r2_4_decisions_md_must_be_only_readable_decisions(minimal, decisions, why):
+    minimal.plan(decisions=decisions)
+    assert why in failed_only(minimal, "no_product_decision")
+
+
+def test_r2_4_a_plan_with_no_decisions_passes(minimal):
+    minimal.plan(decisions="# Decisions\n\nNone yet.\n")
+    assert minimal.check()[0] == 0
+
+
+def test_r2_5_the_rules_own_example_glob_passes(project):
+    project.plan(work_text=work_plan([ROWS[0].replace("posts/launch.md", "posts/**"), ROWS[1]]))
+    code, out = project.check()
+    assert code == 0, out
+
+
+def test_a_factory_envelope_that_sets_nothing_fails(project):
+    (project.root / "factories" / FACTORY / "factory.yaml").write_text(records.dump_yaml({"factory": FACTORY}))
+    assert "sets no" in failed_only(project, "inside_envelope")
+
+
+def test_an_unreadable_run_record_or_intake_fails_trusted_input(project):
+    d = project.root / "factories" / FACTORY / "runs" / "2026-12"
+    (d / "acme-lead-20261230T081000Z-bad1.md").write_bytes(b"---\n\xff\xfe: [\n---\n")
+    assert "can't be read" in failed_only(project, "trusted_input")
+
+
+def test_an_unreadable_intake_fails_trusted_input(project):
+    (project.root / "factories" / FACTORY / "intake" / "orchestrator-20261230T079000Z-bad2.md").write_bytes(b"\xff\xfe")
+    assert "can't be read" in failed_only(project, "trusted_input")
+
+
+def test_request_hashes_must_match_the_frozen_files(project):
+    project.request(hashes=[{"effect": "design", "hash": "ab" * 32}, {"effect": "work-plan", "hash": "cd" * 32}])
+    assert "don't match" in failed_only(project, "plan_only")

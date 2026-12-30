@@ -1,0 +1,6 @@
+# schema: factory ; factories hold only lead, worker and reviewer kinds
+factory: development
+agents:
+  boss:
+    kind: orchestrator
+    lifetime: persistent

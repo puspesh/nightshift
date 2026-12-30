@@ -1,0 +1,13 @@
+# Shape example only; the real task files adapter manifest is T7's.
+adapter: files
+role: task_store
+version: "0.1"
+summary: One markdown file per task under factories/<name>/tasks/.
+operations: [create, update, close, label, link, list, get]
+capabilities:
+  lives_in: project_files
+  needs_private_repo: false
+  sync: none
+  records_actor: true
+  single_writer_check: true
+  reached_via: files

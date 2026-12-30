@@ -1,0 +1,35 @@
+# The spec's three-factory tools table, website column, as factory.yaml.
+factory: website
+tools:
+  code:
+    role: code_host
+  host:
+    role: host
+    via: relay
+    routes: [rollback, status, deploys, logs, uptime]
+agents:
+  website-lead:
+    kind: lead
+    lifetime: persistent
+    standing: true
+    tools: [code, host]
+  site-worker:
+    kind: worker
+    lifetime: transitory
+    max_at_once: 2
+    tools: [code]
+  preview-reviewer:
+    kind: reviewer
+    lifetime: transitory
+    model: different-from-worker
+    tools: [code, "host:status"]
+actions:
+  rollback_previous: auto
+  merge_content_pr: approval
+  merge_code_pr: approval
+  promote: approval
+triggers:
+  - kind: alert
+    source: uptime
+  - kind: request
+asks_per_day: 3

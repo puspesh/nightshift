@@ -1,0 +1,556 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/config/definition.schema.json",
+  "title": "Fields of a factory definition",
+  "description": "Each field a factory type (type.yaml) or a factory (factory.yaml) may hold. factory-type.schema.json and factory.schema.json pick from these. x-merge says how a factory.yaml value combines with the type's and which way is a tightening; see docs/config.md, Merge rules.",
+  "$defs": {
+    "mode": {
+      "description": "hands-on: every plan asks the owner. automatic: plans inside the envelope start at once.",
+      "enum": [
+        "automatic",
+        "hands-on"
+      ],
+      "x-merge": "order",
+      "x-order": [
+        "automatic",
+        "hands-on"
+      ]
+    },
+    "lifetime": {
+      "enum": [
+        "always-on",
+        "temporary"
+      ],
+      "x-merge": "replace"
+    },
+    "ends_when": {
+      "description": "For a temporary factory: a date, a goal met, or all tasks done.",
+      "x-merge": "replace",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "date"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "date": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "goal_met"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "goal_met": {
+              "type": "string",
+              "pattern": "^G[0-9]+$"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "tasks_done"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "tasks_done": {
+              "const": true
+            }
+          }
+        }
+      ]
+    },
+    "scope": {
+      "description": "What the factory may change; anything else is an ask.",
+      "$ref": "common.schema.json#/$defs/scope"
+    },
+    "goals": {
+      "description": "One to three measurable goals. Changed only by the owner.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "x-merge": "replace",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "what",
+          "measure",
+          "target"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^G[0-9]+$"
+          },
+          "what": {
+            "type": "string",
+            "minLength": 1
+          },
+          "measure": {
+            "type": "string",
+            "minLength": 1
+          },
+          "target": {
+            "type": "string",
+            "minLength": 1
+          },
+          "review": {
+            "description": "How often the goal is reviewed, e.g. weekly.",
+            "type": "string"
+          }
+        }
+      }
+    },
+    "guardrails": {
+      "description": "Limits the factory must not cross, in words. Can only grow.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "x-merge": "grow"
+    },
+    "areas": {
+      "description": "One lead per area; area scopes never overlap inside or across factories (checked by the validator).",
+      "type": "array",
+      "minItems": 1,
+      "x-merge": "replace",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "lead",
+          "scope"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "lead": {
+            "description": "Name of an agent in agents whose role is lead.",
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "scope": {
+            "description": "This area's part of the factory scope. Areas never overlap inside or across factories (overlap as defined in common scope).",
+            "$ref": "common.schema.json#/$defs/scope"
+          }
+        }
+      }
+    },
+    "envelope": {
+      "description": "What a plan may use without the owner's approval.",
+      "type": "object",
+      "additionalProperties": false,
+      "x-merge": "merge",
+      "properties": {
+        "threads_at_once": {
+          "type": "integer",
+          "minimum": 0,
+          "x-merge": "down"
+        },
+        "threads_per_day": {
+          "type": "integer",
+          "minimum": 0,
+          "x-merge": "down"
+        },
+        "largest_plan": {
+          "enum": [
+            "S",
+            "M",
+            "L"
+          ],
+          "x-merge": "order",
+          "x-order": [
+            "L",
+            "M",
+            "S"
+          ]
+        },
+        "review_rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2,
+          "x-merge": "down"
+        },
+        "deadline": {
+          "description": "Working time, not time waiting on the owner.",
+          "$ref": "common.schema.json#/$defs/duration",
+          "x-merge": "down"
+        }
+      }
+    },
+    "approvals_waiting_max": {
+      "description": "Approvals the factory may have open at once; past it, leads start no new plan that ends in an approval.",
+      "type": "integer",
+      "minimum": 0,
+      "x-merge": "down"
+    },
+    "asks_per_day": {
+      "description": "Questions it may send up a day.",
+      "type": "integer",
+      "minimum": 0,
+      "x-merge": "down"
+    },
+    "lessons": {
+      "description": "How often lessons become proposed doc edits (stage 2).",
+      "enum": [
+        "daily",
+        "weekly"
+      ],
+      "x-merge": "replace"
+    },
+    "stage_wait_limits": {
+      "$ref": "nightshift.schema.json#/$defs/stage_wait_limits"
+    },
+    "tools": {
+      "description": "Outside tools by the name roles use. A grant is a rule checked daily, not a lock. Removing a tool tightens; adding one loosens.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/name"
+      },
+      "x-merge": "merge",
+      "x-keys": "shrink",
+      "additionalProperties": {
+        "$ref": "#/$defs/tool"
+      }
+    },
+    "tool": {
+      "description": "Either a service role (reached through its adapter) or an account connector. Credentials are named, never stored.",
+      "type": "object",
+      "additionalProperties": false,
+      "x-merge": "replace",
+      "oneOf": [
+        {
+          "required": [
+            "role"
+          ]
+        },
+        {
+          "required": [
+            "connector"
+          ]
+        }
+      ],
+      "properties": {
+        "role": {
+          "$ref": "common.schema.json#/$defs/service_role"
+        },
+        "connector": {
+          "description": "An account connector, e.g. google_drive.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "adapter": {
+          "description": "Unset = the adapter nightshift.yaml services names for this role.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "via": {
+          "description": "How it is reached: a CLI or API name the adapter declares, or relay.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "routes": {
+          "description": "For via: relay, the routes this tool may call.",
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "uniqueItems": true
+        },
+        "secret": {
+          "description": "Where its credential lives, by kind; never the secret itself.",
+          "enum": [
+            "network",
+            "environment",
+            "relay",
+            "none"
+          ]
+        }
+      }
+    },
+    "agents": {
+      "description": "The roles a factory runs. Adding or removing one is a loosening (removing a reviewer weakens checks).",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/name"
+      },
+      "x-merge": "merge",
+      "x-keys": "fixed",
+      "additionalProperties": {
+        "$ref": "#/$defs/agent"
+      }
+    },
+    "agent": {
+      "type": "object",
+      "required": [
+        "kind",
+        "lifetime"
+      ],
+      "additionalProperties": false,
+      "x-merge": "merge",
+      "properties": {
+        "kind": {
+          "description": "The generic role kind it extends, as docs/formats.md role kind. Factories hold only lead, worker and reviewer; the orchestrator's helpers are project-level.",
+          "enum": [
+            "lead",
+            "worker",
+            "reviewer"
+          ],
+          "x-merge": "replace"
+        },
+        "role_file": {
+          "description": "Path inside type/ of the file that extends the generic role, e.g. roles/dev-lead.md.",
+          "type": "string",
+          "pattern": "^roles/[a-z0-9_-]+\\.md$",
+          "x-merge": "replace"
+        },
+        "lifetime": {
+          "enum": [
+            "persistent",
+            "transitory"
+          ],
+          "x-merge": "replace"
+        },
+        "standing": {
+          "description": "Stays running so an urgent item never waits for a thread to start.",
+          "type": "boolean",
+          "x-merge": "replace"
+        },
+        "model": {
+          "description": "Unset = its lead's model, then models.default. different-from-worker = models.reviewer, or models.default when the worker already uses models.reviewer.",
+          "x-merge": "replace",
+          "anyOf": [
+            {
+              "const": "different-from-worker"
+            },
+            {
+              "$ref": "common.schema.json#/$defs/model"
+            }
+          ]
+        },
+        "subagent_model": {
+          "description": "Leads only. Unset = the lead's own model.",
+          "$ref": "common.schema.json#/$defs/model",
+          "x-merge": "replace"
+        },
+        "max_at_once": {
+          "type": "integer",
+          "minimum": 1,
+          "x-merge": "down"
+        },
+        "tools": {
+          "description": "Tool names from tools, or tool:route for one relay route.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*(:[a-z][a-z0-9_-]*)?$"
+          },
+          "x-merge": "shrink"
+        }
+      }
+    },
+    "actions": {
+      "description": "Effect names from the effect registry, each auto or approval. Anything not listed needs approval.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/name"
+      },
+      "x-merge": "merge",
+      "x-keys": "order",
+      "additionalProperties": {
+        "enum": [
+          "auto",
+          "approval"
+        ],
+        "x-merge": "order",
+        "x-order": [
+          "auto",
+          "approval"
+        ],
+        "x-missing": "approval"
+      }
+    },
+    "triggers": {
+      "description": "What starts work. Any change is a loosening, except switching one off.",
+      "type": "array",
+      "x-merge": "replace",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "request",
+              "hand-off",
+              "schedule",
+              "alert",
+              "deploy"
+            ]
+          },
+          "source": {
+            "description": "For alert and deploy: the service role it comes from.",
+            "$ref": "common.schema.json#/$defs/service_role"
+          },
+          "cron": {
+            "description": "For schedule: CRON_TZ=<zone> then five fields. The zone is required.",
+            "type": "string",
+            "pattern": "^CRON_TZ=[A-Za-z_]+(/[A-Za-z0-9_+-]+)* (\\S+ ){4}\\S+$"
+          },
+          "does": {
+            "type": "string"
+          },
+          "enabled": {
+            "description": "false = declared but switched off, e.g. a deploy trigger with no relay. Default true. (Not named on/off: YAML reads those as booleans.)",
+            "type": "boolean"
+          },
+          "area": {
+            "description": "Which area's lead it is for. Unset when the factory has one area.",
+            "$ref": "common.schema.json#/$defs/name"
+          }
+        }
+      }
+    },
+    "intake": {
+      "description": "What the factory takes in, so routing is a lookup. A new source loosens.",
+      "type": "array",
+      "x-merge": "replace",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "from",
+          "needs"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "from": {
+            "description": "owner, orchestrator, factory:<name>, or source:<service role>.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^(owner|orchestrator|factory:[a-z][a-z0-9_-]*|source:[a-z_]+)$"
+            }
+          },
+          "match": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needs": {
+            "description": "Fields that must be present; a missing one is asked for, never guessed.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "primary": {
+            "type": "boolean"
+          },
+          "area": {
+            "description": "Which area's lead it is for. Unset when the factory has one area.",
+            "$ref": "common.schema.json#/$defs/name"
+          }
+        }
+      }
+    },
+    "out_of_scope": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "x-merge": "grow"
+    },
+    "targets": {
+      "description": "What the factory's checks read outside, such as a live site or a profile; each goes on the network allowlist. A type names them; a factory gives the address.",
+      "type": "array",
+      "x-merge": "shrink",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "kind": {
+            "enum": [
+              "site",
+              "preview",
+              "profile",
+              "api",
+              "other"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "pattern": "^https://"
+          },
+          "sign_in": {
+            "description": "How agents get past a sign-in, as the adapter declares: none, bypass_secret, relay_route.",
+            "enum": [
+              "none",
+              "bypass_secret",
+              "relay_route"
+            ]
+          }
+        }
+      }
+    },
+    "provides": {
+      "description": "Task names other factories may depend on.",
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/name"
+      },
+      "uniqueItems": true,
+      "x-merge": "replace"
+    },
+    "incident": {
+      "description": "Stage 2: incident handling for factories with an alert trigger. rollback_window is one effect's setting; stage 2 moves it into per-effect settings.",
+      "type": "object",
+      "additionalProperties": false,
+      "x-merge": "merge",
+      "properties": {
+        "rollback_window": {
+          "description": "An auto rollback runs only if the failure began within this time after the newest deploy. Default 30m.",
+          "$ref": "common.schema.json#/$defs/duration",
+          "x-merge": "down"
+        },
+        "urgent_alerts": {
+          "enum": [
+            "direct",
+            "queue"
+          ],
+          "x-merge": "order",
+          "x-order": [
+            "direct",
+            "queue"
+          ]
+        }
+      }
+    }
+  }
+}

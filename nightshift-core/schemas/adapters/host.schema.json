@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/adapters/host.schema.json",
+  "title": "Host adapter: where a target runs, deploys and rolls back",
+  "description": "Manifest of an adapter for the host role. Operations come from docs/adapters.md; an adapter lists the ones it supports, and a missing one means the general flow uses its fallback.",
+  "type": "object",
+  "required": [
+    "adapter",
+    "role",
+    "version",
+    "summary",
+    "operations",
+    "capabilities"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "adapter": {
+      "$ref": "adapter.schema.json#/$defs/adapter"
+    },
+    "role": {
+      "const": "host"
+    },
+    "version": {
+      "$ref": "adapter.schema.json#/$defs/version"
+    },
+    "summary": {
+      "$ref": "adapter.schema.json#/$defs/summary"
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "deploy_status",
+          "list_deploys",
+          "preview",
+          "rollback",
+          "promote",
+          "read_logs"
+        ]
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "rollback_depth",
+        "hold_after_rollback",
+        "one_change_at_a_time",
+        "deploy_events",
+        "log_retention",
+        "deploys_commit_authors",
+        "reached_via"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rollback_depth": {
+          "description": "How many deploys back a rollback can go. The rollback pre-check never goes further.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "hold_after_rollback": {
+          "description": "true = no merge goes live until a promote, so a rollback's after-step announces a freeze and raises a promote to-do.",
+          "type": "boolean"
+        },
+        "one_change_at_a_time": {
+          "type": "boolean"
+        },
+        "deploy_events": {
+          "description": "Where deploy events come from: the host itself, the code host, or none.",
+          "enum": [
+            "self",
+            "code_host",
+            "none"
+          ]
+        },
+        "log_retention": {
+          "description": "Under a day means the lead saves logs into the incident file at once.",
+          "$ref": "../config/common.schema.json#/$defs/duration"
+        },
+        "deploys_commit_authors": {
+          "description": "owner = deploys only commits authored by the account owner (met by commit_author).",
+          "enum": [
+            "any",
+            "owner"
+          ]
+        },
+        "skips_docs_only": {
+          "type": "boolean"
+        },
+        "preview_sign_in": {
+          "description": "How agents reach a protected preview.",
+          "enum": [
+            "none",
+            "bypass_secret",
+            "relay_route"
+          ]
+        },
+        "token_scope": {
+          "enum": [
+            "project",
+            "team",
+            "account"
+          ]
+        },
+        "reached_via": {
+          "description": "relay = agents never hold the host's write token.",
+          "enum": [
+            "relay",
+            "cli",
+            "api"
+          ]
+        },
+        "terms": {
+          "type": "string"
+        }
+      }
+    },
+    "setup": {
+      "$ref": "adapter.schema.json#/$defs/setup"
+    },
+    "limits": {
+      "$ref": "adapter.schema.json#/$defs/limits"
+    }
+  }
+}

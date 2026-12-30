@@ -1,0 +1,8 @@
+# schema: type-lock ; hash is 64 lowercase hex, no prefix
+type: example
+version: "0.1.0"
+source:
+  repo: example-owner/nightshift
+  commit: "0123abc"
+hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+locked_at: "2026-12-30T10:00:00Z"

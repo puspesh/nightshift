@@ -1,0 +1,5 @@
+# schema: factory ; a schedule must name its time zone
+factory: development
+triggers:
+  - kind: schedule
+    cron: "40 7 * * *"

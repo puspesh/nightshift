@@ -1,0 +1,21 @@
+name: env_var_change
+version: 1
+summary: "Add, change or remove an environment variable where the target runs."
+through: null
+executor:
+  who: [owner]
+pre_check:
+  - id: in-approved-plan
+    text: The variable and its new value (or its removal) are named in an approved plan.
+key: [variable, target]
+search: null
+verified_when:
+  - id: next-deploy-has-it
+    text: "The next deploy of the target runs with the new value, as its adapter reports or the plan's check shows."
+verifiable: true
+undo:
+  text: "Restore the old value, which the intent records by name only, never the secret value."
+checker: lead
+release_kind: none
+may_duplicate: false
+never_auto: true

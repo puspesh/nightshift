@@ -1,0 +1,31 @@
+# The spec's three-factory tools table, development column, as factory.yaml.
+factory: development
+mode: hands-on
+tools:
+  code:
+    role: code_host
+  host:
+    role: host
+    via: relay
+    routes: [status, deploys]
+agents:
+  dev-lead:
+    kind: lead
+    lifetime: persistent
+    standing: true
+    tools: [code, "host:status"]
+  coder:
+    kind: worker
+    lifetime: transitory
+    max_at_once: 3
+    tools: [code]
+  reviewer:
+    kind: reviewer
+    lifetime: transitory
+    model: different-from-worker
+    max_at_once: 1
+    tools: [code, "host:status"]
+actions:
+  merge_code_pr: approval
+  env_var_change: approval
+asks_per_day: 5

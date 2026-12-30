@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/adapters/adapter.schema.json",
+  "title": "Fields every adapter manifest has",
+  "description": "An adapter implements one service role's interface (docs/adapters.md) for one provider and declares its capabilities. Manifests live at adapters/<role>/<adapter>/adapter.yaml in the master repo. Each role's schema refs these $defs.",
+  "$defs": {
+    "adapter": {
+      "description": "Provider-specific name. Vendor names appear only here and inside the adapter's folder.",
+      "$ref": "../config/common.schema.json#/$defs/name"
+    },
+    "version": {
+      "$ref": "../config/common.schema.json#/$defs/version"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "setup": {
+      "description": "To-dos the owner must do before this adapter works. Raised only when a factory uses this role.",
+      "type": "array",
+      "items": {
+        "$ref": "../config/common.schema.json#/$defs/setup_step"
+      }
+    },
+    "limits": {
+      "description": "Outside limits to plan around, in words (rate limits, plan terms).",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

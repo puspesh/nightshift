@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/registry/effect.schema.json",
+  "title": "One effect type in the effect registry",
+  "description": "An effect is anything that changes the world beyond a draft. Each type is described once, in registry/effects/<name>.yaml, and drives the generic steps intent, done, check (docs/config.md, Effect registry). A factory type or factory can only make an entry stricter ($defs/override).",
+  "type": "object",
+  "required": [
+    "name",
+    "version",
+    "summary",
+    "through",
+    "executor",
+    "pre_check",
+    "key",
+    "verified_when",
+    "undo",
+    "checker",
+    "release_kind",
+    "may_duplicate",
+    "never_auto"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "$ref": "../schemas/config/common.schema.json#/$defs/name"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "through": {
+      "description": "What carries it out and is searched or checked: a service role (through its adapter) or an account connector, named as tools name them; null = done by hand only.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "role"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "role": {
+              "$ref": "../schemas/config/common.schema.json#/$defs/service_role"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "connector"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "connector": {
+              "$ref": "../schemas/config/common.schema.json#/$defs/name"
+            }
+          }
+        }
+      ]
+    },
+    "executor": {
+      "description": "Who may carry it out, and the adapter operation used when an agent does.",
+      "type": "object",
+      "required": [
+        "who"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "who": {
+          "description": "owner = done by hand (a done-by-owner event). An agent role acts only under an approval, an auto action or an approval rule.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "owner",
+              "lead",
+              "worker"
+            ]
+          }
+        },
+        "operation": {
+          "description": "Operation of the role's interface in docs/adapters.md, or of the connector.",
+          "$ref": "../schemas/config/common.schema.json#/$defs/name"
+        }
+      }
+    },
+    "pre_check": {
+      "description": "Run when the intent is written, even if the approval came hours earlier. The approval author check, policy hash and content hash are added by the generic steps for every effect and are not listed here.",
+      "type": "array",
+      "items": {
+        "$ref": "../schemas/config/common.schema.json#/$defs/check"
+      },
+      "x-merge": "grow"
+    },
+    "key": {
+      "description": "Fields that together identify one effect. Written in the intent and put inside the effect where the service allows, so a retry can search for it.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "../schemas/config/common.schema.json#/$defs/name"
+      }
+    },
+    "search": {
+      "description": "Adapter operation that finds an effect by its key after a crash. null = can't search, so a crashed effect is never retried and the owner is asked.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "../schemas/config/common.schema.json#/$defs/name"
+        }
+      ]
+    },
+    "verified_when": {
+      "description": "What verified means for this type. Empty only when verifiable is false.",
+      "type": "array",
+      "items": {
+        "$ref": "../schemas/config/common.schema.json#/$defs/check"
+      },
+      "x-merge": "grow"
+    },
+    "verifiable": {
+      "description": "false = can't be read back; never moves to auto.",
+      "type": "boolean",
+      "default": true
+    },
+    "undo": {
+      "description": "How it is undone, or null if there is no true undo (never auto then).",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1
+            },
+            "effect": {
+              "description": "The effect type that undoes it, when it is one.",
+              "$ref": "../schemas/config/common.schema.json#/$defs/name"
+            }
+          }
+        }
+      ]
+    },
+    "checker": {
+      "description": "The role that checks it. Never the agent that carried it out; an effect counts only once someone else's check passes.",
+      "enum": [
+        "reviewer",
+        "lead",
+        "steward"
+      ]
+    },
+    "release_kind": {
+      "description": "How it shows in releases when it releases: an open name such as deploy, rollback, post, email, store; none = never a release. Whether one run of it is a release is read from its done evidence (for example a deploy id), not from the schema.",
+      "$ref": "../schemas/config/common.schema.json#/$defs/name"
+    },
+    "may_duplicate": {
+      "description": "true = a crash between acting and logging may repeat it, because the service doesn't reject a repeated key.",
+      "type": "boolean"
+    },
+    "never_auto": {
+      "description": "true = always needs approval, whatever a factory's actions say.",
+      "type": "boolean",
+      "x-merge": "order",
+      "x-order": [
+        false,
+        true
+      ]
+    },
+    "notes": {
+      "type": "string"
+    },
+    "after": {
+      "description": "Steps that follow once it is done, in words, such as an announcement or a to-do. Run by the executor and logged in its run record.",
+      "type": "array",
+      "items": {
+        "$ref": "../schemas/config/common.schema.json#/$defs/check"
+      }
+    }
+  },
+  "$defs": {
+    "type_registry": {
+      "description": "A type's registry file: effect name -> either a tightening of a core entry, or a full entry (this schema) for an effect type the core doesn't have. A name is defined once: a full entry may not reuse a core name, and a tightening must name a core entry (both checked by the validator, which knows the core names).",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "../schemas/config/common.schema.json#/$defs/name"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "pre_check": {
+                "type": "array",
+                "items": {
+                  "$ref": "../schemas/config/common.schema.json#/$defs/check"
+                }
+              },
+              "verified_when": {
+                "type": "array",
+                "items": {
+                  "$ref": "../schemas/config/common.schema.json#/$defs/check"
+                }
+              },
+              "never_auto": {
+                "const": true
+              }
+            },
+            "description": "Tightens a core entry: added checks, or never_auto true."
+          },
+          {
+            "$ref": "#"
+          }
+        ]
+      }
+    }
+  }
+}

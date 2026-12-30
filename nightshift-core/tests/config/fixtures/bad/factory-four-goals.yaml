@@ -1,0 +1,19 @@
+# schema: factory ; at most 3 goals
+factory: development
+goals:
+  - id: G1
+    what: a
+    measure: a
+    target: a
+  - id: G2
+    what: b
+    measure: b
+    target: b
+  - id: G3
+    what: c
+    measure: c
+    target: c
+  - id: G4
+    what: d
+    measure: d
+    target: d

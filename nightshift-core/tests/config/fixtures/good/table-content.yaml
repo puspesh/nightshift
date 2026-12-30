@@ -1,0 +1,42 @@
+# The spec's three-factory tools table, content column, as factory.yaml.
+factory: content
+mode: hands-on
+scope:
+  drive: [Content/**]
+  canva: [Content/**]
+  calendar: [Content calendar]
+areas:
+  - name: posts
+    lead: content-lead
+    scope:
+      drive: [Content/**]
+      canva: [Content/**]
+      calendar: [Content calendar]
+tools:
+  drive:
+    connector: google_drive
+  canva:
+    connector: canva
+  calendar:
+    connector: notion
+  web:
+    connector: web_fetch
+agents:
+  content-lead:
+    kind: lead
+    lifetime: persistent
+    tools: [drive, calendar]
+  writer:
+    kind: worker
+    lifetime: transitory
+    max_at_once: 2
+    tools: [drive, canva]
+  content-reviewer:
+    kind: reviewer
+    lifetime: transitory
+    model: different-from-worker
+    tools: [drive, web]
+actions:
+  publish_post: approval
+  send_email: approval
+asks_per_day: 3

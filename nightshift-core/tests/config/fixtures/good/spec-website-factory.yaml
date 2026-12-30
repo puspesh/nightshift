@@ -1,0 +1,88 @@
+# The spec's "website factory in one project" example (design draft, rev 305), as factory.yaml.
+# Changes from the spec text, all for the generic rule or the public repo:
+#   scope written as place -> paths; agent role -> kind; the time zone is a made-up example; "< 1 day" restored where the doc lost the "<".
+factory: website
+mode: automatic
+lifetime: always-on
+ends_when: null
+scope:
+  site: [site/**, content/**]
+goals:
+  - id: G1
+    what: Site is up
+    measure: "uptime, read through the relay's uptime route"
+    target: ">= 99.9% per month"
+  - id: G2
+    what: Requested changes ship fast
+    measure: "request to live, median, from run records"
+    target: < 1 day
+guardrails: ["no change to domains, DNS, env vars or billing", never more than 2 production deploys an hour]
+areas:
+  - name: site
+    lead: website-lead
+    scope:
+      site: [site/**, content/**]
+envelope:
+  threads_at_once: 2
+  threads_per_day: 10
+  largest_plan: M
+  review_rounds: 2
+  deadline: "4h"
+approvals_waiting_max: 3
+asks_per_day: 3
+lessons: daily
+tools:
+  code:
+    role: code_host
+    adapter: github
+    via: gh
+  host:
+    role: host
+    adapter: vercel
+    via: relay
+    routes: [rollback, status, deploys, logs, uptime]
+  second_opinion:
+    role: other_model
+    adapter: openai
+    secret: network
+agents:
+  website-lead:
+    kind: lead
+    lifetime: persistent
+    standing: true
+    model: opus
+    subagent_model: sonnet
+    tools: [code, host]
+  site-worker:
+    kind: worker
+    lifetime: transitory
+    max_at_once: 2
+    tools: [code]
+  preview-reviewer:
+    kind: reviewer
+    lifetime: transitory
+    model: different-from-worker
+    max_at_once: 1
+    tools: [code, host]
+actions:
+  rollback_previous: auto
+  merge_content_pr: approval
+  merge_code_pr: approval
+  promote: approval
+triggers:
+  - kind: alert
+    source: uptime
+  - kind: deploy
+    source: code_host
+    does: check that the live deploy contains the merged commit
+  - kind: schedule
+    cron: CRON_TZ=Europe/Lisbon 40 7 * * *
+    does: "check links, forms and speed"
+intake:
+  - kind: change-request
+    from: [owner, orchestrator, "factory:content"]
+    match: [site/**, pricing, landing page]
+    needs: [what, why, done-when]
+    primary: true
+out_of_scope: [app code, ad spend]
+provides: [site-live]

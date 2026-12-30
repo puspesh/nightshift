@@ -77,7 +77,8 @@ Library calls other modules share, so there is one of each:
 | `code` | code host adapter (`adapters/code_host/github/`) | T8 |
 | `init`, `type`, `change`, `policy`, `setup` | `nslib.apply`, `nslib.policy`, `nslib.setup_todos` | T12 |
 | `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
-| `announce`, `flow`, `releases`, `report`, `plan` | none in core: exit 9 | stage 2 |
+| `announce` | `nslib.announce` | S1 (announcements T2) |
+| `flow`, `releases`, `report`, `plan` | none in core: exit 9 | stage 2 |
 
 ## Commands
 
@@ -110,7 +111,7 @@ Finds a record by id. Result: `path`, `kind`, `fields` (front matter). Exit 4 if
 ### ledger (T4)
 
 `ledger append <kind> [--factory NAME] [--source SOURCE] [--hash H] [--from FILE] [--set k=v ...]`
-Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten. Kinds, the fields every event has and the fields each kind adds (such as `request` or `change`, given with `--set`) are in docs/formats.md; `role` (the writer) is filled from `--role` and `policy_hash` from the policy in force. Writer rules are formats.md's "Written by" column: only the orchestrator writes `asked`, `approval`, `answer`, `withdrawn`, `expired`, `change` and `hand-off`. Effect events go through `effect` (below), and `asked` through `number give`, not this command. `--source` is the checkable source (card decision id, message id, or `pr:<number>@<merge sha>`). An `approval` cites a card, message or PR (`pr:<n>@<sha>`), an `answer` a card or message, and both, like `withdrawn` and `expired`, name a request that exists. Result: `id`, `path`. Exit 3 on a wrong writer or source, 4 if the request doesn't exist, 2 on an unknown kind, a missing field or a value the schema doesn't allow.
+Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten. Kinds, the fields every event has and the fields each kind adds (such as `request` or `change`, given with `--set`) are in docs/formats.md; `role` (the writer) is filled from `--role` and `policy_hash` from the policy in force. Writer rules are formats.md's "Written by" column: only the orchestrator writes `asked`, `approval`, `answer`, `withdrawn`, `expired`, `change` and `hand-off`. Effect events go through `effect` (below), `asked` through `number give` and `announcement` through `announce`, not this command. `--source` is the checkable source (card decision id, message id, or `pr:<number>@<merge sha>`). An `approval` cites a card, message or PR (`pr:<n>@<sha>`), an `answer` a card or message, and both, like `withdrawn` and `expired`, name a request that exists. Result: `id`, `path`. Exit 3 on a wrong writer or source, 4 if the request doesn't exist, 2 on an unknown kind, a missing field or a value the schema doesn't allow.
 
 Every command that reads the ledger stops with exit 1, naming the file, if an event file can't be read or has no `kind`: numbers and effect states can't be trusted with an event missing.
 
@@ -274,6 +275,28 @@ Only these commands touch the code host. `merge` runs only under an effect inten
 
 `watch_pr` has no command: watching is the lead thread's own subscription to the PR, not a script call. Where the adapter or the repo can't watch (always on a public repo), the lead calls `code pr-state` when its reminder fires, as adapters.md says.
 
+### announce (S1)
+
+Records and the `announcement` ledger kind are in docs/formats.md, "Announcements"; who reads, acks, sends, resends and flags is in the skill's actions.md. A freeze is enforced by `effect intent`, not here: an intent whose effect type an active announcement covering it holds exits 3 with error code `frozen`, naming the announcement and its expiry, and records nothing. "Live threads" are the `status/agents.json` entries that are not archived and have a thread, for whom the announcement is (audience `all`, their factory or their role). Times come from the clock (`--now` in tests).
+
+`announce send --audience A --text T --why W --urgency U --expires ISO [--holds TYPE ...] [--request ID] [--renews ID]`
+Writer: orchestrator. Checks, writes `announcements/<id>/announcement.md` and the `sent` event (`factory` is the audience's factory, else `null`). `--holds` repeats, each an exact effect type. Result: `id`, `path`, `event`, `threads` (role, thread: the live threads to message at once when urgent), and with `--renews` `renewals` (how many announcements the chain has renewed, this one included; three or more is reported, not refused). Exit 3 for any other role. Exit 2 for a malformed argument (audience, urgency, time). Exit 4 for an audience whose factory isn't in nightshift.yaml or whose role isn't in agents.json, or a `--request` or `--renews` that names nothing. Exit 1, with the reason, for `--expires` in the past or more than 30 days ahead, or a `--holds` type the effect registry doesn't know.
+
+`announce list [--for ROLE] [--all]`
+Anyone. The active announcements for ROLE (default: the caller), newest first, each with `id`, `audience`, `urgency`, `text`, `expires_at`, `holds`, `acked` (whether ROLE acked it) and `acks` (the ack count). `--all` adds expired and ended ones, each with `state` (`active`, `expired` or `ended`). Result: `announcements`. Exit 4 if ROLE isn't in agents.json.
+
+`announce ack <id>`
+Any agent. Writes the caller's ack file, `acks/<thread>.md`, named by its thread id from agents.json (the orchestrator, which has none, uses its role name). Two agents of one role write two files; a second ack by the same thread writes nothing. Result: `path`, `written` (false when it was already there). Exit 4 if no such announcement or the caller isn't in agents.json.
+
+`announce due`
+Writer: orchestrator. Urgent active announcements whose live threads haven't acked. Result: `resend` (announcement, role, thread: 15 minutes or more after `sent` with no `resent` event; the orchestrator messages them, then runs `announce resent`) and `flags` (the same, 15 minutes or more after `resent`). Normal and acked ones never appear. Exit 3 for any other role.
+
+`announce resent <id>`
+Writer: orchestrator. Writes the `resent` event. Result: `event`. Exit 3 for any other role or if the announcement is ended or expired, 4 if no such announcement.
+
+`announce end <id> --source S`
+Writer: orchestrator. Ends it early with the `ended` event; `--source` is what ends it, in the form `ledger append` takes (such as the owner's message id or the effect's event). Result: `event`. Exit 3 for any other role or if it is already ended or expired, 4 if no such announcement.
+
 ### Stage 2 (exit 9 in the core)
 
-`announce` (the announcement record, its format and sending all come with stage 2, as docs/formats.md says), `flow` (`status/flow.json`), `releases` (`status/releases.json`), `report` (daily report, weekly review), `plan graph`. They are listed so nobody builds them under another name.
+`flow` (`status/flow.json`), `releases` (`status/releases.json`), `report` (daily report, weekly review), `plan graph`. They are listed so nobody builds them under another name.

@@ -5,7 +5,7 @@
   ``agents.json`` is checked, not rebuilt.
 - ``status write`` (a factory's lead): its own ``factories/<name>/status.json``
   (``status-<area>.json`` with areas), checked against its lead number.
-- ``agents set | raise-lead | remove`` (orchestrator): who holds each role.
+- ``agents set | raise-lead | end | remove`` (orchestrator): who holds each role.
 
 A status file is rewritten only when its content changes, and carries
 ``written_at`` so readers can see its age.
@@ -321,8 +321,12 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
         raise UsageError(f"only the role named {kind} is kind {kind}")
     if not re.match(r"^cmsg_[A-Za-z0-9]+$", thread or ""):
         raise UsageError(f"not a thread id: {thread!r}")
-    agents = records.load_agents(ctx.root)
+    agents = records.load_agents(ctx.root, include_ended=True)
     entry = next((a for a in agents if a.get("role") == role), None)
+    if entry is not None and entry.get("state") == records.ENDED and entry.get("thread") != thread:
+        # A new start under an ended role would hide the earlier start from the day's count.
+        raise Refused(f"{role} has ended; start the new agent under a new role name, "
+                      f"or `agents remove {role}` once its start no longer counts")
     kind = (role if role in records.NAMED_KINDS else None) or kind or (entry or {}).get("kind") or (
         role if role in SETTABLE_KINDS else None)
     if kind not in records.GENERIC_KINDS or (kind in records.NAMED_KINDS and kind != role):
@@ -353,7 +357,7 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
 
 def agents_raise_lead(ctx, role, from_n):
     _orchestrator(ctx)
-    agents = records.load_agents(ctx.root)
+    agents = records.load_agents(ctx.root, include_ended=True)
     entry = next((a for a in agents if a.get("role") == role), None)
     if entry is None:
         raise NotFound(f"no agent {role} in status/agents.json")
@@ -366,9 +370,24 @@ def agents_raise_lead(ctx, role, from_n):
     return {"role": role, "lead_number": entry["lead_number"]}
 
 
+def agents_end(ctx, role):
+    """Mark an agent ended: its entry stays (its start still counts toward the day), state archived."""
+    _orchestrator(ctx)
+    agents = records.load_agents(ctx.root, include_ended=True)
+    entry = next((a for a in agents if a.get("role") == role), None)
+    if entry is None:
+        raise NotFound(f"no agent {role} in status/agents.json")
+    if role in records.NAMED_KINDS:
+        raise Refused(f"the {role} doesn't end; a new thread takes the role with `agents set`")
+    if entry.get("state") != records.ENDED:
+        entry["state"], entry["ended_at"] = records.ENDED, records.now_iso(ctx)
+        _save_agents(ctx, agents)
+    return {"role": role, "state": entry["state"], "ended_at": entry.get("ended_at")}
+
+
 def agents_remove(ctx, role):
     _orchestrator(ctx)
-    agents = records.load_agents(ctx.root)
+    agents = records.load_agents(ctx.root, include_ended=True)
     kept = [a for a in agents if a.get("role") != role]
     if len(kept) == len(agents):
         raise NotFound(f"no agent {role} in status/agents.json")
@@ -412,7 +431,7 @@ def rebuild(ctx, only=None):
             continue
         path = _status_dir(ctx) / f"{part}.json"
         if part == "agents":
-            findings += check_agents(records.load_agents(ctx.root))
+            findings += check_agents(records.load_agents(ctx.root, include_ended=True))
             continue
         data = {"waiting": lambda: build_waiting(ctx, notes, findings),
                 "schedules": lambda: build_schedules(ctx, notes, findings),
@@ -510,7 +529,7 @@ def cli(argv, ctx) -> dict:
 
 def agents_cli(argv, ctx) -> dict:
     if not argv:
-        raise UsageError("agents needs a subcommand: set, raise-lead, remove")
+        raise UsageError("agents needs a subcommand: set, raise-lead, end, remove")
     sub, rest = argv[0], argv[1:]
     if sub == "set":
         p = records._parser("agents set")
@@ -528,6 +547,10 @@ def agents_cli(argv, ctx) -> dict:
         p.add_argument("--from", dest="from_n", type=int, required=True)
         a = records._parse(p, rest)
         return agents_raise_lead(ctx, a.role, a.from_n)
+    if sub == "end":
+        if len(rest) != 1:
+            raise UsageError("agents end needs one role")
+        return agents_end(ctx, rest[0])
     if sub == "remove":
         if len(rest) != 1:
             raise UsageError("agents remove needs one role")

@@ -581,9 +581,15 @@ def read_json(path, default=None):
         raise CheckFailed(f"{path.name} is not valid JSON: {exc}") from None
 
 
-def load_agents(root) -> list[dict]:
+ENDED = "archived"  # agents.json state of an agent that has ended (`agents end`)
+
+
+def load_agents(root, include_ended: bool = False) -> list[dict]:
+    """Agents in status/agents.json. An ended agent holds no role, so it is left out
+    unless ``include_ended`` (for counting starts, and for writing the file back)."""
     data = read_json(Path(root) / "status" / "agents.json", {"agents": []})
-    return list(data.get("agents") or [])
+    agents = list(data.get("agents") or [])
+    return agents if include_ended else [a for a in agents if a.get("state") != ENDED]
 
 
 def find_agent(root, role):

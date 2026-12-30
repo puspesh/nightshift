@@ -1,4 +1,4 @@
-"""status rebuild | write, and agents set | raise-lead | remove."""
+"""status rebuild | write, and agents set | raise-lead | end | remove."""
 
 import json
 
@@ -299,3 +299,30 @@ def test_tool_result_recorded_and_kept_by_rebuild(run, ns_root, effective_stub):
     assert run("--role", "orchestrator", "status", "tool-result", "nope", "--ok")[0] == 4
     assert run("--role", "dev-lead", "status", "tool-result", "code_host", "--ok")[0] == 3
     assert run("--role", "orchestrator", "status", "tool-result", "code_host")[0] == 2
+
+
+def test_agents_end_keeps_the_entry_and_its_start(run, ns_root):
+    """An ended agent stays in agents.json (state archived) so the day's starts can be counted."""
+    code, _ = run("--role", "orchestrator", "agents", "set", "coder-1", "--thread", "cmsg_01Coder",
+                  "--model", "opus", "--factory", "development", "--kind", "worker")
+    assert code == 0
+    code, out = run("--role", "orchestrator", "agents", "end", "coder-1")
+    assert code == 0 and out["state"] == "archived" and out["ended_at"]
+    entry = json.loads((ns_root / "status/agents.json").read_text())["agents"][0]
+    assert entry["role"] == "coder-1" and entry["state"] == "archived" and entry["started_at"]
+    # ending twice is a no-op; only the orchestrator ends agents; the named roles don't end
+    assert run("--role", "orchestrator", "agents", "end", "coder-1")[1]["ended_at"] == out["ended_at"]
+    assert run("--role", "dev-lead", "agents", "end", "coder-1")[0] == 3
+    run("--role", "orchestrator", "agents", "set", "steward", "--thread", "cmsg_01Stew", "--model", "sonnet")
+    assert run("--role", "orchestrator", "agents", "end", "steward")[0] == 3
+    assert run("--role", "orchestrator", "agents", "end", "nobody")[0] == 4
+    # an ended role holds no role: it no longer has a kind
+    from nslib import records
+    assert records.role_kind(ns_root, "coder-1") is None
+    assert [a["role"] for a in records.load_agents(ns_root)] == ["steward"]
+    assert len(records.load_agents(ns_root, include_ended=True)) == 2
+    # a new start under the ended role is refused, so the earlier start keeps counting
+    code, out = run("--role", "orchestrator", "agents", "set", "coder-1", "--thread", "cmsg_01Coder2",
+                    "--model", "opus", "--factory", "development", "--kind", "worker")
+    assert code == 3 and "new role name" in out["error"]["message"]
+    assert run("--role", "orchestrator", "status", "rebuild", "--only", "agents")[0] == 0

@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/seen.json",
+  "title": "Rule sightings (lessons/seen.json)",
+  "description": "How often each rule or place was seen in lessons, kept by the steward when it drafts, never inside the docs. Drives the order of new drafts (most sightings first) and retiring a rule with no sightings for 90 days.",
+  "x-path": "lessons/seen.json",
+  "x-writer": "the steward",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "places": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "doc": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The doc's path, as in a doc edit."
+          },
+          "place": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The rule id or heading."
+          },
+          "sightings": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "first_seen": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "last_seen": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "common.json#/$defs/id"
+            },
+            "description": "The lessons that saw it, newest last."
+          }
+        },
+        "required": [
+          "doc",
+          "place",
+          "sightings",
+          "first_seen",
+          "last_seen",
+          "lessons"
+        ]
+      },
+      "description": "One entry per doc and place."
+    }
+  },
+  "required": [
+    "places"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T05:40:00+08:00",
+      "role": "steward",
+      "places": [
+        {
+          "doc": "factories/development/context/guidelines.md",
+          "place": "[R-12]",
+          "sightings": 2,
+          "first_seen": "2026-12-27T10:00:00+08:00",
+          "last_seen": "2026-12-30T14:05:00+08:00",
+          "lessons": [
+            "dev-lead-20261227T020000Z-a1a2",
+            "orchestrator-20261230T060500Z-l1m2"
+          ]
+        }
+      ]
+    }
+  ]
+}

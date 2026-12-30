@@ -37,6 +37,16 @@ core six:
   through nslib.announce, so "active", "for" and the ack names mean what
   ``announce`` means by them.
 
+And one with temporary factories (plan factory-end, "Temporary factories"):
+
+- ``end-condition``: a temporary factory whose ``ends_when`` ``factory
+  end-check`` finds met, met for more than a day, with no end change
+  proposed. "Met since" is dated in ``_met_since``; the check carries it in
+  its ``met_since`` so the next run knows when a goal was first seen met.
+
+And five with the full steward (plan steward-full, "New checks"): ``stale-docs``,
+``handovers``, ``tool-grants``, ``plans-store`` and ``cleanups``, below with their rules.
+
 Every check reads only through records, the ledger and the adapters, and
 names service roles, never providers, so it works the same for any factory.
 """
@@ -47,17 +57,16 @@ import argparse
 import os
 import re
 import secrets as _secrets
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hashing, ledger, records
 
-CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements")
+CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements",
+          "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store", "cleanups")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
-AUTO_WINDOW = timedelta(days=30)
-CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
 CLOSED = ("answer", "withdrawn", "expired")
 SHA_RE = re.compile(r"^[0-9a-f]{7,64}$")
 RECORD_DIRS = ("requests", "changes", "agents", "steward", "ledger", "factories")
@@ -558,6 +567,528 @@ def check_announcements(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
+END_GRACE = timedelta(days=1)
+_GONE = ("rejected", "expired", "rolled-back")
+
+
+def _end_proposed(root: Path, factory: str) -> str | None:
+    """The id of an end (or remove) change covering the factory that is still live, or None."""
+    for p in sorted((root / "changes").glob("*.md")) if (root / "changes").is_dir() else []:
+        try:
+            fields, _ = records.read(p)
+        except NsError:
+            continue
+        if fields.get("status") in _GONE:
+            continue
+        end = fields.get("end") or {}
+        ends = [e.get("factory") for e in (fields.get("remove") or {}).get("ends") or [] if isinstance(e, dict)]
+        if end.get("factory") == factory or factory in ends:
+            return fields.get("id") or p.stem
+    return None
+
+
+def _met_since(ctx, factory: str, result: dict, before: dict):
+    """When a met condition became met, as far as the records show (a datetime).
+
+    date: the start of that date in the project's time zone. tasks_done: the newest stage_since of
+    the lead's task rows, when the last one reached done. goal_met: the lead's status keeps only the
+    latest reading, so the earliest of its measured_at and the time an earlier steward run first
+    saw the condition met (carried in this check's ``met_since``).
+    """
+    from . import endcheck
+    ends = rules(ctx, factory).get("ends_when") or {}
+    form = result["ends_when"]
+    if form == "date":
+        try:
+            from zoneinfo import ZoneInfo
+            zone = ZoneInfo((nightshift(ctx) or {}).get("time_zone") or "UTC")
+        except Exception:  # noqa: BLE001 - as endcheck: an unknown zone falls back to UTC
+            zone = timezone.utc
+        return datetime.combine(date.fromisoformat(str(ends["date"])), time(0), tzinfo=zone)
+    statuses = endcheck._statuses(ctx.root, factory)
+    if form == "tasks_done":
+        times = [records.parse_time(t["stage_since"]) for st in statuses for t in st.get("tasks") or []
+                 if t.get("stage_since")]
+        return max(times) if times else None
+    goal = ends.get("goal_met")
+    times = [records.parse_time(g["measured_at"]) for st in statuses for g in st.get("goals") or []
+             if endcheck._goal_id(g.get("goal")) == goal and g.get("measured_at")]
+    latest = max(times) if times else ctx.now
+    seen = before.get(factory)
+    return min(latest, records.parse_time(seen)) if seen else latest
+
+
+def check_end_condition(ctx, ns, since):
+    """A temporary factory whose ends_when has been met for more than a day, with no end change proposed."""
+    from . import endcheck
+    root = Path(ctx.root)
+    prev = next((c for c in (records.read_json(root / "steward" / "latest.json", None) or {}).get("checks") or []
+                 if isinstance(c, dict) and c.get("check") == "end-condition"), {})
+    before = prev.get("met_since") if isinstance(prev.get("met_since"), dict) else {}
+    flags, met_since, temporary = [], {}, 0
+    for factory in _factories(ctx, ns):
+        if rules(ctx, factory).get("lifetime") != "temporary":
+            continue
+        temporary += 1
+        result = endcheck.check(ctx, factory)
+        if not result["met"]:
+            continue
+        start = _met_since(ctx, factory, result, before)
+        met_since[factory] = records.now_iso(SimpleNamespace(now=start or ctx.now))
+        if start is None or ctx.now - start <= END_GRACE or _end_proposed(root, factory):
+            continue
+        flags.append(_flag("end-condition", "a temporary factory's ends_when has been met for more than a day "
+                           "and no end change is proposed",
+                           f"factory end-check: {result['evidence']}; met since {met_since[factory]}", factory))
+    detail = f"{temporary} temporary factory(ies) checked, {len(met_since)} with ends_when met"
+    return {"result": "flag" if flags else "pass", "detail": detail, "met_since": met_since}, flags, {}
+
+
+# --------------------------------------------------------------------------
+# The steward-full checks (plan steward-full, "New checks"): stale-docs, handovers, tool-grants,
+# plans-store. Each reads what the core already reads (index, flow, plans, other_model) and flags.
+# --------------------------------------------------------------------------
+
+DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?:[T ][0-9:.]+(?:Z|[+-]\d{2}:?\d{2})?)?")
+SHA_WORD = re.compile(r"\b[0-9a-f]{7,40}\b")
+TOOL_WORD = re.compile(r"\btool:([a-z][a-z0-9_-]*)")
+MAX_EVIDENCE = 5
+
+
+def _verified(value):
+    """(commit, cutoff time) from a doc's ``verified_against``: a commit, a date or both.
+
+    A date alone counts as the end of that day in UTC, so a change made the same day doesn't trip
+    the check; a full time counts as given. Either part may be missing (None)."""
+    text = value.isoformat() if isinstance(value, (date, datetime)) else str(value or "")
+    m = DATE_RE.search(text)
+    cutoff = None
+    if m:
+        stamp = m.group(0)
+        if len(stamp) == 10:
+            cutoff = datetime.combine(date.fromisoformat(stamp) + timedelta(days=1), time(0), tzinfo=timezone.utc)
+        else:
+            try:
+                cutoff = records.parse_time(stamp.replace(" ", "T"))
+            except (NsError, ValueError):
+                cutoff = None
+    rest = text[:m.start()] + text[m.end():] if m else text
+    sha = SHA_WORD.search(rest)
+    return (sha.group(0) if sha else None), cutoff
+
+
+def _watch_targets(entries, where, repos) -> tuple[dict, list, list]:
+    """({repo: [paths]}, [project file patterns], [ledger kinds]) from a doc's ``watch``.
+
+    ``<repo>:<path>`` (a repo from nightshift.yaml, the same form as ``where``) is a repo path;
+    ``event:<kind>`` a ledger event kind; a plain path is in the doc's own repo when its ``where``
+    names one, else in project files."""
+    home = None
+    if isinstance(where, str) and ":" in where and where.split(":", 1)[0] in repos:
+        home = where.split(":", 1)[0]
+    by_repo, files, kinds = {}, [], []
+    for raw in entries if isinstance(entries, list) else [entries]:
+        w = str(raw or "").strip()
+        if not w:
+            continue
+        place, _, rest = w.partition(":")
+        if rest and place == "event":
+            kinds.append(rest)
+        elif rest and place in repos:
+            by_repo.setdefault(place, []).append(rest)
+        elif home:
+            by_repo.setdefault(home, []).append(w)
+        else:
+            files.append(w)
+    return by_repo, files, kinds
+
+
+def _repo_reader(ctx, ns, repo, factory):
+    """The code repo entry (from ``code_repos``) that reads ``repo``: the doc's factory first."""
+    found = [r for r in code_repos(ctx, ns)[0] if r["repo"] == repo]
+    return next((r for r in found if r["factory"] == factory), found[0] if found else None)
+
+
+def check_stale_docs(ctx, ns, since):
+    """A context doc whose watched path or event is newer than its ``verified_against``."""
+    from . import index
+    root = Path(ctx.root)
+    repos = set(ns.get("repos") or [])
+    flags, n = [], 0
+    for _, docs in index.collect(root):
+        for d in docs:
+            if d.get("problem", "").startswith("unreadable"):
+                continue  # the index lists it as unreadable; the records check reads it
+            fields, _ = records.read(root / d["doc"])
+            watch = fields.get("watch")
+            if not watch:
+                continue
+            n += 1
+            factory = _factory_of(d["doc"])
+            owner = fields.get("owner") or "no owner"
+            va = fields.get("verified_against")
+            commit_id, cutoff = _verified(va)
+            if not commit_id and not cutoff:
+                flags.append(_flag("stale-docs", f"context doc {d['doc']} watches {_list_of(watch)} but has no "
+                                   f"verified_against, so nobody can tell when it was last checked (owner {owner})",
+                                   d["doc"], factory))
+                continue
+            by_repo, files, kinds = _watch_targets(watch, fields.get("where"), repos)
+            newer, problems = [], []
+            for repo, paths in sorted(by_repo.items()):
+                r = _repo_reader(ctx, ns, repo, factory)
+                if r is None:
+                    problems.append(f"can't run: no factory's code host reads {repo}")
+                    continue
+                if not r["address"]:
+                    flags.append(_no_address("stale-docs", r))
+                    continue
+                since_ = commit_id or records.now_iso(SimpleNamespace(now=cutoff))
+                try:
+                    _, call = adapter(ctx, "code_host", r["factory"])
+                    answer = call(["commits-by-path", "--repo", r["address"], "--since", since_]
+                                  + [x for p in paths for x in ("--path", p)])
+                except NotEnabled:
+                    problems.append("can't run: code host has no commits_by_path")
+                    continue
+                except NsError as exc:
+                    problems.append(f"couldn't read {repo}'s commits ({exc.name}: {exc})")
+                    continue
+                for c in answer.get("commits") or []:
+                    newer.append(f"{repo} commit {c.get('sha')} ({', '.join(c.get('paths') or [])})")
+            if (files or kinds) and not cutoff:
+                problems.append("its verified_against has no date to compare project files or events with")
+            elif files or kinds:
+                for pattern in files:
+                    for p in sorted(root.glob(pattern)) if not pattern.startswith("/") and ".." not in pattern else []:
+                        if p.is_file() and datetime.fromtimestamp(p.stat().st_mtime, timezone.utc) > cutoff:
+                            newer.append(f"{p.relative_to(root).as_posix()} changed "
+                                         f"{records.now_iso(SimpleNamespace(now=datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)))}")
+                for kind in kinds:
+                    if kind not in ledger.kinds():
+                        problems.append(f"watches unknown ledger event kind {kind!r}")
+                        continue
+                    for e in ledger.events(root, kind=kind, since=cutoff):
+                        if e.get("written_at") and records.parse_time(e["written_at"]) > cutoff:
+                            newer.append(f"ledger event {e.get('id')} ({kind})")
+            for why in problems:
+                flags.append(_flag("stale-docs", f"context doc {d['doc']} {why} (owner {owner})",
+                                   f"{d['doc']}: watch {_list_of(watch)}", factory))
+            if newer:
+                more = f" and {len(newer) - MAX_EVIDENCE} more" if len(newer) > MAX_EVIDENCE else ""
+                flags.append(_flag("stale-docs", f"context doc {d['doc']} is stale: {len(newer)} change(s) to what it "
+                                   f"watches since its verified_against {va}; its owner {owner} writes a lesson",
+                                   "; ".join(newer[:MAX_EVIDENCE]) + more, factory))
+    return {"result": "flag" if flags else "pass", "detail": f"{n} watched context doc(s) checked"}, flags, {}
+
+
+def _list_of(value) -> str:
+    return ", ".join(str(v) for v in value) if isinstance(value, list) else str(value)
+
+
+def check_handovers(ctx, ns, since):
+    """A hand-off intake item that no lead's status file shows in ``taken`` within the queue limit."""
+    from . import flow
+    root = Path(ctx.root)
+    since_t = records.parse_time(since) if since else None
+    defaults = flow.default_limits(root)
+    flags, n = [], 0
+    for f in _factories(ctx, ns):
+        items = [i for i in flow._md_records(root / "factories" / f / "intake") if i.get("kind") == "hand-off"]
+        if not items:
+            continue
+        limit = {**defaults, **flow._merge_limits(rules(ctx, f).get("stage_wait_limits"))}.get("queue")
+        taken = {}
+        for st in flow._statuses(root, f):
+            for entry in st.get("taken") or []:
+                if entry.get("intake"):
+                    taken.setdefault(entry["intake"], entry)
+        for item in items:
+            n += 1
+            iid = item.get("id")
+            queued = flow._t(item.get("triaged_at") or item.get("received_at"))
+            if not queued or limit is None:
+                continue
+            due = queued + timedelta(seconds=limit)
+            entry = taken.get(iid)
+            path = f"factories/{f}/intake/{iid}.md"
+            sender = f"from {item.get('from_factory')} task {item.get('from_task')}"
+            if entry is None:
+                if ctx.now > due:
+                    flags.append(_flag("handovers", f"hand-off {iid} ({sender}) not taken by {f}'s lead within its "
+                                       f"queue limit", f"{path}: queued {records.now_iso(SimpleNamespace(now=queued))}, "
+                                       f"limit {limit}s, no taken entry in the lead's status", f))
+                continue
+            at = flow._t(entry.get("at"))
+            if at and at > due and (since_t is None or at >= since_t):
+                flags.append(_flag("handovers", f"hand-off {iid} ({sender}) was {entry.get('decision')} by {f}'s lead "
+                                   f"after its queue limit", f"{path}: queued "
+                                   f"{records.now_iso(SimpleNamespace(now=queued))}, limit {limit}s, "
+                                   f"{entry.get('decision')} {entry.get('at')}", f))
+    return {"result": "flag" if flags else "pass", "detail": f"{n} hand-off(s) checked"}, flags, {}
+
+
+def _agent_entry(rules_: dict, role: str) -> dict:
+    agents = rules_.get("agents") or {}
+    entry = agents.get(role) or agents.get(re.sub(r"-\d+$", "", str(role or ""))) or {}
+    return entry if isinstance(entry, dict) else {}
+
+
+def _granted(rules_: dict, role: str) -> set:
+    """Tool names granted to a role (a relay route ``tool:route`` grants its tool)."""
+    return {str(g).split(":")[0] for g in _agent_entry(rules_, role).get("tools") or []}
+
+
+def _run_files(root: Path, factory: str):
+    base = root / "factories" / factory / "runs"
+    for month in sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []:
+        for p in sorted(month.glob("*.md")):
+            if not p.name.startswith("."):
+                yield p
+
+
+def check_tool_grants(ctx, ns, since):
+    """A run record entry using a tool its role isn't granted in the factory's rules.
+
+    Read: ``other_model_calls`` (checked with ask-model's own grant rule), ``tool:<name>`` in a
+    timeline note, and the intents among its ledger events (the effect's ``through`` role or
+    connector must be one of the writer's granted tools). The core keeps no reader for older
+    rules, so this compares with the rules in force now; when a change was applied after the run
+    started, the evidence says so."""
+    from . import other_model
+    root = Path(ctx.root)
+    since_t = records.parse_time(since) if since else None
+    flags, n = [], 0
+
+    def recent(at):
+        return since_t is None or not at or records.parse_time(at) >= since_t
+
+    for f in _factories(ctx, ns):
+        files = list(_run_files(root, f))
+        if not files:
+            continue
+        rules_ = rules(ctx, f)
+        tools = rules_.get("tools") or {}
+        changes = [e for e in ledger.events(root, kind="change") if e.get("factory") in (f, None)]
+        for p in files:
+            run, _ = records.read(p)
+            n += 1
+            rel = p.relative_to(root).as_posix()
+            role = run.get("role")
+            started = (run.get("trigger") or {}).get("at")
+            later = [e.get("change") or e.get("id") for e in changes
+                     if started and e.get("written_at") and records.parse_time(e["written_at"]) > records.parse_time(started)]
+            note = f"; rules changed since the run started ({', '.join(map(str, later))}), checked against the rules in force now" \
+                if later else ""
+            for call_ in run.get("other_model_calls") or []:
+                if not isinstance(call_, dict) or not recent(call_.get("at")):
+                    continue
+                try:
+                    other_model._grant(rules_, role, call_.get("tool"))
+                except Refused as exc:
+                    flags.append(_flag("tool-grants", f"run {run.get('id')} used tool {call_.get('tool')} without a grant: {exc}",
+                                       f"{rel}: other_model_calls at {call_.get('at')}, effect {call_.get('effect')}{note}", f))
+            for step in run.get("timeline") or []:
+                if not isinstance(step, dict) or not recent(step.get("at")):
+                    continue
+                for name in TOOL_WORD.findall(str(step.get("note") or "")):
+                    if name not in _granted(rules_, role):
+                        flags.append(_flag("tool-grants", f"run {run.get('id')} names tool {name}, which {role} isn't granted",
+                                           f"{rel}: timeline at {step.get('at')}{note}", f))
+            for eid in run.get("ledger_events") or []:
+                path = records.find_by_id(root, str(eid))
+                if path is None:
+                    continue
+                e, _ = records.read(path)
+                if e.get("kind") != "intent" or not recent(e.get("written_at")):
+                    continue
+                through = ((rules_.get("effects") or {}).get(e.get("effect_type")) or {}).get("through")
+                if not isinstance(through, dict):
+                    continue  # done by hand, or an effect type the rules don't list (the commits and records checks see those)
+                need = ("role", through["role"]) if through.get("role") else ("connector", through.get("connector"))
+                mine = _granted(rules_, e.get("role"))
+                if not any(isinstance(tools.get(t), dict) and tools[t].get(need[0]) == need[1] for t in mine):
+                    flags.append(_flag("tool-grants", f"{e.get('role')} did {e.get('effect_type')} in run {run.get('id')} "
+                                       f"with no granted tool for the {need[1]} {need[0]}",
+                                       f"{rel}: ledger event {eid}{note}", f))
+    return {"result": "flag" if flags else "pass", "detail": f"{n} run record(s) checked"}, flags, {}
+
+
+PLAN_ID = re.compile(r"^([a-z0-9]+(?:-[a-z0-9]+)*)/v([0-9]+)(?:/|$)")
+PLANS_DONE = ("running", "done")
+
+
+def check_plans_store(ctx, ns, since):
+    """A task a plan made that the task store lacks, and a store task no plan or intake item explains.
+
+    A plan explains a task when the lead's status lists it, a frozen copy of it is in project files,
+    or a run record names it (a run started by an intake item names the plan it made). A plan's
+    tasks are read from its frozen work-plan.md with the parser ``tasks from-plan`` uses; a plan
+    whose table isn't in project files (a code plan in its repo) is compared one way only."""
+    from . import flow, plans
+    root = Path(ctx.root)
+    flags, notes, n = [], [], 0
+    for f in _factories(ctx, ns):
+        try:
+            _, call = adapter(ctx, "task_store", f)
+            stored = {t.get("id") for t in call(["list", "--factory", f]).get("tasks") or []}
+        except NotEnabled as exc:
+            notes.append(f"{f}: {exc}")
+            continue
+        known, running = set(), set()
+        for st in flow._statuses(root, f):
+            for pl in st.get("plans") or []:
+                key = (pl.get("slug"), int(pl.get("version") or 0))
+                known.add(key)
+                if pl.get("status") in PLANS_DONE:
+                    running.add(key)
+        pdir = root / "factories" / f / "plans"
+        for v in sorted(pdir.glob("*/v*")) if pdir.is_dir() else []:
+            if v.is_dir() and v.name[1:].isdigit():
+                known.add((v.parent.name, int(v.name[1:])))
+        for p in _run_files(root, f):
+            m = PLAN_ID.match(str(records.read(p)[0].get("plan") or ""))
+            if m:
+                known.add((m.group(1), int(m.group(2))))
+        for slug, version in sorted(running):
+            table = pdir / slug / f"v{version}" / "work-plan.md"
+            if not table.is_file():
+                notes.append(f"{f}: plan {slug}/v{version}'s table isn't in project files, so its tasks weren't counted")
+                continue
+            fp, _ = plans._from_plan(ctx, f)
+            for row in fp.read_table(table.read_text(encoding="utf-8")):
+                n += 1
+                tid = f"{slug}/v{version}/{row['id']}"
+                if tid not in stored:
+                    flags.append(_flag("plans-store", f"task {tid} of plan {slug}/v{version} is missing from {f}'s task store",
+                                       f"factories/{f}/plans/{slug}/v{version}/work-plan.md row {row['id']}", f))
+        for tid in sorted(t for t in stored if t):
+            n += 1
+            m = PLAN_ID.match(tid)
+            if not m or (m.group(1), int(m.group(2))) not in known:
+                flags.append(_flag("plans-store", f"task {tid} in {f}'s task store has no plan or intake item behind it",
+                                   f"task store list for {f}; no status plan, frozen plan or run record names "
+                                   f"{m.group(0).rstrip('/') if m else tid}", f))
+    detail = f"{n} task(s) compared" + (f"; {'; '.join(notes)}" if notes else "")
+    if not n and notes and not flags:
+        return {"result": "skipped", "detail": detail}, [], {}
+    return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
+
+
+CLEANUP_AGE = timedelta(days=14)
+MAX_LISTED = 20
+
+
+def _open_task_keys(ctx, factory) -> list[str] | None:
+    """Lowercase keys an open task's branch or draft would carry: its id's ``<slug>-<row>`` (and the id).
+
+    None when the task store can't be read, so nothing is listed as unexplained by mistake."""
+    try:
+        _, call = adapter(ctx, "task_store", factory)
+        tasks = call(["list", "--factory", factory]).get("tasks") or []
+    except (NotEnabled, NsError, ImportError):
+        return None
+    keys = []
+    for t in tasks:
+        if t.get("stage") == "done" or not t.get("id"):
+            continue
+        tid = str(t["id"]).lower()
+        m = re.match(r"^([a-z0-9-]+)/v[0-9]+/(t[0-9.]+)$", tid)
+        keys += [tid] + ([f"{m.group(1)}-{m.group(2)}"] if m else [])
+    return keys
+
+
+def _named(name: str, keys: list[str]) -> bool:
+    low = str(name or "").lower()
+    return any(k in low for k in keys)
+
+
+def _default_branch(call, address):
+    """(name or None, tip sha) of the repo's default branch, read through the code host's commit_log, or
+    None when it can't be read (an error, or no tip). A branch on that tip, or of that name, is the default."""
+    try:
+        answer = call(["commit-log", "--repo", address])
+    except NsError:
+        return None
+    tip = ((main_line(answer.get("commits") or []) or [{}])[0]).get("sha")
+    return (answer.get("branch"), tip) if tip else None
+
+
+def check_cleanups(ctx, ns, since):
+    """Branches and draft PRs older than 14 days with no open task naming them: one flag listing all.
+
+    Read through the code host's list_branches and list_drafts. A protected branch is never listed
+    (decision D3): the repo's default branch (its name and tip, from commit_log, read once an old
+    branch or draft is found) and the factory's base branches. When the default branch can't be read,
+    nothing in that repo is listed and a "can't run" flag names the repo: a protected branch is never
+    guessed. Nothing is deleted: the orchestrator raises one owner to-do with the list (decision D1)."""
+    repos, notes = code_repos(ctx, ns)
+    if not repos:
+        return {"result": "skipped", "detail": "; ".join(notes) or "no factory declares a code host"}, [], {}
+    cutoff = ctx.now - CLEANUP_AGE
+    old, flags, seen, read = [], [], set(), 0
+    for r in repos:
+        if not r["address"]:
+            if ("no-address", r["repo"]) not in seen:
+                seen.add(("no-address", r["repo"]))
+                flags.append(_no_address("cleanups", r))
+            continue
+        if r["address"] in seen:
+            continue
+        seen.add(r["address"])
+        keys = _open_task_keys(ctx, r["factory"])
+        if keys is None:
+            notes.append(f"{r['factory']}: its task store can't be read, so {r['repo']} wasn't checked")
+            continue
+        _, call = adapter(ctx, "code_host", r["factory"])
+        keep = set(_base_branches(_rules_or_none(ctx, r["factory"]) or {}).values())
+        found = []  # (branch name, its sha or None, the line)
+        for op, argv in (("list_branches", ["list-branches"]), ("list_drafts", ["list-drafts"])):
+            try:
+                answer = call(argv + ["--repo", r["address"]])
+            except NotEnabled:
+                flags.append(_flag("cleanups", f"can't run: code host has no {op}",
+                                   f"old branches and drafts in {r['repo']} weren't listed", r["factory"]))
+                continue
+            except NsError as exc:
+                flags.append(_flag("cleanups", f"couldn't list {r['repo']}'s {op[5:]}", f"{exc.name}: {exc}",
+                                   r["factory"]))
+                continue
+            read += 1
+            if op == "list_branches":
+                found += [(b.get("name"), b.get("sha"), f"branch {b.get('name')} (last commit {b['last_commit_at']})")
+                          for b in answer.get("branches") or []
+                          if b.get("last_commit_at") and b.get("name") not in keep
+                          and records.parse_time(b["last_commit_at"]) < cutoff and not _named(b.get("name"), keys)]
+            else:
+                found += [(d.get("branch"), None, f"draft PR {d.get('number')} on {d.get('branch')} "
+                                                  f"(updated {d.get('updated_at')})")
+                          for d in answer.get("drafts") or []
+                          if d.get("updated_at") and d.get("branch") not in keep
+                          and records.parse_time(d["updated_at"]) < cutoff and not _named(d.get("branch"), keys)]
+        if not found:
+            continue
+        default = _default_branch(call, r["address"])
+        if default is None:
+            flags.append(_flag("cleanups", f"can't run: {r['repo']}'s default branch can't be read",
+                               f"nothing in {r['repo']} was listed, so the default branch is never guessed "
+                               "(code host commit_log)", r["factory"]))
+            continue
+        name, tip = default
+        old += [(r, line) for b, s, line in found if (name is None or b != name) and s != tip]
+    if old:
+        factories = {r["factory"] for r, _ in old}
+        listed = [f"{r['repo']}: {what}" for r, what in old]
+        more = f"; and {len(listed) - MAX_LISTED} more" if len(listed) > MAX_LISTED else ""
+        flags.append(_flag("cleanups", f"{len(listed)} branch(es) and draft PR(s) older than 14 days with no open "
+                           f"task: {'; '.join(listed[:MAX_LISTED])}{more}. The owner deletes each by hand; "
+                           "no agent deletes them",
+                           "code host list_branches and list_drafts, against the open tasks in the task store",
+                           factories.pop() if len(factories) == 1 else None))
+    detail = f"{read} list(s) read" + (f"; {'; '.join(notes)}" if notes else "")
+    return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
+
+
 RUNNERS = {
     "commits": check_commits,
     "approvals": check_approvals,
@@ -566,6 +1097,12 @@ RUNNERS = {
     "schedules": check_schedules,
     "task-actors": check_task_actors,
     "announcements": check_announcements,
+    "end-condition": check_end_condition,
+    "stale-docs": check_stale_docs,
+    "handovers": check_handovers,
+    "tool-grants": check_tool_grants,
+    "plans-store": check_plans_store,
+    "cleanups": check_cleanups,
 }
 
 
@@ -593,40 +1130,61 @@ def run_checks(ctx, only=None, since=None, confirmed=()):
 
 
 # --------------------------------------------------------------------------
-# Counting verified runs per action (for the move-to-auto proposal, stage 2)
+# Streaks of verified runs per factory and action, and the auto proposals (nslib.auto)
 # --------------------------------------------------------------------------
 
-def counts_per_action(ctx) -> dict:
-    """Verified effects in a row per effect type, newest first, within 30 days.
+def _rules_or_none(ctx, factory):
+    """The factory's rules in force, or None for one the config can't read (an ended factory)."""
+    try:
+        return rules(ctx, factory)
+    except (ImportError, NsError):
+        return None
 
-    A failed or unverifiable check ends the run of an effect type; effects
-    not checked yet, or still pending, are passed over.
-    """
-    cutoff = ctx.now - AUTO_WINDOW
-    intents, latest = {}, {}
-    for e in ledger.events(ctx.root, kind=("intent",) + CHECK_KINDS):
-        if e.get("kind") == "intent":
-            intents[e.get("effect_id") or e.get("id")] = e
-        else:
-            latest[e.get("effect_id")] = e.get("kind")
-    counts, stopped = {}, set()
-    for eid, e in sorted(intents.items(), key=lambda kv: str(kv[1].get("written_at")), reverse=True):
-        t = e.get("effect_type")
-        if not t:
-            continue
-        counts.setdefault(t, 0)
-        if t in stopped:
-            continue
-        when = e.get("written_at")
-        if when and records.parse_time(when) < cutoff:
-            stopped.add(t)
-            continue
-        result = latest.get(eid)
-        if result == "verified":
-            counts[t] += 1
-        elif result in ("failed", "unverifiable"):
-            stopped.add(t)
-    return counts
+
+def _days(ctx):
+    from . import auto
+    return lambda f: auto.settings(_rules_or_none(ctx, f) or {})["days"]
+
+
+def counts_per_action(ctx) -> dict:
+    """``counts_per_action`` for the report: each factory's streak per action (docs/formats.md)."""
+    from . import auto
+    return auto.counts(ctx, _days(ctx))
+
+
+def auto_proposals(ctx) -> tuple[dict, list]:
+    """(counts_per_action, auto_proposals): one propose-auto request per streak at auto_after.
+
+    Only proposes: the request goes to the orchestrator, who raises it to the owner as a change
+    card. Nothing here changes rules or writes a change file."""
+    from . import auto
+    known = {}
+
+    def rules_of(f):
+        if f not in known:
+            known[f] = _rules_or_none(ctx, f)
+        return known[f] or {}
+
+    found = auto.streaks(ctx, lambda f: auto.settings(rules_of(f))["days"])
+    live = {k: v for k, v in found.items() if known.get(k[0]) is not None}  # an ended factory gets no proposal
+    return ({f"{f}:{a}": s["runs"] for (f, a), s in found.items()}, auto.propose(ctx, rules_of, live))
+
+
+def work_proposals(ctx) -> tuple[list, list]:
+    """(proposals, flags): the week's work proposals as intake items (nslib.proposals).
+
+    The code host is reached only through the ``adapter`` seam; each factory's settings in force
+    come from ``rules``. An ended factory (rules unreadable) gets none."""
+    from . import proposals
+    ns = nightshift(ctx)
+    repos, _ = code_repos(ctx, ns)
+    known = {f: _rules_or_none(ctx, f) for f in _factories(ctx, ns)}
+
+    def call_of(factory):
+        return adapter(ctx, "code_host", factory)[1]
+
+    return proposals.run(ctx, ns, [f for f, r in known.items() if r is not None],
+                         lambda f: [r for r in repos if r["factory"] == f], call_of, lambda f: known.get(f))
 
 
 # --------------------------------------------------------------------------
@@ -770,6 +1328,12 @@ def run(ctx, since=None, own=None) -> dict:
     confirmed = list(own.get("confirmed") or [])
     to_confirm = carry_unconfirmed(ctx, extra.get("to_confirm") or [], confirmed, flags)
     raise_requests(ctx, flags)
+    from . import audit
+    audit_out = audit.build(ctx)
+    counts, proposed = auto_proposals(ctx)
+    filed, more = work_proposals(ctx)
+    raise_requests(ctx, more)
+    flags += more
     fields = {
         "run_at": records.now_iso(ctx),
         "since": since,
@@ -777,13 +1341,15 @@ def run(ctx, since=None, own=None) -> dict:
         "flags": [{k: f[k] for k in ("check", "what", "factory", "request", "evidence") if k in f} for f in flags],
         "to_confirm": to_confirm,
         "confirmed": confirmed,
-        "proposals": [],
-        "counts_per_action": counts_per_action(ctx),
+        "proposals": filed,
+        "counts_per_action": counts,
+        "auto_proposals": proposed,
     }
     out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm, confirmed))
     from . import index
     idx = index.build(ctx)
-    return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "index": idx["path"]}
+    return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "index": idx["path"],
+            "audit": audit_out, "proposals": filed, "auto_proposals": proposed}
 
 
 # --------------------------------------------------------------------------

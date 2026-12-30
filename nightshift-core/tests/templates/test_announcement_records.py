@@ -44,7 +44,9 @@ def test_ledger_has_announcement_kind_and_example():
     v, events = announcement_events()
     _, s = validator("ledger-event")
     assert "announcement" in s["properties"]["kind"]["enum"]
-    assert set(s["properties"]["action"]["enum"]) == {"sent", "resent", "ended"}
+    assert set(s["properties"]["action"]["enum"]) >= {"sent", "resent", "ended"}
+    (branch,) = [p for p in s["allOf"] if p.get("if", {}).get("properties", {}).get("kind", {}).get("const") == "announcement"]
+    assert set(branch["then"]["properties"]["action"]["enum"]) == {"sent", "resent", "ended"}
     assert events
     for e in events:
         v.validate(e)

@@ -42,6 +42,12 @@
     "asks_per_day": {
       "$ref": "definition.schema.json#/$defs/asks_per_day"
     },
+    "proposals_per_week": {
+      "$ref": "definition.schema.json#/$defs/proposals_per_week"
+    },
+    "auto_after": {
+      "$ref": "definition.schema.json#/$defs/auto_after"
+    },
     "lessons": {
       "$ref": "definition.schema.json#/$defs/lessons"
     },

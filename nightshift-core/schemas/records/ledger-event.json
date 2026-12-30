@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.nightshift.invalid/records/ledger-event.json",
   "title": "Ledger event",
-  "description": "One file per event, never edited, moved or deleted. Who writes it: the orchestrator writes approvals, answers, asked, changes, hand-offs, withdrawals, expiries, announcement events and numbered events (a P-number given to a release); the agent doing an effect writes its intent and done; the checking agent writes the check; not-done closes an intent whose effect never happened (the orchestrator, citing the owner, or the agent whose search was certain).",
+  "description": "One file per event, never edited, moved or deleted. Who writes it: the orchestrator writes approvals, answers, asked, changes, hand-offs, withdrawals, expiries, announcement events, numbered events (a P-number given to a release) and rule events; the agent doing an effect writes its intent and done; the checking agent writes the check; not-done closes an intent whose effect never happened (the orchestrator, citing the owner, or the agent whose search was certain).",
   "x-path": "ledger/<yyyy-mm>/<id>.md",
   "x-writer": "whoever the event is about",
   "type": "object",
@@ -215,7 +215,16 @@
         "required": [
           "action",
           "announcement"
-        ]
+        ],
+        "properties": {
+          "action": {
+            "enum": [
+              "sent",
+              "resent",
+              "ended"
+            ]
+          }
+        }
       }
     },
     {
@@ -237,6 +246,174 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "rule"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "action",
+          "rule"
+        ],
+        "properties": {
+          "action": {
+            "enum": [
+              "added",
+              "changed",
+              "suspended",
+              "revoked"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "added",
+                    "changed"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "change"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "suspended",
+                    "revoked"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "reason"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "doc-edit"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "number",
+          "action",
+          "old_hash",
+          "new_hash"
+        ],
+        "properties": {
+          "number": {
+            "pattern": "^L-[1-9][0-9]*$"
+          },
+          "action": {
+            "enum": [
+              "accepted",
+              "rejected",
+              "reworded"
+            ]
+          },
+          "source": {
+            "properties": {
+              "kind": {
+                "const": "message"
+              }
+            }
+          },
+          "role": {
+            "const": "orchestrator"
+          }
+        }
+      }
+    },
+    {
+      "description": "An approval under a rule (approved_by AR-<n>) is for a plan and carries hashes and conditions, each passed; conditions and sampled appear on no other event. Written as anyOf so ns.py's required-field reader (const and enum only) skips it; jsonschema and the ledger code check it.",
+      "anyOf": [
+        {
+          "not": {
+            "properties": {
+              "kind": {
+                "const": "approval"
+              },
+              "approved_by": {
+                "pattern": "^AR-"
+              }
+            },
+            "required": [
+              "kind",
+              "approved_by"
+            ]
+          }
+        },
+        {
+          "required": [
+            "conditions",
+            "hashes"
+          ],
+          "properties": {
+            "for": {
+              "const": "plan"
+            },
+            "approved_by": {
+              "pattern": "^AR-[1-9][0-9]*$"
+            },
+            "conditions": {
+              "items": {
+                "properties": {
+                  "result": {
+                    "const": "pass"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "anyOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "approval"
+            },
+            "approved_by": {
+              "pattern": "^AR-"
+            }
+          },
+          "required": [
+            "kind",
+            "approved_by"
+          ]
+        },
+        {
+          "properties": {
+            "sampled": false,
+            "conditions": false
+          }
+        }
+      ]
     }
   ],
   "properties": {
@@ -261,7 +438,9 @@
         "unverifiable",
         "pending-check",
         "announcement",
-        "numbered"
+        "numbered",
+        "rule",
+        "doc-edit"
       ]
     },
     "role": {
@@ -315,7 +494,7 @@
     },
     "approved_by": {
       "type": "string",
-      "description": "owner, or a rule id such as AR-1 (stage 2)."
+      "description": "owner, or a rule id such as AR-1: the orchestrator approved a plan under that rule, with every condition in `conditions`."
     },
     "answer": {
       "type": "string",
@@ -361,13 +540,78 @@
       "enum": [
         "sent",
         "resent",
-        "ended"
+        "ended",
+        "added",
+        "changed",
+        "suspended",
+        "revoked",
+        "accepted",
+        "rejected",
+        "reworded"
       ],
-      "description": "For announcement events: sent (the record was written), resent (urgent, unacked threads messaged again) or ended (lifted early; source cites why, such as the owner's message or the effect that lifts a freeze)."
+      "description": "For announcement events: sent (the record was written), resent (urgent, unacked threads messaged again) or ended (lifted early; source cites why, such as the owner's message or the effect that lifts a freeze). For rule events: added or changed (an approved change wrote the rule; source is the change's ledger event), suspended (a bad outcome; source is its evidence) or revoked (the owner's own card or message, applied at once). Each kind allows only its own actions. For doc-edit events: accepted, rejected or reworded (the owner typed new wording, stored as the edit's new text)."
     },
     "announcement": {
       "$ref": "common.json#/$defs/id",
       "description": "For announcement events: the announcement's id."
+    },
+    "rule": {
+      "type": "string",
+      "pattern": "^AR-[1-9][0-9]*$",
+      "description": "For rule events: the rule's id (rules/AR-<n>.md)."
+    },
+    "conditions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "For an approval under a rule: every condition the rule check evaluated, as rule check printed it: each kind in the rule's `when`, `reviewer`, and every fixed exclusion, a name listed once even when it is both.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "result",
+          "evidence"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "max_size",
+              "touches_only",
+              "no_new_effect_types",
+              "inside_envelope",
+              "trusted_input",
+              "reviewer",
+              "plan_only",
+              "no_product_decision",
+              "no_policy_change"
+            ],
+            "description": "A `when` kind, reviewer, or a fixed exclusion (plan_only, no_product_decision, no_policy_change, trusted_input, inside_envelope)."
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1,
+            "description": "One line: what was read and found."
+          }
+        }
+      }
+    },
+    "sampled": {
+      "type": "boolean",
+      "description": "For an approval under a rule: true on every Nth approval under it, in ledger order (the rule's `sample`), which is shown to the owner afterwards."
+    },
+    "old_hash": {
+      "$ref": "common.json#/$defs/hash",
+      "description": "For doc-edit events: the hash of the edit's old text (of the empty text for add)."
+    },
+    "new_hash": {
+      "$ref": "common.json#/$defs/hash",
+      "description": "For doc-edit events: the hash of the exact text to be written (the owner's wording for reworded; of the empty text for retire). lessons apply refuses text whose hash differs."
     }
   },
   "required": [
@@ -473,6 +717,134 @@
       "short": "merge pr 42",
       "number": "P-2",
       "effect_id": "coder-1-20261230T150210Z-ab12"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:20:00Z",
+      "id": "orchestrator-20261230T162000Z-r4u1",
+      "kind": "approval",
+      "role": "orchestrator",
+      "factory": "example-content",
+      "source": {
+        "kind": "file",
+        "id": "rules/AR-1.md"
+      },
+      "hash": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c",
+      "policy_hash": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f",
+      "short": "Plan approved under AR-1",
+      "request": "content-lead-20261230T161000Z-q8w3",
+      "for": "plan",
+      "approved_by": "AR-1",
+      "hashes": [
+        {
+          "effect": "design",
+          "hash": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b"
+        },
+        {
+          "effect": "work-plan",
+          "hash": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c"
+        }
+      ],
+      "conditions": [
+        {
+          "name": "max_size",
+          "result": "pass",
+          "evidence": "largest task size S"
+        },
+        {
+          "name": "touches_only",
+          "result": "pass",
+          "evidence": "2 tasks touch only posts/**"
+        },
+        {
+          "name": "no_new_effect_types",
+          "result": "pass",
+          "evidence": "Effects names publish_post, in the registry"
+        },
+        {
+          "name": "inside_envelope",
+          "result": "pass",
+          "evidence": "envelope 1/2/2/4h inside the factory's 2/6/2/8h"
+        },
+        {
+          "name": "trusted_input",
+          "result": "pass",
+          "evidence": "intake item from the owner, trust owner"
+        },
+        {
+          "name": "reviewer",
+          "result": "pass",
+          "evidence": "fresh reviewer on model b; lead on a, plan reviewer on c"
+        },
+        {
+          "name": "plan_only",
+          "result": "pass",
+          "evidence": "request for: plan"
+        },
+        {
+          "name": "no_product_decision",
+          "result": "pass",
+          "evidence": "decisions.md: 1 minor settled decision by the lead"
+        },
+        {
+          "name": "no_policy_change",
+          "result": "pass",
+          "evidence": "no goals, policy, guardrails, roles or limits named or touched"
+        }
+      ],
+      "sampled": false
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-31T09:00:00Z",
+      "id": "orchestrator-20261231T090000Z-s9v2",
+      "kind": "rule",
+      "role": "orchestrator",
+      "factory": null,
+      "source": {
+        "kind": "ledger",
+        "id": "code-reviewer-20261231T085500Z-c1x7"
+      },
+      "hash": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b",
+      "policy_hash": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f",
+      "short": "AR-1 suspended",
+      "rule": "AR-1",
+      "action": "suspended",
+      "reason": "a plan approved under AR-1 failed its acceptance check 2"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T07:30:00+08:00",
+      "role": "steward",
+      "id": "steward-20261229T233000Z-m4n5",
+      "kind": "asked",
+      "factory": "development",
+      "source": {
+        "kind": "file",
+        "id": "lessons/2026-12/steward-20261229T232900Z-a1b2.md"
+      },
+      "hash": "5555555555555555555555555555555555555555555555555555555555555555",
+      "policy_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+      "number": "L-12",
+      "request": "steward-20261229T232900Z-a1b2"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T09:12:00+08:00",
+      "role": "orchestrator",
+      "id": "orchestrator-20261230T011200Z-k8l9",
+      "kind": "doc-edit",
+      "factory": "development",
+      "source": {
+        "kind": "message",
+        "id": "cmsg_ExampleMessage0002"
+      },
+      "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+      "policy_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+      "number": "L-12",
+      "action": "accepted",
+      "old_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+      "new_hash": "2222222222222222222222222222222222222222222222222222222222222222"
     }
   ]
 }

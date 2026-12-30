@@ -1,0 +1,60 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T10:06:00+08:00",
+  "releases": [
+    {
+      "number": "P-46",
+      "effect": "dev-lead-20261230T014600Z-e0f0",
+      "title": "Pricing toggle API",
+      "short": "Pricing toggle API",
+      "kind": "code",
+      "factory": "development",
+      "done_at": "2026-12-30T09:48:00+08:00",
+      "approval": "orchestrator-20261230T011800Z-p0q0",
+      "check": {
+        "state": "failed",
+        "next_check_at": null,
+        "event": "dev-lead-20261230T015300Z-c0d0"
+      },
+      "undo": "Revert the merge commit",
+      "limits": null,
+      "incident": null
+    },
+    {
+      "number": "P-45",
+      "effect": "dev-lead-20261230T003300Z-e1f1",
+      "title": "Pricing page copy",
+      "short": "Pricing page copy",
+      "kind": "code",
+      "factory": "development",
+      "done_at": "2026-12-30T08:35:00+08:00",
+      "approval": "orchestrator-20261230T000500Z-p1q1",
+      "check": {
+        "state": "verified",
+        "next_check_at": null,
+        "event": "dev-lead-20261230T004000Z-c1d1"
+      },
+      "undo": "Revert the merge commit",
+      "limits": null,
+      "incident": null
+    },
+    {
+      "number": "P-44",
+      "effect": "dev-lead-20261229T042800Z-e2f2",
+      "title": "Signup form fix",
+      "short": "Signup form fix",
+      "kind": "code",
+      "factory": "development",
+      "done_at": "2026-12-29T12:30:00+08:00",
+      "approval": "orchestrator-20261229T040000Z-p2q2",
+      "check": {
+        "state": "verified",
+        "next_check_at": null,
+        "event": "dev-lead-20261229T043500Z-c2d2"
+      },
+      "undo": "Revert the merge commit",
+      "limits": null,
+      "incident": null
+    }
+  ]
+}

@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/lesson.json",
+  "title": "Lesson",
+  "description": "One thing worth keeping that someone learned from the work: a correction from the owner, a rejected approval, the same review finding twice, an incident's cause, or a decision likely to come up again. One new file per lesson, never edited. Written with lesson add by a lead, the orchestrator (one for each correction the owner gives in chat) or the steward; workers send theirs to their lead in a report, and subagents return theirs to their parent. Nothing in a lesson is a rule: the steward drafts doc edits from lessons, and only the owner's accept changes a doc.",
+  "x-path": "lessons/inbox/<id>.md",
+  "x-writer": "a lead, the orchestrator or the steward",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    },
+    {
+      "properties": {
+        "role": {
+          "description": "The writer: a lead, the orchestrator or the steward, never a worker or reviewer (lesson add refuses them)."
+        }
+      }
+    }
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory",
+      "description": "The factory it was learned in, or null for a project-wide lesson."
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What it was learned from, checkable: the steward drops a lesson whose origin doesn't exist.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "correction",
+            "rejected-approval",
+            "review-finding",
+            "incident",
+            "decision"
+          ],
+          "description": "correction: a correction from the owner (ref: the message id); rejected-approval: a rejected approval (ref: its ledger event id); review-finding: a review finding (ref: the review's run id); incident: an incident's cause (ref: the incident key); decision: a decision likely to come up again (ref: the decision id)."
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "correction"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+                "description": "A chat message id, as the chat gives it."
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rejected-approval",
+                  "review-finding"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "$ref": "common.json#/$defs/id"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "incident"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "$ref": "common.json#/$defs/name",
+                "description": "The incident key."
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "decision"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^([a-z0-9]+(-[a-z0-9]+)*/v[0-9]+/)?D[1-9][0-9]*$",
+                "description": "A decision id: D<n> in the plan's decisions.md, as <slug>/v<N>/D<n> when it names another plan."
+              }
+            }
+          }
+        }
+      ]
+    },
+    "trust": {
+      "$ref": "common.json#/$defs/trust",
+      "description": "The lowest trust of anything that led to it, stated by the writer. Outside text or another model's answer makes it untrusted; lesson add refuses trusted when the origin itself is untrusted. Untrusted lessons are kept but never drafted."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What was learned, one short paragraph."
+    },
+    "doc": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional hint: the doc it belongs in, such as principles.md or a context doc's path."
+    }
+  },
+  "required": [
+    "id",
+    "role",
+    "factory",
+    "origin",
+    "trust",
+    "text"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T14:05:00+08:00",
+      "role": "orchestrator",
+      "id": "orchestrator-20261230T060500Z-l1m2",
+      "factory": "development",
+      "origin": {
+        "kind": "correction",
+        "ref": "cmsg_ExampleMessage0001"
+      },
+      "trust": "trusted",
+      "text": "Run the linter before opening a PR; the owner had to point it out twice.",
+      "doc": "factories/development/context/guidelines.md"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T15:20:00+08:00",
+      "role": "dev-lead",
+      "id": "dev-lead-20261230T072000Z-r4s5",
+      "factory": "development",
+      "origin": {
+        "kind": "review-finding",
+        "ref": "reviewer-1-20261230T070000Z-q1w2"
+      },
+      "trust": "trusted",
+      "text": "Tests that touch the ledger use a temporary root, never the live one.",
+      "doc": null
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:00:00+08:00",
+      "role": "steward",
+      "id": "steward-20261230T080000Z-u7v8",
+      "factory": null,
+      "origin": {
+        "kind": "decision",
+        "ref": "learning/v1/D1"
+      },
+      "trust": "untrusted",
+      "text": "A suggestion from another model's review; kept, never drafted.",
+      "doc": null
+    }
+  ]
+}

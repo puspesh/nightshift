@@ -204,6 +204,37 @@
       "minimum": 0,
       "x-merge": "down"
     },
+    "proposals_per_week": {
+      "description": "Work proposals the steward may file for the factory in a week (default 5). Past it, candidates wait for the next week.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 5,
+      "x-merge": "down"
+    },
+    "auto_after": {
+      "description": "When the steward proposes moving an action to auto: after runs verified runs in a row within days, with no undo (default 10 in 30 days). A lower runs or a longer days loosens.",
+      "type": "object",
+      "additionalProperties": false,
+      "x-merge": "merge",
+      "default": {
+        "runs": 10,
+        "days": 30
+      },
+      "properties": {
+        "runs": {
+          "description": "Verified runs in a row. Any change needs the owner: a lower count is a loosening.",
+          "type": "integer",
+          "minimum": 1,
+          "x-merge": "replace"
+        },
+        "days": {
+          "description": "The window the runs must fall in, in days. Shorter tightens.",
+          "type": "integer",
+          "minimum": 1,
+          "x-merge": "down"
+        }
+      }
+    },
     "lessons": {
       "description": "How often lessons become proposed doc edits (stage 2).",
       "enum": [

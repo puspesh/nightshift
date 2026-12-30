@@ -168,13 +168,16 @@ def _sub(v, s, base) -> list[str]:
 class Project:
     """Everything the rules read, with read errors kept as findings."""
 
-    def __init__(self, root):
+    def __init__(self, root, ending: dict | None = None):
         self.root = Path(root)
         self.findings: list[dict] = []
+        # Factories an end or remove change being checked takes away: {name: its end block}. The change
+        # drops them from nightshift.yaml, so they are still read here as they are now.
+        self.ending = dict(ending or {})
         self.config = self._yaml("nightshift.yaml") or {}
         self.factories: dict[str, dict] = {}
         self.core_registry = eff.core_registry()
-        names = self.config.get("factories") or []
+        names = list(self.config.get("factories") or []) + sorted(self.ending)
         on_disk = sorted(p.name for p in (self.root / "factories").glob("*") if p.is_dir())
         for name in on_disk:
             if name not in names:
@@ -855,9 +858,44 @@ def rule_secrets(p: Project):
         p.add("secrets", f"{f['path']}:{f['line']}", f"looks like a secret ({f['kind']})")
 
 
+def rule_end(p: Project):
+    """An end leaves no other factory waiting on what the ended one provides, unless it hands work over.
+
+    Part of the ``provides`` rule: its findings carry that rule id.
+
+    A task of another factory that links to a task of the ended one (waits on it) needs that task handed
+    to its factory; one that depends on ``<ended>:<provides name>`` needs the end to hand some task to its
+    factory.
+    """
+    for gone, end in p.ending.items():
+        handed = {t.get("task"): t.get("to") for t in end.get("tasks") or []}
+        given_to = set(handed.values())
+        provides = set(p.factories.get(gone, {}).get("effective", {}).get("provides") or [])
+        for name, f in p.factories.items():
+            if name in p.ending:
+                continue
+            tasks = f["dir"] / "tasks"
+            for t in sorted(tasks.glob("*.md")) if tasks.is_dir() else []:
+                try:
+                    fields, _ = eff.split_front_matter(t.read_text(encoding="utf-8"))
+                except eff.YamlError:
+                    continue  # rule_provides reports it
+                if fields.get("stage") == "done" or fields.get("closed_reason"):
+                    continue
+                for ref in list(fields.get("depends") or []) + list(fields.get("waits_on") or []):
+                    other, _, what = str(ref).partition(":")
+                    if other == gone and what in provides and name not in given_to:
+                        p.add("provides", _f(name, f"tasks/{t.name}"),
+                              f"depends on {ref}, which ending {gone} takes away, and the end hands no task to {name}")
+                for link in fields.get("links") or []:
+                    if isinstance(link, dict) and link.get("factory") == gone and handed.get(link.get("task"), name) != name:
+                        p.add("provides", _f(name, f"tasks/{t.name}"),
+                              f"waits on {gone}:{link.get('task')}, and the end doesn't hand that task to {name}")
+
+
 RULES = [rule_schema, rule_names, rule_repos, rule_plan_home, rule_roles, rule_area_overlap, rule_provides, rule_primary,
          rule_principles, rule_models, rule_other_model, rule_actions, rule_registry,
-         rule_schedules, rule_lock, rule_secrets]
+         rule_schedules, rule_lock, rule_secrets, rule_end]
 RULE_IDS = ["schema", "names", "repos", "plan-home", "roles", "area-overlap", "provides", "primary", "principles", "models",
             "other-model", "actions", "auto-effects", "registry", "schedules", "lock", "secrets"]
 
@@ -868,8 +906,12 @@ def validate(root, factory: str | None = None, change: str | None = None) -> dic
     Overlap and primaries are judged across all factories either way.
     Result: findings, checked_hash, rules (the rule ids checked).
     """
+    ending = {}
+    if change:
+        from .apply import end_blocks
+        ending = {b["factory"]: b for b in end_blocks(eff.read_change(root, change)[0])}
     with eff.overlay(root, change) as r:
-        p = Project(r)
+        p = Project(r, ending)
         if factory is not None and factory not in p.factories and not any(
                 x["path"].startswith(_f(factory)) for x in p.findings):
             raise NotFound(f"no factory {factory!r}")

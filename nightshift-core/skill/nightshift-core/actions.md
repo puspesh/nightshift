@@ -79,7 +79,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 - **Use it** for any outside effect: an effect type in the registry (`registry/effects/`), such as a merge.
 - **Not for** drafts, previews and other internal writes, which need no approval (P3).
 - **Must contain** the effect type, its key, the content hash, and the approval event or the auto policy hash it relies on.
-- **Who** the executor the effect's registry entry names, and only within the factory's effective rules. Never a subagent.
+- **Who** the executor the effect's registry entry names, and only within the factory's effective rules. Never a subagent, with one exception: asking another model (`ask-model`, effect `other_model_request`), which a lead's subagent may call under the lead's own run. Only a lead whose role holds the tool calls it; workers, reviewers, helpers and the orchestrator never do (roles/lead.md, "Asking another model").
 - **Recorded in** the ledger, one event per step, all sharing the intent's id:
   1. `effect intent` before the call. It runs the pre-check and refuses (exit 3) without a valid approval for this exact hash, or an auto listing under the policy in force.
   2. The call itself, through the adapter the registry names.
@@ -115,7 +115,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 ## Keeping the owner's load low
 
 - **Urgency.** `now` is only for incidents, money, security, or a deadline within hours; it goes to the owner at once as a chat message. The orchestrator checks every `now` against that list and lowers it if it doesn't fit. `today` and `whenever` wait for the next batch.
-- **Batching.** Until the daily report exists (stage 2), the orchestrator sends `today` items as one message at its first wake after the steward's daily run, with `whenever` items listed last under "no rush". One approval card may cover a list of effects from one plan version, each with its own hash.
+- **Batching.** The batch is the daily report: `today` items reach the owner under its Needs you, and `whenever` items under the weekly review's (roles/orchestrator.md, "The daily report and the weekly review"). One approval card may cover a list of effects from one plan version, each with its own hash.
 - **Duplicates.** A new request with the same `factory` and `topic` as an open one joins it: the orchestrator writes a `withdrawn` event for the new one with the reason `joins <open request id>`, and sends the answer to both askers. To-dos and notices about one incident join into one.
 - **Caps.** Each factory has `asks_per_day` (questions it may send up a day) and `approvals_waiting_max` (approvals open at once), from its effective rules (`docs/config.md`). Past a cap, the orchestrator holds the rest as queued in `status/waiting.json` and says so. A to-do that carries `for` (doing it is the approval) counts as an approval waiting. Other to-dos, notices and incidents don't count.
 - **When a factory is at `approvals_waiting_max`**, its lead starts no new plan that ends in an approval, and its scheduled runs skip and say so. Work that needs no approval carries on.

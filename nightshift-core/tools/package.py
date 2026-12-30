@@ -8,7 +8,8 @@ The zip holds one folder, ``nightshift-core/``, with SKILL.md at its top, so
 that the upload finds ``nightshift-core/SKILL.md``. Into it go the skill
 folder (``skill/nightshift-core/``) and everything ns.py and the roles read
 when no repo is around: the contract docs, the schemas, the effect registry,
-the adapters and the factory types. ns.py looks for each of them in its own
+the adapters and the factory types, and the control page
+(``control-page/``, with its sample days) the orchestrator publishes. ns.py looks for each of them in its own
 skill folder first, so the unpacked zip runs on its own.
 
 A ``SOURCE.yaml`` records the master repo and commit the zip was built from,
@@ -17,7 +18,7 @@ checkout) to that commit.
 
 Before writing, the package is checked (``check``): the SKILL.md front matter
 and size limits for an uploaded skill, every relative link inside it, the
-VERSION against the CHANGELOG, and a secrets scan. Any problem stops the build.
+VERSION against the CHANGELOG, the control page's files, and a secrets scan. Any problem stops the build.
 
 Standard library only. The zip is reproducible: sorted entries, fixed times.
 """
@@ -48,7 +49,11 @@ EXTRA = [
     ("registry", "registry"),
     ("adapters", "adapters"),
     ("types", "types"),
+    ("control-page", "control-page"),
 ]
+# The control page the orchestrator publishes from the package (roles/orchestrator.md, "The control page").
+CONTROL_PAGE = ("control-page/index.html", "control-page/app.js", "control-page/state.js", "control-page/style.css",
+                "control-page/samples/days.json")
 SKIP_PARTS = {"__pycache__", ".pytest_cache", ".git"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
 ZIP_TIME = (2026, 1, 1, 0, 0, 0)
@@ -255,6 +260,7 @@ def check_files(files: dict[str, bytes]) -> list[str]:
         problems.append(f"CHANGELOG.md has no section for {version}")
     if "scripts/ns.py" not in files:
         problems.append("no scripts/ns.py")
+    problems += [f"no {rel}: the control page is incomplete" for rel in CONTROL_PAGE if rel not in files]
     size = sum(len(b) for b in files.values())
     if size > SIZE_MAX:
         problems.append(f"the package is {size} bytes, over {SIZE_MAX}")

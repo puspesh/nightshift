@@ -4,7 +4,7 @@
 id: null  # required; stamped by ns.py
 skill: null  # required; stamped by ns.py
 written_at: null  # required; stamped by ns.py
-kind: null  # required; approval | asked | answer | change | hand-off | withdrawn | expired | intent | done | done-by-owner | not-done | verified | failed | unverifiable | pending-check | announcement
+kind: null  # required; approval | asked | answer | change | hand-off | withdrawn | expired | intent | done | done-by-owner | not-done | verified | failed | unverifiable | pending-check | announcement | numbered | rule
 role: null  # required; stamped by ns.py from --role: the writer
 run: null
 factory: null  # required; factory name, or null for project-level
@@ -13,13 +13,13 @@ hash: null  # required; what this kind hashes (formats.md)
 policy_hash: null  # required; filled by ns.py from the policy in force
 short: null
 request: null  # required if kind is asked, approval, answer, withdrawn or expired
-number: null  # required if kind is asked; R-<n>
+number: null  # required if kind is asked (R-<n>, or L-<n> from the steward) or doc-edit (L-<n>)
 card: null  # decision card id, for asked events posted as a card
 for: null  # required if kind is approval; merge | plan | change | effect | setup
-hashes: []  # each {effect: ..., hash: ...}, when one card covers several effects
-approved_by: null  # required if kind is approval; owner in the core
+hashes: []  # an approval under a rule must have them; each {effect: ..., hash: ...}, when one card covers several effects
+approved_by: null  # required if kind is approval; owner, or AR-<n> for an approval under a rule (then for is plan)
 answer: null  # required if kind is answer
-change: null  # required if kind is change
+change: null  # required if kind is change, or a rule event added or changed
 intake: null  # required if kind is hand-off
 to_factory: null  # required if kind is hand-off
 effect_type: null  # required if kind is an effect step
@@ -30,9 +30,14 @@ auto_policy: null  # required if kind is intent (or approval): the policy hash l
 evidence: null  # required if kind is done, done-by-owner, not-done or a check; {object_id, url, status_code, content_hash, note}, at least one
 checker: null  # required if kind is verified, failed, unverifiable or pending-check
 next_check_at: null  # required if kind is pending-check
-reason: null  # required if kind is withdrawn or expired
-action: null  # required if kind is announcement; sent | resent | ended
+reason: null  # required if kind is withdrawn or expired, or a rule event suspended or revoked
+action: null  # required if kind is announcement (sent | resent | ended), rule (added | changed | suspended | revoked) or doc-edit (accepted | rejected | reworded)
+old_hash: null  # required if kind is doc-edit: the hash of the old text (of the empty text for add)
+new_hash: null  # required if kind is doc-edit: the hash of the exact text to be written (of the empty text for retire)
 announcement: null  # required if kind is announcement; the announcement's id
+rule: null  # required if kind is rule; AR-<n>
+conditions: []  # an approval under a rule must have them; each {name, result: pass, evidence}, as rule check printed it
+sampled: null  # true on every Nth approval under a rule, shown to the owner afterwards
 ---
 
 <!-- Body only for a change event: a full copy of the approved files. -->

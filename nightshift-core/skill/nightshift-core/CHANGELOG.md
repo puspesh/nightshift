@@ -4,6 +4,46 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### The steward's full duties (plan steward-full v3)
+
+- Four more daily checks (S11): `stale-docs` (a context doc whose `watch` changed after its `verified_against`), `handovers` (a hand-off no lead took in time), `tool-grants` (a tool used without its role's grant) and `plans-store` (a plan task missing from the task store, or a store task no plan explains). Each flag becomes an `ask-orchestrator` request like the others, and a check that can't run is a flag, never silence.
+- `audit build`: every `steward run` rebuilds `AUDIT.md` from run records and the ledger, one section per factory (ended ones included), listing an unreadable file as unreadable. It is never written by hand, and nothing is moved or deleted to build it.
+- Moving to auto: per factory and action, the steward counts verified effects in a row. An undo (`undoes: <effect id>` in its key fields), a failed, unverifiable or pending check, a demotion or a declined proposal resets the count. At `auto_after` (default 10 in 30 days) it writes one `propose auto` request per streak, never for a `never_auto` action. The orchestrator raises it as a `/factory` change card, and only the owner's approval moves the action.
+- Work proposals: TODO and FIXME lines in the factory's repos, checks failed in the last day and goals off track become intake items of kind `proposal`, each naming its source and trust. A duplicate by content is not filed, there are at most `proposals_per_week` (default 5), and a proposal a lead rejects never returns.
+- `cleanups`: branches and draft PRs older than 14 days that no open task names, listed in one request per run, never the default or base branches (decision D3). The orchestrator raises one owner to-do with the command to delete each by hand. No agent and no command deletes them (decision D1).
+- The weekly review adds "What keeps going wrong" (steward and review findings on 3 or more days, each once), "Actions proposed for auto" (approved, declined or open) and "Cleanups" (done or open). "Rules that keep being broken" now lists only rules suspended or revoked.
+- The code host interface gains four read-only operations, `list_branches`, `list_drafts`, `search_code` and `commits_by_path`, implemented in the first adapter. The role texts describe each duty once: roles/steward.md, roles/orchestrator.md and roles/lead.md.
+
+### Page publishing and short-lived agents' deadlines (plan core-follow-ups-3 v1)
+
+- `status publish --artifact ID [--replace]`: the orchestrator records the control page's artifact id with a command instead of editing `status/page.json` by hand. It sets `published.artifact`, `recorded_at` and `replaced` (the id it replaced, or null), keeps every other field, refuses any other role, and refuses a second, different id unless `--replace` is given, since the page is always republished to the same artifact. `status rebuild` keeps all three fields. The command publishes nothing.
+- `agents set --deadline ISO`: the orchestrator stores a worker's, reviewer's or validator's brief deadline, and a later `agents set` without the flag keeps it. A lead, steward or orchestrator with one exits 2, as their limit is fixed. The control page's silence limit for such an agent is now the time from its `started_at` to its deadline, so a silent short-lived thread becomes a health problem. Without a deadline the limit stays null and `status rebuild` names the agent in its notes. Existing calls and records without the flag keep working.
+
+### Asking another model (plan other-model v1)
+
+- `ask-model` (S9): a lead asks another company's model one question through an `other_model` tool. It ships off: nothing in the core grants it, and granting it to a lead, adding a provider, storing its key as a network secret and setting its spending cap are the owner's steps, each through a change the owner approves. Only a lead whose role holds the tool calls it, itself or through a subagent under its own run; workers, reviewers, helpers and the orchestrator never do. Its first use is an extra review before the reviewer starts, whose findings reach the reviewer as data and never count as a round (roles/lead.md, "Asking another model").
+- Before anything is sent, the prompt must pass `secrets scan` and quote no ledger event, run record or checkpoint. Each call is an `other_model_request` effect, under the owner's approval of the prompt's hash or an auto action the owner grants with the tool. The run record logs exactly what was sent, the adapter, the answer and the intent's id, and the answer is data. An adapter error reports `blocked: tool:<name>:<kind>` and leaves the intent open for `effect recover`.
+- The first adapter, for one provider, is in its own folder under `adapters/other_model/`. Its key is a network secret that the adapter never reads or sends, and the model name is an option, not a constant.
+
+### Control page (plan control-page v1)
+
+- A control page (S6) shows the project on one screen, often a phone: a status line (an open incident first, then setup incomplete, then health problems, else running normally), the top three Needs you items, each factory and the orchestrator as a block with icons, and a Latest feed. Health and the daily report open as side panels, and each factory opens its own page with stage tiles, agents and goals. It reads `nightshift/` live as the viewer, makes no outside request, holds no controls, and shows "unknown", never "ok", for a file it can't read. Its buttons only copy chat commands.
+- `status rebuild` writes `status/page.json` last, with counts, orders and inputs but never a state that depends on the clock. The page decides each block's state, the health problems and the status line when it is viewed, so a lead that went silent after the rebuild still shows as silent. Fields in docs/formats.md, "Control page data".
+- `show <id>` in chat brings an item back: R- and P-numbers, an agent, a task, an incident, a report or `/factory <name> status`. An open request's card goes up again; anything else is posted. Nothing is approved from the page or from `show` (replies.md).
+- The release zip carries `control-page/` with its four sample days, and `--check` refuses a zip without the page. The orchestrator publishes it as a private artifact once a version holding it is approved and in use; the owner allows it once, and later versions republish the same artifact (roles/orchestrator.md, "The control page").
+
+### Daily report and weekly review (plan daily-report v1)
+
+- `report daily` (S5): the steward writes one report a day to `reports/<date>.md` from records already written, and the orchestrator posts it as written. It has seven parts in order: Needs you (every open request, numbered, with its card or command, never cut); Done since the last report; At risk or blocked (including a merge with no matching approval); Bottleneck; Goals, off track first, judged by each goal's own target; Next; and a Health line with each factory's status age, the steward's last run and one Also line. Outside Needs you it keeps to 15 lines and counts what it cuts. A quiet day is one line, and a source that can't be read shows "unknown". A rerun the same day writes `<date>-2.md` and never overwrites (decision D2).
+- `report weekly`: `reviews/<yyyy-Www>.md` opens with every open "whenever" request, then each goal against its target with the lead's reason and fix, expired and parked work, and rules suspended or revoked plus steward findings repeated on 3 or more days. An empty week is one line.
+- `shown` in both lists the numbers put in front of the owner; the deadline step reads it in every report and review, reruns included. Records in docs/formats.md, "Daily report and weekly review"; commands in docs/cli.md, "report".
+
+### Ending a factory and removing nightshift (plan factory-end v1)
+
+- `/factory <name> end` is a change like a pause (S3). The proposal records an end block on the card: every open task and the factory it goes to (or closed), the requests to withdraw, the pending checks the orchestrator takes over, the schedules and tool grants to switch off, outside to-dos for the owner, the docs to archive or hand to a role, and the announcements and agents to end. Applying it runs those steps in order, each safe to repeat (`change resume` finishes a stopped one), writes `final-report.md` and moves the folder to `archive/<name>-<date>/`. The validator refuses an end that leaves another factory's task waiting on what this one provides.
+- Temporary factories: `factory end-check NAME` says whether the definition's `ends_when` (a date, a goal's target, or all tasks done) is met, with evidence. The lead runs it at the start of each run and reports when it is met. The proposal runs it again itself, and an end whose condition is met applies at once as a tightening; any other end waits for the owner's card. The steward flags a condition that has been met for more than a day with no end change proposed.
+- `/factory remove` is one project change on one card: an end for every factory, every schedule switched off, the steward ended, and to-dos to undo the setup steps outside. `nightshift/` and the ledger stay as the record, and every schedule stays off until a later `/factory init` starts over.
+
 ### Announcements and freezes (plan announcements v2)
 
 - Announcements (S1): the orchestrator tells every agent, one factory or one role something for up to 30 days with `announce send`, and ends one early with `announce end`. Every agent reads and acks the ones for it at the start of each run (one ack file per thread). Urgent ones are resent after 15 minutes unacked, then flagged; the steward reports an urgent one still unacked after its resend, a chain renewed more than twice, and one for a factory that no longer exists. A parent agent puts the active ones into its subagents' prompts. Rules in actions.md, "announce"; records in docs/formats.md, "Announcements".
@@ -20,6 +60,13 @@ Gaps found when 0.1.0 was first switched on in a project, each fixed where the r
 - ns.py is always `scripts/ns.py` next to the SKILL.md that was read; the account-skill search is one way to find it (gap 8a).
 - Setup to-dos may carry a machine check (`path_exists`, `config_set`); `setup todos` reports `check_passed` with its output, and the orchestrator withdraws a to-do whose check passes instead of answering it, raising it again if the check fails later (gap 8b).
 - The development lead checks `git check-ignore` before writing the plan home or CLAUDE.md and force-adds such files, and uses the host's branch when the host fixes it (gaps 9, 10).
+
+### Plans approved on a card (plan card-plans v1)
+
+- Plans whose home is project files (S4, `plan_home: {where: project_files, path: "factories/{factory}/plans/{slug}/", approved_by: card}`): the factory's lead drafts in that folder and runs `plan freeze`, which checks the task table, copies design.md, work-plan.md and decisions.md into a `v<N>/` folder that is never rewritten, and prints the hashes of design.md and work-plan.md for the request's `hashes`. decisions.md is copied but not hashed, so a decision logged while the card waits doesn't void it.
+- `plan check`: before the orchestrator writes the approval for a plan card, it hashes the frozen files again; if one changed, the approval is void, nothing is written, and it asks again with the current hashes (replies.md, "Recording a reply").
+- The validator refuses `approved_by: card` outside project files or outside `factories/{factory}/plans/`.
+- The approval gate (decision D2): `tasks from-plan` takes a card plan only from its frozen `v<N>/work-plan.md`, through any task store adapter. When the plan needs approval (the factory isn't automatic, the plan goes beyond the factory's envelope, or a request asks for it) it refuses the plan until an owner's approval event matches the frozen files' hashes; a plan that may start without approval needs none.
 
 ## 0.1.0 (release candidate)
 

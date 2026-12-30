@@ -7,7 +7,8 @@ the ``gh`` CLI, already signed in wherever a thread runs.
 What it does, and what it never does:
 
 - Reads (``pr-state``, ``find-merge``, ``commit-log``, ``merge-check``,
-  ``capabilities``) are plain calls, retried at most 3 times with backoff on
+  ``capabilities``, and the steward's ``list-branches``, ``list-drafts``,
+  ``search-code`` and ``commits-by-path``) are plain GET calls, retried at most 3 times with backoff on
   ``rate`` or ``down`` failures.
 - Internal writes (``create-branch``, ``open-pr``) are called directly and
   never retried.
@@ -16,7 +17,8 @@ What it does, and what it never does:
   it, always as a merge commit pinned to the expected head, and is never
   retried. Recording ``done`` stays with the caller (``ns.py effect done``).
 - Everything returned is raw: numbers, shas, URLs, states. Commit messages,
-  PR text and comments are never returned except the parsed trailers (P11).
+  PR text and comments are never returned except the parsed trailers; the one
+  text from a repo is ``search-code``'s matched line, which is data (P11).
 
 Effect hooks (called by nslib.effects, never act): ``effect_pre_check``,
 ``effect_search``, ``effect_check``. They know an effect only by its key
@@ -30,6 +32,7 @@ Tests replace ``TRANSPORT`` (and ``SLEEP``) to replay recorded responses.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import re
 import subprocess
@@ -289,6 +292,124 @@ def commit_log(repo: str, branch: str | None = None, since: str | None = None) -
     return {"repo": repo, "branch": branch, "commits": commits, "truncated": truncated}
 
 
+# --------------------------------------------------------------------------
+# Read-only operations for the steward's checks (steward-full T9)
+#
+# They only GET: nothing here creates, changes, closes, merges or deletes. Text
+# they return from a repo (a matched line) is data, untrusted on a public repo
+# or wherever outside people can write (P11).
+# --------------------------------------------------------------------------
+
+MAX_BRANCHES = 200     # list_branches reads one commit per branch; past this it says truncated
+MAX_SEARCH_FILES = 30  # search_code reads each matched file once to find its lines
+MAX_LINE = 300         # a matched line's text is cut to this many characters
+
+
+def _pages(path: str, query: dict, key: str | None = None):
+    """Every item of a paged GET list, at most MAX_PAGES pages. Returns (items, truncated)."""
+    items = []
+    for page in range(1, MAX_PAGES + 1):
+        data = call("GET", f"{path}?" + urllib.parse.urlencode({**query, "per_page": PER_PAGE, "page": page}))
+        batch = (data or {}).get(key) or [] if key else data or []
+        items += batch
+        if len(batch) < PER_PAGE:
+            return items, False
+    return items, True
+
+
+def list_branches(repo: str) -> dict:
+    """Each branch's name and last commit time: one page list, then one commit read per branch."""
+    repo = check_repo(repo)
+    branches, truncated = _pages(f"repos/{repo}/branches", {})
+    if len(branches) > MAX_BRANCHES:
+        branches, truncated = branches[:MAX_BRANCHES], True
+    out = []
+    for b in branches:
+        sha = (b.get("commit") or {}).get("sha")
+        c = call("GET", f"repos/{repo}/commits/{_q(sha)}") if sha else {}
+        commit = (c or {}).get("commit") or {}
+        when = (commit.get("committer") or {}).get("date") or (commit.get("author") or {}).get("date")
+        out.append({"name": b.get("name"), "sha": sha, "last_commit_at": when})
+    return {"repo": repo, "branches": out, "truncated": truncated}
+
+
+def list_drafts(repo: str) -> dict:
+    """Each open draft PR's number, branch and updated time."""
+    repo = check_repo(repo)
+    pulls, truncated = _pages(f"repos/{repo}/pulls", {"state": "open"})
+    drafts = [{"number": p.get("number"), "branch": (p.get("head") or {}).get("ref"),
+               "updated_at": p.get("updated_at")} for p in pulls if p.get("draft")]
+    return {"repo": repo, "drafts": drafts, "truncated": truncated}
+
+
+def _file_lines(repo: str, path: str) -> list[str]:
+    data = call("GET", f"repos/{repo}/contents/{'/'.join(_q(part) for part in path.split('/'))}") or {}
+    if data.get("encoding") != "base64" or not isinstance(data.get("content"), str):
+        return []
+    try:
+        return base64.b64decode(data["content"]).decode("utf-8").splitlines()
+    except (ValueError, UnicodeDecodeError):
+        return []  # binary or unreadable: no lines to report
+
+
+def search_code(repo: str, query: str) -> dict:
+    """Each line that holds ``query`` (case ignored), by path and line number, with the line's text.
+
+    The host's code search finds the files (its default branch only); each file is then read
+    once, so line numbers come from the file itself.
+    """
+    repo = check_repo(repo)
+    if not isinstance(query, str) or not query.strip() or any(c in query for c in "\n\r\"") or len(query) > 100:
+        raise UsageError("query must be one line of plain text, at most 100 characters, without quotes")
+    found, truncated = _pages("search/code", {"q": f'"{query}" repo:{repo}'}, key="items")
+    paths = sorted({i.get("path") for i in found if i.get("path")})
+    if len(paths) > MAX_SEARCH_FILES:
+        paths, truncated = paths[:MAX_SEARCH_FILES], True
+    needle, matches = query.lower(), []
+    for path in paths:
+        for n, line in enumerate(_file_lines(repo, path), 1):
+            if needle in line.lower():
+                matches.append({"path": path, "line": n, "text": line.strip()[:MAX_LINE]})
+    return {"repo": repo, "query": query, "matches": matches, "truncated": truncated}
+
+
+def commits_by_path(repo: str, paths, since: str) -> dict:
+    """Commit ids and times that touch any of ``paths`` after ``since`` (a commit sha or a time).
+
+    One paged list per path on the default branch; a sha is read once for its time, and that
+    commit itself is left out.
+    """
+    repo = check_repo(repo)
+    paths = [paths] if isinstance(paths, str) else list(paths or [])
+    if not paths or any(not isinstance(p, str) or not p or p.startswith("/") or ".." in p.split("/")
+                        for p in paths):
+        raise UsageError("paths must be one or more repo-relative paths")
+    if not isinstance(since, str) or not since:
+        raise UsageError("since must be a commit sha or a time")
+    after, skip = since, None
+    if re.fullmatch(r"[0-9a-f]{7,40}", since):
+        c = call("GET", f"repos/{repo}/commits/{since}") or {}
+        commit = c.get("commit") or {}
+        after = (commit.get("committer") or {}).get("date") or (commit.get("author") or {}).get("date")
+        skip = c.get("sha")
+        if not after:
+            raise NotFound(f"commit {since} has no time on the code host")
+    seen, truncated = {}, False
+    for path in paths:
+        batch, cut = _pages(f"repos/{repo}/commits", {"path": path, "since": after})
+        truncated = truncated or cut
+        for c in batch:
+            sha = c.get("sha")
+            if not sha or sha == skip:
+                continue
+            commit = c.get("commit") or {}
+            when = (commit.get("committer") or {}).get("date") or (commit.get("author") or {}).get("date")
+            entry = seen.setdefault(sha, {"sha": sha, "time": when, "paths": []})
+            entry["paths"].append(path)
+    commits = sorted(seen.values(), key=lambda e: (e["time"] or "", e["sha"]))
+    return {"repo": repo, "since": since, "after": after, "commits": commits, "truncated": truncated}
+
+
 def merge_check(repo: str, pr, reviewed: str) -> dict:
     """On top of pr_state: the merged head is the reviewed commit."""
     reviewed = check_sha(reviewed, "reviewed")
@@ -504,6 +625,21 @@ def cli(argv: list[str], ctx) -> dict:
         p.add_argument("--since")
         a = p.parse_args(rest)
         return commit_log(a.repo, a.branch, a.since)
+    if sub in ("list-branches", "list-drafts"):
+        p.add_argument("--repo", required=True)
+        a = p.parse_args(rest)
+        return (list_branches if sub == "list-branches" else list_drafts)(a.repo)
+    if sub == "search-code":
+        p.add_argument("--repo", required=True)
+        p.add_argument("--query", required=True)
+        a = p.parse_args(rest)
+        return search_code(a.repo, a.query)
+    if sub == "commits-by-path":
+        p.add_argument("--repo", required=True)
+        p.add_argument("--path", action="append", required=True, dest="paths")
+        p.add_argument("--since", required=True)
+        a = p.parse_args(rest)
+        return commits_by_path(a.repo, a.paths, a.since)
     if sub == "merge-check":
         p.add_argument("--repo", required=True)
         p.add_argument("--pr", required=True)

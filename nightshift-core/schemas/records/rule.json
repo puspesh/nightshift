@@ -1,0 +1,217 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/rule.json",
+  "title": "Approval rule",
+  "description": "A rule under which the orchestrator approves a class of similar plans without a card each time (AR-n). Project-level policy: its exact text is added or changed only through a change the owner approves, like principles.md; the owner's own word to revoke applies at once, as a tightening. Every condition in `when` is a kind with a value, checked by code against the frozen plan and its request, never by a factory name. The fixed exclusions (docs/formats.md, \"Approval rules\") are checked for every rule whatever `when` says. Adding, changing, suspending and revoking are `rule` ledger events.",
+  "x-path": "rules/AR-<n>.md",
+  "x-writer": "the orchestrator, applying an approved change (added, changed) or recording a suspension or the owner's revoke",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^AR-[1-9][0-9]*$",
+      "description": "AR-<n>, given once by the orchestrator's number writer and never reused; also the file name."
+    },
+    "short": {
+      "$ref": "common.json#/$defs/short"
+    },
+    "covers": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One line: the class of plans it covers, in words."
+    },
+    "factories": {
+      "anyOf": [
+        {
+          "const": "all"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/factory_name"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      ],
+      "description": "The factories it applies to, by name, or all."
+    },
+    "when": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The rule's conditions, each a kind with its value, each kind at most once. All must pass.",
+      "items": {
+        "type": "object",
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "const": "max_size"
+              },
+              "value": {
+                "enum": [
+                  "S",
+                  "M",
+                  "L"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false,
+            "description": "Every task's size is at most the value."
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "touches_only"
+              },
+              "value": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false,
+            "description": "Every task's touches match one of these path globs."
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "no_new_effect_types"
+              },
+              "value": {
+                "const": true
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false,
+            "description": "Every effect type the plan's Effects section names is in the factory's effective registry."
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "inside_envelope"
+              },
+              "value": {
+                "const": true
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false,
+            "description": "The plan's envelope table is inside the factory's envelope."
+          },
+          {
+            "properties": {
+              "kind": {
+                "const": "trusted_input"
+              },
+              "value": {
+                "const": true
+              }
+            },
+            "required": [
+              "kind",
+              "value"
+            ],
+            "additionalProperties": false,
+            "description": "The plan's input (its intake item, if any) came from a trusted source."
+          }
+        ]
+      }
+    },
+    "reviewer": {
+      "const": "fresh_different_model",
+      "description": "A reviewer other than the plan's own reviewer checked the plan, on a model different from both the lead's and the plan reviewer's, read from their run records."
+    },
+    "sample": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "N: every Nth approval under the rule, in ledger order, is marked sampled and shown to the owner afterwards."
+    },
+    "expires": {
+      "$ref": "common.json#/$defs/date",
+      "description": "No approval under the rule after this date."
+    },
+    "status": {
+      "enum": [
+        "active",
+        "suspended",
+        "revoked"
+      ],
+      "description": "active; suspended at once on a bad outcome (lifted only by an approved change); revoked by the owner, for good."
+    }
+  },
+  "required": [
+    "id",
+    "role",
+    "covers",
+    "factories",
+    "when",
+    "reviewer",
+    "sample",
+    "expires",
+    "status"
+  ],
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T16:00:00Z",
+      "role": "orchestrator",
+      "id": "AR-1",
+      "short": "Small launch posts",
+      "covers": "Small plans for one launch post of the content factory",
+      "factories": [
+        "example-content"
+      ],
+      "when": [
+        {
+          "kind": "max_size",
+          "value": "S"
+        },
+        {
+          "kind": "touches_only",
+          "value": [
+            "posts/**"
+          ]
+        },
+        {
+          "kind": "no_new_effect_types",
+          "value": true
+        },
+        {
+          "kind": "inside_envelope",
+          "value": true
+        },
+        {
+          "kind": "trusted_input",
+          "value": true
+        }
+      ],
+      "reviewer": "fresh_different_model",
+      "sample": 5,
+      "expires": "2027-03-31",
+      "status": "active"
+    }
+  ]
+}

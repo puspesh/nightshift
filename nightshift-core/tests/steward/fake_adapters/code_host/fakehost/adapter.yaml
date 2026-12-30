@@ -3,7 +3,7 @@ adapter: fakehost
 role: code_host
 version: "0.1"
 summary: Test double for the code host interface.
-operations: [pr_state, commit_log]
+operations: [pr_state, commit_log, list_branches, list_drafts]
 capabilities:
   merge_methods: [merge]
   deploy_event: null

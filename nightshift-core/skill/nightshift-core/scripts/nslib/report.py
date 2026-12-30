@@ -97,6 +97,16 @@ def _zone(ns: dict):
         return timezone.utc
 
 
+def _num(value):
+    """A number from a record, or None: one bad field never stops the report."""
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _wait(st: dict) -> str:
+    w = _num(st.get("oldest_wait"))
+    return f", oldest waiting {_age(int(w))}" if w else ""
+
+
 def _age(seconds: int) -> str:
     if seconds < 60:
         return "under 1m"
@@ -293,8 +303,8 @@ def at_risk(root: Path, statuses: dict, flow, steward: dict, leads: dict, now: d
     for factory, data in sorted(((flow or {}).get("factories") or {}).items()):
         for stage, st in ((data or {}).get("stages") or {}).items():
             if isinstance(st, dict) and st.get("state") == "red":
-                wait = f", oldest waiting {_age(int(st['oldest_wait']))}" if st.get("oldest_wait") else ""
-                lines.append(f"- {factory} {stage} is red: {st.get('count', 0)} items{wait}; owner {owner(factory)}")
+                lines.append(f"- {factory} {stage} is red: {_num(st.get('count')) or 0} items{_wait(st)}; "
+                             f"owner {owner(factory)}")
     return lines
 
 
@@ -307,26 +317,58 @@ def bottleneck(flow, flow_unknown: bool):
     st = (flow.get("stages") or {}).get(b) or {}
     if st.get("state") == "green":
         return []
-    wait = f", oldest waiting {_age(int(st['oldest_wait']))}" if st.get("oldest_wait") else ""
-    blocked = f", {st['blocked']} blocked" if st.get("blocked") else ""
-    return [f"- {b}: {st.get('count', 0)} items{blocked}{wait}; to clear it, {CLEAR.get(b, 'look at its oldest item')}"]
+    blocked = f", {_num(st.get('blocked'))} blocked" if _num(st.get("blocked")) else ""
+    return [f"- {b}: {_num(st.get('count')) or 0} items{blocked}{_wait(st)}; "
+            f"to clear it, {CLEAR.get(b, 'look at its oldest item')}"]
 
 
-def goals(statuses: dict):
-    """(lines, off-track count): off-track goals first."""
+def _goal_targets(root: Path, factory: str) -> dict:
+    """goal id -> its target string, from the factory's effective rules ({} if they can't be read)."""
+    from . import effective
+    try:
+        rules, _ = effective.effective(root, factory)
+    except NsError:
+        return {}
+    return {g["id"]: g.get("target") for g in rules.get("goals") or [] if isinstance(g, dict) and g.get("id")}
+
+
+def goals(root: Path, statuses: dict):
+    """(lines, kept count): off-track goals first, then any that can't be judged, then on-track ones.
+
+    The direction comes from the goal's definition (``< 1 day`` means lower is
+    better), read the way ``factory end-check`` reads it. A reading whose target
+    can't be read, or whose value isn't a number, makes no claim and is kept with
+    the off-track ones, so it is never cut silently.
+    """
+    from .endcheck import COMPARE, read_target
     rows = []
     for factory, files in statuses.items():
+        targets = _goal_targets(root, factory) if any(s.get("goals") for s in files) else {}
         for s in files:
             for g in s.get("goals") or []:
-                if not isinstance(g, dict) or g.get("value") is None or g.get("target") is None:
+                if not isinstance(g, dict):
                     continue
-                need = g.get("pace_needed") if g.get("pace_needed") is not None else g["target"]
-                off = g["value"] < need
-                text = f"- {factory} {g.get('goal')}: {g['value']} of {g['target']}"
-                text += f", off track (needs {need} by now)" if off else ", on track"
-                rows.append((not off, text))
+                gid = str(g.get("goal") or "").split(":")[0].strip()
+                gid = gid.split()[0] if gid else ""
+                target = targets.get(gid)
+                parsed = read_target(target)
+                value = _num(g.get("value"))
+                text = f"- {factory} {g.get('goal')}: {g.get('value')}"
+                if parsed is None or value is None:
+                    why = (f"target {target!r} can't be read" if target is not None else "no target in its definition") \
+                        if parsed is None else "the reading isn't a number"
+                    rows.append((1, f"{text}, on or off track unknown ({why})"))
+                    continue
+                sign, number = parsed
+                pace = _num(g.get("pace_needed"))
+                need = pace if pace is not None else number
+                text += f" against {target}"
+                if COMPARE[sign](value, need):
+                    rows.append((2, f"{text}, on track"))
+                else:
+                    rows.append((0, f"{text}, off track" + (f" (needs {sign} {pace:g} by now)" if pace is not None else "")))
     rows.sort(key=lambda r: r[0])
-    return [t for _, t in rows], sum(1 for on, _ in rows if not on)
+    return [t for _, t in rows], sum(1 for k, _ in rows if k < 2)
 
 
 def next_up(root: Path, statuses: dict):
@@ -513,7 +555,7 @@ def build(ctx, day: str) -> tuple[dict, str]:
     need, shown, also = needs_you(root)
     also["paused"] = _paused_filings(root, statuses, since)
     also["skipped"] = _skipped_runs(root, factories, since)
-    goal_lines, off_track = goals(statuses)
+    goal_lines, off_track = goals(root, statuses)
     parts = {
         PARTS[0]: need,
         DONE: done(root, since, statuses),

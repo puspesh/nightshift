@@ -29,9 +29,19 @@ class Project:
             {"role": "steward", "kind": "steward", "factory": None},
             {"role": "web-lead", "kind": "lead", "factory": "website"},
             {"role": "content-lead", "kind": "lead", "factory": "content"}]})
+        for f in factories:
+            self.targets(f, {})
         self.status("website")
         self.status("content")
         self.steward()
+
+    def targets(self, factory, goals):
+        """The factory's goal definitions: id -> target, as in factory.yaml."""
+        (self.root / f"factories/{factory}/type").mkdir(parents=True, exist_ok=True)
+        (self.root / f"factories/{factory}/type/type.yaml").write_text("type: sometype\n")
+        rows = "".join(f"  - id: {g}\n    target: '{t}'\n" for g, t in goals.items())
+        (self.root / f"factories/{factory}/factory.yaml").write_text(
+            f"factory: {factory}\n" + (f"goals:\n{rows}" if rows else ""))
 
     def json(self, rel, data):
         p = self.root / rel
@@ -107,6 +117,7 @@ def validate(fields):
 
 
 def busy_day(p):
+    p.targets("website", {"G1": ">= 4"})
     p.request("R-12", "Approve the pricing copy", kind="approval", card="card-1", unblocks=["web/v1/T2"])
     p.event("done", short="Pricing page published", factory="website")
     p.status("website", tasks=[{"id": "web/v1/T3", "stage": "build", "stage_since": ago(hours=5), "blocked": True,
@@ -203,9 +214,27 @@ def test_goals_one_line_each_off_track_first(p):
     p.status("website", goals=[{"goal": "G1", "value": 5, "target": 4, "measured_at": ago(hours=1), "source": "x"}])
     p.status("content", goals=[{"goal": "G2", "value": 1, "target": 4, "pace_needed": 2,
                                 "measured_at": ago(hours=1), "source": "x"}])
+    p.targets("website", {"G1": ">= 4 posts"})
+    p.targets("content", {"G2": ">= 4"})
     _, _, body = run(p.root)
-    assert part(body, report.GOALS) == ["- content G2: 1 of 4, off track (needs 2 by now)",
-                                        "- website G1: 5 of 4, on track"]
+    assert part(body, report.GOALS) == ["- content G2: 1 against >= 4, off track (needs >= 2 by now)",
+                                        "- website G1: 5 against >= 4 posts, on track"]
+
+
+def test_lower_is_better_goals_and_unreadable_targets(p):
+    p.targets("website", {"G1": "< 1 day", "G2": "< 1 day", "G3": "about right"})
+    p.status("website", goals=[{"goal": g, "value": v, "target": 1, "measured_at": ago(hours=1), "source": "x"}
+                               for g, v in (("G1", 0.5), ("G2", 3), ("G3", 2))]
+             + [{"goal": "G4", "value": 1, "target": 1, "measured_at": ago(hours=1), "source": "x"},
+                {"goal": "G1", "value": "fast", "target": 1, "measured_at": ago(hours=1), "source": "x"}])
+    _, _, body = run(p.root)
+    lines = part(body, report.GOALS)
+    assert lines[0] == "- website G2: 3 against < 1 day, off track"
+    assert lines[-1] == "- website G1: 0.5 against < 1 day, on track"
+    unknown = lines[1:-1]
+    assert "- website G3: 2, on or off track unknown (target 'about right' can't be read)" in unknown
+    assert "- website G4: 1, on or off track unknown (no target in its definition)" in unknown
+    assert "- website G1: fast, on or off track unknown (the reading isn't a number)" in unknown
 
 
 def test_next_has_schedules_and_ready_tasks(p):
@@ -255,6 +284,7 @@ def test_fifteen_lines_outside_needs_you_cut_and_counted(p):
         p.request(f"R-{i + 1}", f"question {i + 1}")
     for i in range(12):
         p.event("done", short=f"effect {i}", factory="website")
+    p.targets("website", {f"G{i}": ">= 4" for i in (0, 1, 2, 9)})
     p.status("website", goals=[{"goal": f"G{i}", "value": 9, "target": 4, "measured_at": ago(hours=1),
                                 "source": "x"} for i in range(3)]
              + [{"goal": "G9", "value": 0, "target": 4, "measured_at": ago(hours=1), "source": "x"}])
@@ -263,7 +293,7 @@ def test_fifteen_lines_outside_needs_you_cut_and_counted(p):
     out, fields, body = run(p.root)
     assert fields["lines"] <= 15 and fields["lines"] == sum(len(part(body, n)) for n in report.PARTS[1:])
     assert len(part(body, "Needs you")) == 20 and len(fields["shown"]) == 20  # never cut
-    assert part(body, report.GOALS) == ["- website G9: 0 of 4, off track (needs 4 by now)", "- and 3 on track"]
+    assert part(body, report.GOALS) == ["- website G9: 0 against >= 4, off track", "- and 3 on track"]
     done = part(body, report.DONE)
     assert done[-1] == f"- and {12 - (len(done) - 1)} more"
     assert out["cut"][report.GOALS] == 3 and out["cut"][report.DONE] == 12 - (len(done) - 1)
@@ -347,3 +377,13 @@ def test_next_alone_is_still_a_quiet_day(p):
     p.json("status/schedules.json", {"schedules": [{"role": "steward", "when": "07:00", "on": True}]})
     _, fields, body = run(p.root)
     assert report.EMPTY_DAY in body and fields["lines"] == 1
+
+
+def test_a_bad_number_in_a_status_or_flow_file_does_not_stop_the_report(p):
+    p.json("status/flow.json", {"bottleneck": "build", "stages": {"build": {"count": "many", "oldest_wait": "long",
+                                                                             "blocked": None, "state": "red"}},
+                                "factories": {"website": {"stages": {"build": {"count": 2, "oldest_wait": "x",
+                                                                               "state": "red"}}}}})
+    _, _, body = run(p.root)
+    assert part(body, report.BOTTLENECK)[0].startswith("- build: 0 items; to clear it")
+    assert "- website build is red: 2 items; owner web-lead" in part(body, report.RISK)

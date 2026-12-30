@@ -122,7 +122,52 @@ def run_adapter(role, command, argv, ctx):
     module = adapters.load(folder)
     ctx.adapter = man
     ctx.adapter_dir = folder
-    return module.cli(argv, ctx)
+    gate = from_plan_gate(argv, ctx) if (command, sub) == ("tasks", "from-plan") else None
+    out = module.cli(argv, ctx)
+    if gate is not None and isinstance(out, dict):
+        out.update(gate)
+    return out
+
+
+def plan_rows(text: str) -> list[dict]:
+    """The rows of a work plan's task table (the first table whose header has ``id`` and ``size``),
+    each a dict by column name. The gate reads only sizes; the adapter's own parser checks the rest."""
+    head, rows = None, []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            if head is not None:
+                break
+            continue
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if head is None:
+            if "id" in cells and "size" in cells:
+                head = cells
+        elif not all(set(c) <= set("-: ") for c in cells):
+            rows.append(dict(zip(head, cells)))
+    return rows
+
+
+def from_plan_gate(argv, ctx):
+    """The card plan approval gate (card-plans D2), run in the core before any task store adapter's
+    ``tasks from-plan``, so no adapter can skip it. Refuses (exit 3) a card plan that needs the owner's
+    approval and has no matching approval event; returns its result fields (``approval_needed``,
+    ``approval``) for the adapter's result, or None for a plan approved by merge. Arguments it can't
+    read are left to the adapter, which reports them."""
+    import argparse
+    from nslib import plans
+    p = argparse.ArgumentParser(add_help=False)
+    for opt in ("--factory", "--plan", "--slug", "--version"):
+        p.add_argument(opt)
+    a, _ = p.parse_known_args(argv[1:])
+    if not (a.factory and a.plan and a.slug and a.version) or not Path(a.plan).is_file():
+        return None
+    try:
+        version = int(a.version)
+    except ValueError:
+        return None
+    rows = plan_rows(Path(a.plan).read_text(encoding="utf-8"))
+    return plans.card_plan_gate(ctx.root, a.factory, a.plan, a.slug, version, rows)
 
 
 # --------------------------------------------------------------------------

@@ -277,9 +277,6 @@ def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_numb
         err.result = {"findings": findings}
         raise err
 
-    from nslib import plans  # the D2 gate is the core's, so every task store's from-plan runs the same one
-    gate = plans.card_plan_gate(getattr(store, "root", None), factory, path, slug, version, rows)
-
     plan_ref = path.as_posix()
     want = {r["id"]: _row_fields(r, slug, version, plan_ref) for r in rows}
     mine = {}  # version -> {row id: task fields}
@@ -350,8 +347,6 @@ def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_numb
             store.close(old["id"], factory, lead_number, f"carried to v{version}")
 
     result["unchanged"] = not any(result[k] for k in ("created", "carried", "paused", "superseded"))
-    if gate is not None:
-        result.update(gate)
     if earlier:
         result["compared_with"] = f"v{max(earlier)}"
     return result

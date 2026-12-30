@@ -218,21 +218,16 @@ def test_the_gate_runs_without_any_task_store(make):
     assert plans.card_plan_gate(None, FACTORY, frozen, SLUG, 1, rows)["approval"] == eid  # root found from the path
 
 
-def test_from_plan_with_a_store_that_has_no_root_still_runs_the_gate(make):
-    """Another task store's object need not carry a root: the gate finds it from the plan's path."""
+def test_from_plan_with_a_store_that_has_no_root_still_runs_the_gate(make, monkeypatch):
+    """ns.py runs the gate from its own root before any task store is asked, so a store object need
+    not carry a root (core-follow-ups T1); the files adapter no longer calls the gate itself."""
     from taskstore_support import ADAPTER_DIR
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("t2_from_plan", ADAPTER_DIR / "from_plan.py")
-    fp = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(fp)
-
-    class BareStore:  # only the operations from-plan is built on, and no root
-        def list(self, factory):
-            return []
-
-        def create(self, *a, **k):
-            raise AssertionError("nothing may be created before the gate passes")
-
+    assert "card_plan_gate" not in (ADAPTER_DIR / "from_plan.py").read_text()
     p = make("hands-on")
-    with pytest.raises(Refused, match="needs the owner's approval"):
-        fp.from_plan(BareStore(), FACTORY, str(p.draft / "v1" / "work-plan.md"), SLUG, 1, 1)
+    calls = []
+    real = ns.run_adapter.__globals__["from_plan_gate"]
+    monkeypatch.setattr(ns, "from_plan_gate", lambda argv, ctx: calls.append(argv) or real(argv, ctx))
+    code, out = p.from_plan()
+    assert code == 3 and "needs the owner's approval" in out["error"]["message"]
+    assert len(calls) == 1
+    assert not (p.root / "factories" / FACTORY / "tasks").exists()  # nothing was created

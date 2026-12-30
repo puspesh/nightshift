@@ -39,7 +39,9 @@ All paths are in `nightshift-core/`. In this plan a bare D-number names a decisi
 4. **Bottleneck**: flow.json's `bottleneck` and what would clear it; "unknown" when flow.json can't be read.
 5. **Goals**: one line each from the leads' `goal_readings`, off-track first.
 6. **Next**: what runs today (schedules from status/schedules.json, tasks in `ready`).
-7. **Health line**: each factory's status age (or "unknown"), the steward's last run, and one "Also" line for notices and items queued past a cap.
+7. **Health line**: each factory's status age (or "unknown"), the steward's last run, and one "Also" line for notices, items queued past a cap, items filed for a paused factory, and scheduled runs skipped at `approvals_waiting_max`.
+
+A merge on the base branch with no matching approval (the steward's commits check) goes under **At risk or blocked**, never folded into "Also".
 
 Apart from Needs you, at most 15 lines: Goals then shows only off-track ones, then Done is shortened, and anything cut is counted ("and 6 more"). With nothing to report it is one line ("Nothing needs you; all factories green"), never skipped, so a missing report means something is down. If the steward's last run failed, the report says so.
 
@@ -47,7 +49,7 @@ The report reads only records: status files, flow.json, waiting.json, the ledger
 
 ### report weekly
 
-`ns.py report weekly [--week W]` (the steward only) writes `reviews/<yyyy-Www>.md` (schema `schemas/records/weekly-review.json`): each goal against its target with the lead's reason and proposed fix (from `goal_readings` over the week); expired and parked work (withdrawn and expired requests, parked tasks); rules suspended or revoked (S7, if any) and steward findings that repeated on 3 or more days ("rules that keep being broken"). Its sections for doc edits dropped, actions proposed for auto and cleanups are added by S10 and S11.
+`ns.py report weekly [--week W]` (the steward only) writes `reviews/<yyyy-Www>.md` (schema `schemas/records/weekly-review.json`). It opens with **Needs you**: every open request marked "whenever" (spec: "'Whenever' waits for the weekly review"), numbered, each with its card or command, never cut, and recorded in the review's `shown`. Then: each goal against its target with the lead's reason and proposed fix (from `goal_readings` over the week); expired and parked work (withdrawn and expired requests, parked tasks); rules suspended or revoked (S7, if any) and steward findings that repeated on 3 or more days ("rules that keep being broken"). Its sections for doc edits dropped, actions proposed for auto and cleanups are added by S10 and S11.
 
 ### Who does what
 
@@ -74,10 +76,10 @@ Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The p
 Frozen for version 1 (P7).
 
 1. `schemas/records/daily-report.json` and `weekly-review.json` have filled examples that validate; docs/formats.md describes both; docs/cli.md lists `report daily` and `report weekly`, which no longer exit 9.
-2. `report daily` writes the seven parts in order, each from the record named above (one test per part), and the front matter fields. Tested with a fixed clock.
+2. `report daily` writes the seven parts in order, each from the record named above (one test per part), and the front matter fields; the "Also" line carries paused-factory items and skipped scheduled runs, and an unapproved merge on the base branch shows under At risk. Tested with a fixed clock.
 3. The 15-line limit holds outside Needs you: Goals drops to off-track, then Done is shortened, with a count of what was cut; Needs you is never cut. A day with nothing to report gives the one line. A failed steward run is named. A status file that can't be read shows "unknown". Tested.
 4. `shown` lists every R- and L-number in Needs you, and a test shows the deadline check reading it.
-5. `report weekly` writes its sections from the week's records; a week with nothing gives a one-line review. Tested.
+5. `report weekly` opens with Needs you holding every open "whenever" request, numbered and listed in `shown`, then writes its other sections from the week's records; a week with nothing gives a one-line review. Tested.
 6. roles/steward.md, roles/orchestrator.md and commands/factory.md say who writes, when, and that the orchestrator posts as written; init creates the three steward schedules; docs/config.md no longer calls `daily_report` and `weekly_review` stage 2. Each rule written once (type principle D2).
 7. Generic: no vendor, tool or factory name in the new code, schemas or rules; `secrets scan` and the genericity check pass.
 8. The whole suite passes (`python3 -m pytest -q` in nightshift-core/), output cited in each done report (type principle D5); an end-to-end test runs a day (a merge, a blocked task, an open request) and checks the report and a week's review.

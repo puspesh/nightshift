@@ -21,6 +21,13 @@ Gaps found when 0.1.0 was first switched on in a project, each fixed where the r
 - Setup to-dos may carry a machine check (`path_exists`, `config_set`); `setup todos` reports `check_passed` with its output, and the orchestrator withdraws a to-do whose check passes instead of answering it, raising it again if the check fails later (gap 8b).
 - The development lead checks `git check-ignore` before writing the plan home or CLAUDE.md and force-adds such files, and uses the host's branch when the host fixes it (gaps 9, 10).
 
+### Plans approved on a card (plan card-plans v1)
+
+- Plans whose home is project files (S4, `plan_home: {where: project_files, path: "factories/{factory}/plans/{slug}/", approved_by: card}`): the factory's lead drafts in that folder and runs `plan freeze`, which checks the task table, copies design.md, work-plan.md and decisions.md into a `v<N>/` folder that is never rewritten, and prints the hashes of design.md and work-plan.md for the request's `hashes`. decisions.md is copied but not hashed, so a decision logged while the card waits doesn't void it.
+- `plan check`: before the orchestrator writes the approval for a plan card, it hashes the frozen files again; if one changed, the approval is void, nothing is written, and it asks again with the current hashes (replies.md, "Recording a reply").
+- The validator refuses `approved_by: card` outside project files or outside `factories/{factory}/plans/`.
+- The approval gate (decision D2): `tasks from-plan` takes a card plan only from its frozen `v<N>/work-plan.md`, through any task store adapter. When the plan needs approval (the factory isn't automatic, the plan goes beyond the factory's envelope, or a request asks for it) it refuses the plan until an owner's approval event matches the frozen files' hashes; a plan that may start without approval needs none.
+
 ## 0.1.0 (release candidate)
 
 The core, built by hand before nightshift builds the rest of itself.

@@ -276,8 +276,10 @@ def build_schedules(ctx, notes, findings) -> dict:
 
     from . import apply  # a paused factory's schedules stay off until its resume is applied
     paused = apply.paused(ctx.root)
-    if ns.get("steward"):  # after /factory remove, the steward's run stays off
-        add(None, "steward", str(ns["steward"]), ns.get("time_zone"), apply.removed(ctx.root) is None)
+    # The steward's daily run, daily report and weekly review; after /factory remove they stay off.
+    for key in ("steward", "daily_report", "weekly_review"):
+        if ns.get(key):
+            add(None, "steward", str(ns[key]), ns.get("time_zone"), apply.removed(ctx.root) is None)
     for f in ns.get("factories") or []:
         eff = _effective(ctx, f, notes)
         if not eff:

@@ -61,10 +61,12 @@ The ledger keeps the approved copy of every file (`change` event), which `config
 
 Run once per project. `init` refuses if `nightshift/` already exists.
 
-1. Write nightshift.yaml with the owner, one question at a time where a value isn't clear: the time zone, the models, `threads_max`, the steward's time, the project's repos and which adapter each service role uses (`null` until chosen). `factories` starts empty. Only set `commit_author` when a code host is used, with the code host's noreply address.
+1. Write nightshift.yaml with the owner, one question at a time where a value isn't clear: the time zone, the models, `threads_max`, the steward's time, the daily report's time (after the steward's) and the weekly review's day and time, the project's repos and which adapter each service role uses (`null` until chosen). `factories` starts empty. Only set `commit_author` when a code host is used, with the code host's noreply address.
 2. Take the project's `principles.md` (at the top of project files). Where it differs from the rules in this skill, write the edits into the new copy and list each on the card. These are its home (`nightshift/principles.md`), who changes it ("changed only with the owner's approval, written by the orchestrator"), and the exception for plans inside an automatic factory's envelope where a principle says nothing starts without an approved graph.
 3. `ns.py init --from FILE`, where FILE's body holds `nightshift.yaml` and `principles.md` as fenced blocks. It creates `nightshift/` with its folders, empty status files and nightshift.yaml, and proposes the init change, which carries both files and moves principles.md in. Nothing runs yet.
-4. Take the init change through the change path. Its card shows the principles edits. Applying it starts the steward's standing thread and its daily run only (the daily report and weekly review come with stage 2), leaves a pointer where principles.md was, and raises the project's setup to-dos.
+4. Take the init change through the change path. Its card shows the principles edits. Applying it starts the steward's standing thread and creates its three schedules (the daily run, the daily report and the weekly review, at the `steward`, `daily_report` and `weekly_review` times), leaves a pointer where principles.md was, and raises the project's setup to-dos.
+
+A project initialised before the daily report existed gets its two schedules through a project change (`change propose --project`) that sets `daily_report` and `weekly_review` in nightshift.yaml. The owner approves it on its card, and applying it creates the schedules in the same schedule steps as any change.
 
 ## /factory new <type>
 

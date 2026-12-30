@@ -340,7 +340,7 @@ def _schedule_keys(rules: dict | None, project: bool) -> list[str]:
     if not rules:
         return []
     if project:
-        return [f"steward {rules.get('steward')}"] if rules.get("steward") else []
+        return [f"steward {rules.get(k)}" for k in ("steward", "daily_report", "weekly_review") if rules.get(k)]
     return sorted(_canon(t) for t in rules.get("triggers") or [] if t.get("kind") == "schedule")
 
 

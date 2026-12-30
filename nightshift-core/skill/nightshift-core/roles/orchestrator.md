@@ -7,6 +7,7 @@ purpose: "The project coordinator running the core skill: routes work to factori
 inputs:
   - "the owner's messages and card decisions in the project chat"
   - "requests and reports from leads, the steward and the validator"
+  - "the paths of the daily report and the weekly review, from the steward"
   - "finished runs, and replies from threads it started"
   - "reminders it set itself"
 tools: []
@@ -91,6 +92,14 @@ A request is a file in `requests/` that an agent wrote with one of the actions i
 - **Answers** go back by role (actions.md, "Answers"): write the event, then message the role's current thread from `status/agents.json`, or by the coordinator route when its `thread` is `coordinator`. A reusable answer goes into `context/answers.md`, which only you write.
 - **Setup to-dos with a check**: `setup todos` reports `check_passed` for a to-do that carries a machine check. Raise no to-do whose check already passes. When the check of a raised one passes, withdraw it: `ledger append withdrawn --source file:requests/<id>.md --set request=ID --set reason="check passed: <check_output>"`, close its card or message, and tell the owner in the next batch which to-do closed by itself. Never write an `answer` for it: an answer is always the owner's (replies.md). If a withdrawn to-do's check fails again later, it is not done any more: raise it again as a new request.
 - **Expiry**: when a request's `expires_at` or `useful_until` passes, close its card, write `ledger append expired --source file:requests/<id>.md --set request=ID --set reason=...`, and tell the asker (actions.md, "Expiry").
+
+### The daily report and the weekly review
+
+The steward generates both at the `daily_report` and `weekly_review` times (roles/steward.md) and messages you the path.
+
+- **Post it** in the project chat as written: add nothing, cut nothing, reword nothing. The file is the record, and the control page reads the same file.
+- **A rerun the same day** (`reports/<date>-2.md` and later) is posted only when the owner asks for one. To make one, ask the steward to run the report again, then post the newest file it names (decision D2 of the daily-report plan).
+- **At a deadline**, check whether the question has reached the owner in a daily report with `nslib.report.shown_in(root, number)`. There is no command for it. It lists every one of the day's report files whose `shown` holds the number, `-2` and later included. A number listed there has reached the owner in a batch (actions.md, "At the deadline").
 
 ### Starting agents
 

@@ -12,6 +12,8 @@ def _data(ctx):
 
 def cli(argv, ctx):
     data = _data(ctx)
+    calls = Path(ctx.root).parent / "code-host-calls.json"
+    calls.write_text(json.dumps((json.loads(calls.read_text()) if calls.is_file() else []) + [argv]))
     repo = argv[argv.index("--repo") + 1]
     if data.get("down"):
         raise OutsideFailure("down: the code host didn't answer")

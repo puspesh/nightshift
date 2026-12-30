@@ -7,11 +7,13 @@ anything: each flag becomes an ``ask-orchestrator`` request.
 
 The core checks (docs/cli.md, "steward and index"):
 
-- ``commits``: commits on each code repo's default branch against the
-  ledger, through the code host interface, for factories whose type
-  declares a code host. A merge on the main line needs a ledger event that
-  names its commit; an agent commit (one with a ``Nightshift-Run``
-  trailer) pushed straight to the default branch is flagged too.
+- ``commits``: commits on each code repo's base branch (the factory's
+  ``tools.<code host>.options.base_branch`` for that repo, else its default
+  branch) against the ledger, through the code host interface at the
+  repo's ``repo_settings`` address, for factories whose type declares a
+  code host. A merge on the main line needs a ledger event that names its
+  commit; an agent commit (one with a ``Nightshift-Run`` trailer) pushed
+  straight to that branch is flagged too.
 - ``approvals``: each approval event since the last run is re-checked from
   its cited source. A ``pr:<n>@<commit>`` source is read through the code
   host; a card or message source can only be read by the steward itself,
@@ -39,7 +41,7 @@ from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import NotEnabled, NsError, Refused, UsageError, adapters, hashing, ledger, records
+from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hashing, ledger, records
 
 CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors")
 GUARD = timedelta(minutes=30)
@@ -121,10 +123,26 @@ def _scope_places(rules_: dict) -> set:
     return places
 
 
+def _base_branches(rules_: dict) -> dict:
+    """{repo: branch} from the factory's code host tools' options.base_branch (docs/adapters.md)."""
+    out = {}
+    for t in (rules_.get("tools") or {}).values():
+        if isinstance(t, dict) and t.get("role") == "code_host":
+            for repo, branch in ((t.get("options") or {}).get("base_branch") or {}).items():
+                out.setdefault(repo, branch)
+    return out
+
+
 def code_repos(ctx, ns) -> tuple[list, list]:
-    """([(repo, factory)], notes): each code repo once, with the first factory that uses it."""
-    repos, seen, notes = [], set(), []
+    """([{repo, factory, address, branch}], notes): every code repo of every factory with a code host.
+
+    ``address`` comes from nightshift.yaml ``repo_settings`` (None when the repo has no entry, which
+    the checks flag: an address is never guessed); ``branch`` is the factory's base branch for that
+    repo (its code host tool's ``options.base_branch``), or None for the repo's default branch. The
+    one lookup both the ``commits`` and the ``approvals`` checks use."""
+    repos, notes = [], []
     known = set(ns.get("repos") or [])
+    settings = ns.get("repo_settings") or {}
     for f in _factories(ctx, ns):
         try:
             r = rules(ctx, f)
@@ -136,11 +154,21 @@ def code_repos(ctx, ns) -> tuple[list, list]:
         mine = sorted(_scope_places(r) & known)
         if not mine:
             notes.append(f"{f}: declares a code host but no repo from nightshift.yaml is in its scope")
+        branches = _base_branches(r)
         for repo in mine:
-            if repo not in seen:
-                seen.add(repo)
-                repos.append((repo, f))
+            entry = settings.get(repo) if isinstance(settings.get(repo), dict) else {}
+            repos.append({"repo": repo, "factory": f, "address": entry.get("address") or None,
+                          "branch": branches.get(repo)})
     return repos, notes
+
+
+def _no_address(check: str, r: dict) -> dict:
+    return _flag(check, f"{r['repo']} has no address in nightshift.yaml repo_settings, so it wasn't read",
+                 f"factory {r['factory']}, repo {r['repo']}", r["factory"])
+
+
+def _branch_name(r: dict) -> str:
+    return f"{r['repo']}'s {r['branch']} branch" if r["branch"] else f"{r['repo']}'s default branch"
 
 
 MERGE_EVIDENCE = ("merge_sha", "object_id")
@@ -221,19 +249,31 @@ def check_commits(ctx, ns, since):
         return {"result": "skipped", "detail": "; ".join(notes) or "no factory declares a code host"}, [], {}
     shas = explained_shas(ctx.root)
     flags, read = [], []
-    for repo, factory in repos:
-        argv = ["commit-log", "--repo", repo] + (["--since", since] if since else [])
+    seen = set()
+    for r in repos:
+        repo, factory = r["repo"], r["factory"]
+        if not r["address"]:
+            if ("no-address", repo) not in seen:
+                seen.add(("no-address", repo))
+                flags.append(_no_address("commits", r))
+            continue
+        if (r["address"], r["branch"]) in seen:
+            continue
+        seen.add((r["address"], r["branch"]))
+        argv = ["commit-log", "--repo", r["address"]] + (["--branch", r["branch"]] if r["branch"] else []) \
+            + (["--since", since] if since else [])
         try:
             _, call = adapter(ctx, "code_host", factory)
             answer = call(argv)
             commits = answer.get("commits") or []
         except NotEnabled as exc:
-            notes.append(f"{repo}: can't read the commit log ({exc}); main isn't compared with the ledger")
+            notes.append(f"{repo}: can't read the commit log ({exc}); {_branch_name(r)} isn't compared with the ledger")
             continue
         except NsError as exc:
-            flags.append(_flag("commits", f"couldn't read {repo}'s commit log", f"{exc.name}: {exc}", factory))
+            flags.append(_flag("commits", f"couldn't read {repo}'s commit log"
+                                + (f" for {r['branch']}" if r["branch"] else ""), f"{exc.name}: {exc}", factory))
             continue
-        read.append(repo)
+        read.append(_branch_name(r))
         if answer.get("truncated"):
             notes.append(f"{repo}: the commit log was cut short, so the oldest commits since the last run weren't compared")
         for c in main_line(commits):
@@ -241,10 +281,10 @@ def check_commits(ctx, ns, since):
             if _known(sha, shas):
                 continue
             if len(c.get("parents") or []) >= 2:
-                flags.append(_flag("commits", f"merge on {repo}'s default branch with no ledger event",
+                flags.append(_flag("commits", f"merge on {_branch_name(r)} with no ledger event",
                                    f"commit {sha}", factory))
             elif "nightshift-run" in _trailers(c):
-                flags.append(_flag("commits", f"agent commit pushed straight to {repo}'s default branch",
+                flags.append(_flag("commits", f"agent commit pushed straight to {_branch_name(r)}",
                                    f"commit {sha}, run {_trailers(c)['nightshift-run']}", factory))
     if not read and not flags:
         return {"result": "skipped", "detail": "; ".join(notes)}, [], {}
@@ -252,20 +292,36 @@ def check_commits(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
-def _pr_merged_at(ctx, repos, pr, commit):
-    """True or False if a code host answered, None if none could."""
-    answered = None
-    for repo, factory in repos:
-        try:
-            _, call = adapter(ctx, "code_host", factory)
-            st = call(["pr-state", "--repo", repo, "--pr", str(pr)])
-        except NsError:
+def _pr_merged_at(ctx, repos, pr, commit) -> tuple[bool, list]:
+    """(merged, problems): does any of these repos show PR ``pr`` merged at ``commit``?
+
+    ``problems`` lists each code host call that failed; a failed call is never read as an answer.
+    A PR the repo doesn't have (not found) is an answer: not merged there."""
+    problems, asked = [], set()
+    for r in repos:
+        if r["address"] in asked:
             continue
-        answered = False
+        asked.add(r["address"])
+        try:
+            _, call = adapter(ctx, "code_host", r["factory"])
+            st = call(["pr-state", "--repo", r["address"], "--pr", str(pr)])
+        except NotFound:
+            continue  # an answer: no such PR in this repo
+        except NsError as exc:
+            problems.append(f"{r['address']}: {exc.name}: {exc}")
+            continue
         m = str(st.get("merge_sha") or "")
         if st.get("merged") and m and (m.startswith(commit) or commit.startswith(m)):
-            return True
-    return answered
+            return True, []
+    return False, problems
+
+
+def _approval_factory(ctx, e: dict):
+    """The approval's factory, else the factory of the request it answers."""
+    if e.get("factory"):
+        return e["factory"]
+    path = records.find_by_id(ctx.root, str(e.get("request") or "")) if e.get("request") else None
+    return (records.read(path)[0] or {}).get("factory") if path else None
 
 
 def check_approvals(ctx, ns, since, confirmed=()):
@@ -286,12 +342,26 @@ def check_approvals(ctx, ns, since, confirmed=()):
             flags.append(_flag("approvals", f"approval {eid} cites no checkable source", f"{e['path']}: {exc}", factory))
             continue
         if src["kind"] == "pr":
-            ok = _pr_merged_at(ctx, repos, src["pr"], src["commit"])
-            if ok is False:
+            # The PR is looked up only in the repos of the approval's own factory, by address.
+            factory = _approval_factory(ctx, e)
+            mine = [r for r in repos if r["factory"] == factory]
+            missing = [r for r in mine if not r["address"]]
+            if missing:
+                flags += [_no_address("approvals", r) for r in missing]
+                continue
+            if not mine:
+                flags.append(_flag("approvals", f"approval {eid} cites a PR, but its factory has no code repo",
+                                   f"{e['path']}: {e.get('source')}, factory {factory}", factory))
+                continue
+            merged, problems = _pr_merged_at(ctx, mine, src["pr"], src["commit"])
+            if merged:
+                continue
+            if problems:
+                flags.append(_flag("approvals", f"couldn't check approval {eid} on the code host",
+                                   f"{e['path']}: {e.get('source')}; " + "; ".join(problems), factory))
+            else:
                 flags.append(_flag("approvals", f"approval {eid} cites a merge the code host doesn't show",
                                    f"{e['path']}: {e.get('source')}", factory))
-            elif ok is None:
-                to_confirm.append({"event": eid, "source": e.get("source"), "path": e["path"]})
         elif src["kind"] in ("card", "message"):
             if eid not in confirmed:
                 to_confirm.append({"event": eid, "source": e.get("source"), "path": e["path"]})

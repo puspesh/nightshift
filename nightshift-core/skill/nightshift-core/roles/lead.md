@@ -82,7 +82,7 @@ Run it on every wake, in this order, and skip a step whose input hasn't changed 
   - `card`: copy the plan into `v<N>/` when you request approval, and never edit that copy. Request approval with `for: plan` and the hashes of `v<N>/design.md` and `v<N>/work-plan.md`.
 - At `approvals_waiting_max`, start no new plan that ends in an approval (actions.md, "Caps").
 - Once the plan is approved, or may start, create its tasks with `tasks from-plan`. Never type tasks in by hand, and keep status out of the plan files.
-- Splits and new versions follow [docs/plan-tasks.md](../../../docs/plan-tasks.md). Changing scope, acceptance checks or envelope is a new version that needs approval again (P7).
+- Splits and new versions follow `docs/plan-tasks.md` (shipped with the skill). Changing scope, acceptance checks or envelope is a new version that needs approval again (P7).
 - A type may let a one-task, S-size request carry a one-row plan inside the artifact it changes instead of plan files. The type's lead file says where; approving that artifact is then the only approval.
 
 ### Getting workers and reviewers

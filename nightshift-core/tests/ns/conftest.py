@@ -21,7 +21,9 @@ import nslib  # noqa: E402
 def effective_stub(monkeypatch):
     """A stand-in nslib.effective: policy_hash, and cli("effective") from a dict per factory."""
     configs = {}
+    from nslib import effective as real_effective
     mod = types.ModuleType("nslib.effective")
+    mod.__getattr__ = lambda name: getattr(real_effective, name)  # the rest stays real (PEP 562)
     mod.policy_hash = lambda root, factory=None: POLICY if factory is None else (
         nslib.hashing.digest(json.dumps(configs.get(factory, {}), sort_keys=True)))
 

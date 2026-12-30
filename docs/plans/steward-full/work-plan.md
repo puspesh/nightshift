@@ -1,6 +1,6 @@
 ---
 plan: steward-full
-version: 1
+version: 2
 ---
 
 # S11 Steward in full: work plan

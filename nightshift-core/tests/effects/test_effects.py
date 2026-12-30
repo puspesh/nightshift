@@ -419,3 +419,14 @@ def test_same_variable_can_change_again_under_a_new_request(project):
         return i
     change("dev-lead-20261230T090000Z-req1", HASH_A)
     assert change("dev-lead-20261230T100000Z-req2", HASH_B)  # the undo or a later change: its own key
+
+
+def test_reviewer_that_recovers_may_still_check(project, fake_adapter):
+    """Running recover only records what the search found; the actor stays the intent's writer."""
+    i = intent_merge(project, project.approval())["intent"]
+    fake_adapter.merge(42, "9f8e7d6")
+    project.run("reviewer", "recover", i)
+    with pytest.raises(Refused, match="carried out this effect"):
+        project.run("dev-lead", "check", i, "--result", "verified", "--set", "note=x")
+    out = project.run("reviewer", "check", i, "--result", "verified", "--set", "note=merge found")
+    assert events(project, "verified")[0]["id"] == out["event"]

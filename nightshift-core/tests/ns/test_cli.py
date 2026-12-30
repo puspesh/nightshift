@@ -123,3 +123,28 @@ def test_adapter_dispatch(monkeypatch, capsys, tmp_path, effective_stub):
     effective_stub["website"] = {"tools": {"tasks": {"role": "task_store", "adapter": "other"}}}
     code, out = run("tasks", "list", "--factory", "website")
     assert code == 9 and "'other' is not installed" in out["error"]["message"]
+
+
+def test_errors_name_paths_relative_to_the_root(run, ns_root):
+    """No error shows an absolute path: paths are relative to the nightshift root."""
+    rid = "orchestrator-20261230T101500Z-ab12"
+    (ns_root / "requests").mkdir(exist_ok=True)
+    (ns_root / "requests" / f"{rid}.md").write_text("---\nid: [unclosed\n---\n")
+    code, out = run("record", "show", rid)
+    assert code != 0 and not out["ok"]
+    text = json.dumps(out)
+    assert str(ns_root) not in text and str(ns_root.resolve()) not in text
+    assert f"requests/{rid}.md" in out["error"]["message"]
+
+
+def test_one_task_id_pattern():
+    """The task id pattern is read from schemas/records/common.json, by records and the task files adapter."""
+    from nslib import records
+    sys.path.insert(0, str(SCRIPTS.parents[2] / "adapters" / "task_store" / "files"))
+    try:
+        import adapter
+    finally:
+        sys.path.pop(0)
+    pattern = records.schema("common")["$defs"]["task_id"]["pattern"]
+    assert records.TASK_ID_RE.pattern == pattern
+    assert adapter.TASK_ID is records.TASK_ID_RE

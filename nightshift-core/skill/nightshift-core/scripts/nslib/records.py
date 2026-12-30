@@ -482,10 +482,6 @@ def rel(ctx, path) -> str:
     return Path(path).resolve().relative_to(Path(ctx.root).resolve()).as_posix()
 
 
-FACTORY_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")  # common.json factory_name
-NAME_RE = re.compile(r"^[a-z][a-z0-9_]*(-[a-z0-9_]+)*$")  # common.json name
-
-
 def check_name(value, what: str, pattern=None) -> str:
     """A factory, area or other name that becomes part of a path: refuse anything else (exit 2)."""
     pattern = pattern or (FACTORY_RE if what == "factory" else NAME_RE)
@@ -638,6 +634,16 @@ def schema(name: str, group: str = "records") -> dict:
         else:
             raise NotFound(f"no schema {group}/{name}.json")
     return _SCHEMAS[key]
+
+
+def common_pattern(name: str) -> "re.Pattern":
+    """A pattern from schemas/records/common.json, so each pattern is written once."""
+    return re.compile(schema("common")["$defs"][name]["pattern"])
+
+
+FACTORY_RE = common_pattern("factory_name")
+NAME_RE = common_pattern("name")
+TASK_ID_RE = common_pattern("task_id")
 
 
 def _matches(cond: dict, fields: dict) -> bool:
@@ -866,7 +872,7 @@ def write_record(ctx, kind, fields, body="", factory=None, lead_number=None) -> 
         if not rid:
             raise UsageError(f"{kind} needs its id in the fields")
     if kind == "task":
-        check_name(rid, "task id", re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*/v[0-9]+/T[0-9]+(\.[0-9]+)*$"))
+        check_name(rid, "task id", TASK_ID_RE)
     data = stamp(fields, ctx, rid)
     _check_fields(kind, sch_name, data)
 

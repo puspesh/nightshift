@@ -58,8 +58,8 @@ def _load_from_plan():
     return module
 
 STAGES = ("ready", "build", "review", "waiting", "done")
-TASK_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*/v[0-9]+/T[0-9]+(\.[0-9]+)*$")
-NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+TASK_ID = records.TASK_ID_RE  # one pattern, from schemas/records/common.json
+NAME = records.FACTORY_RE
 # Fields --set may not change: identity, the writer bookkeeping, and what has
 # its own option. done_when, touches and checks are frozen with the plan
 # version (P7); changing them is a new plan version.

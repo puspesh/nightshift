@@ -65,6 +65,30 @@ def test_package_holds_what_runs_without_a_repo(built):
     assert f'commit: "{SOURCE["commit"]}"' in (skill / "SOURCE.yaml").read_text()
 
 
+def test_package_holds_the_control_page_and_check_finds_it(built, tmp_path):
+    zpath, skill = built
+    page = package.CORE / "control-page"
+    want = sorted(p.relative_to(page).as_posix() for p in page.rglob("*") if p.is_file())
+    got = sorted(p.relative_to(skill / "control-page").as_posix() for p in (skill / "control-page").rglob("*") if p.is_file())
+    assert got == want and "samples/days.json" in got  # page, state module and every sample day, byte for byte
+    for rel in want:
+        assert (skill / "control-page" / rel).read_bytes() == (page / rel).read_bytes(), rel
+    files = package.read_package(zpath)
+    assert package.check_files(files) == []
+    for rel in package.CONTROL_PAGE:
+        broken = {k: v for k, v in files.items() if k != rel}
+        assert f"no {rel}: the control page is incomplete" in package.check_files(broken), rel
+    # --check on the zip reports a missing page file
+    bad = tmp_path / "bad.zip"
+    with zipfile.ZipFile(zpath) as src, zipfile.ZipFile(bad, "w") as dst:
+        for n in src.namelist():
+            if n != f"{package.NAME}/control-page/state.js":
+                dst.writestr(n, src.read(n))
+    out = subprocess.run([sys.executable, str(package.CORE / "tools" / "package.py"), "--check", str(bad)],
+                         capture_output=True, text=True)
+    assert out.returncode == 1 and "no control-page/state.js" in out.stdout
+
+
 def test_a_broken_link_stops_the_build():
     files = {"SKILL.md": b"---\nname: nightshift-core\ndescription: ok\n---\nSee [x](roles/none.md).\n",
              "VERSION": b"0.1.0\n", "CHANGELOG.md": b"## 0.1.0\n", "scripts/ns.py": b""}

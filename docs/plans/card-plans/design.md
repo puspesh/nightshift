@@ -49,15 +49,15 @@ decisions.md is copied for the record but not hashed: decisions logged while the
 
 ### Validator
 
-`rule_plan_home` gains the card case: `approved_by: card` needs `where: project_files`, and `path` must sit under `factories/{factory}/plans/`. (The merge case is already checked.)
+`rule_plan_home` gains the card case: `approved_by: card` needs `where: project_files`, and `path` must sit under `factories/{factory}/plans/`. (The merge case is already checked.) docs/config.md's `plan_home` example is changed to match.
 
 ### tasks from-plan
 
-It takes the frozen path (`--plan factories/F/plans/S/vN/work-plan.md`) like any other; the task ids are `<slug>/v<N>/T<n>` as docs/plan-tasks.md says. This plan only adds a test that a frozen card plan works, and that from-plan refuses a card plan whose `v<N>/` doesn't match an approval event (D1).
+It takes the frozen path (`--plan factories/F/plans/S/vN/work-plan.md`) like any other; the task ids are `<slug>/v<N>/T<n>` as docs/plan-tasks.md says. For a card plan that needs approval (D2: the factory's effective `mode` is `hands-on`, the plan's envelope table goes beyond the factory's envelope, or a `for: plan` request exists for its hashes), from-plan refuses it, exit 3, unless an approval event's hashes match `v<N>/`. A plan that may start without approval (automatic mode, inside the envelope, no request) needs no approval event: the frozen copy and the lead's logged start decision are its record (lead.md "When it may start without approval"). This plan adds tests for a frozen card plan in each case.
 
 ### Order with other running work
 
-Shared files: ns.py (S1 T2, S2 T4, S3 T3), validate.py (S3 T2), roles/orchestrator.md and replies.md (fixes T1, S1 T2, S2 T4, S3 T4), roles/lead.md (S1 T4, S3 T4), docs/cli.md and docs/formats.md (most plans). This plan's tasks on those files start only after the others' tasks on the same file are merged, and branch from the base branch after them.
+Shared files: docs/config.md (fixes T1), ns.py (S1 T2, S2 T4, S3 T3), validate.py (S3 T2), roles/orchestrator.md and replies.md (fixes T1, S1 T2, S2 T4, S3 T4), roles/lead.md (S1 T4, S3 T4), docs/cli.md and docs/formats.md (most plans). This plan's tasks on those files start only after the others' tasks on the same file are merged, and branch from the base branch after them.
 
 ## Effects
 
@@ -71,7 +71,7 @@ Frozen for version 1 (P7).
 2. `plan check` passes for unchanged frozen files and fails, naming the file, when design.md or work-plan.md in `v<N>/` changed; a change to decisions.md doesn't fail it. Tested.
 3. roles/orchestrator.md and replies.md say the orchestrator runs `plan check` before writing a plan card's approval, and asks again on a mismatch, written once.
 4. The validator refuses `approved_by: card` outside project files or outside `factories/{factory}/plans/`. Tested.
-5. `tasks from-plan` creates `<slug>/v<N>/T<n>` tasks from a frozen card plan, and refuses one with no approval event for its hashes (D1). Tested.
+5. `tasks from-plan` creates `<slug>/v<N>/T<n>` tasks from a frozen card plan; when the plan needs approval (D2) it refuses one with no approval event for its hashes, and when it may start without approval (automatic mode, inside the envelope, no request) it needs none. Tested: hands-on without approval (refused), hands-on with a matching approval, automatic inside the envelope (created), automatic beyond the envelope without approval (refused).
 6. docs/cli.md and docs/formats.md describe `plan freeze`, `plan check` and the frozen folder, in the PR that makes old text stale (type principle D2); `plan` no longer exits 9 for these two (it still does for `plan graph`).
 7. Generic: no vendor, tool or factory name; `secrets scan` and the genericity check pass.
 8. The whole suite passes (`python3 -m pytest -q` in nightshift-core/), output cited in each done report (type principle D5); an end-to-end test freezes a plan, approves it by a card answer, changes a frozen file and sees the approval refused.
@@ -88,4 +88,4 @@ P1, P3, P5, P6, P7, P8, P9, P10, P11, P12; the development type's principles D1 
 
 ## Open decisions
 
-None open. D1 is minor and settled.
+None open. D1 is superseded by D2 (minor, settled, after the drift check).

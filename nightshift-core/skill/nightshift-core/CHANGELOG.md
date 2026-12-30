@@ -4,6 +4,12 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Ending a factory and removing nightshift (plan factory-end v1)
+
+- `/factory <name> end` is a change like a pause (S3). The proposal records an end block on the card: every open task and the factory it goes to (or closed), the requests to withdraw, the pending checks the orchestrator takes over, the schedules and tool grants to switch off, outside to-dos for the owner, the docs to archive or hand to a role, and the announcements and agents to end. Applying it runs those steps in order, each safe to repeat (`change resume` finishes a stopped one), writes `final-report.md` and moves the folder to `archive/<name>-<date>/`. The validator refuses an end that leaves another factory's task waiting on what this one provides.
+- Temporary factories: `factory end-check NAME` says whether the definition's `ends_when` (a date, a goal's target, or all tasks done) is met, with evidence. The lead runs it at the start of each run and reports when it is met. The proposal runs it again itself, and an end whose condition is met applies at once as a tightening; any other end waits for the owner's card. The steward flags a condition that has been met for more than a day with no end change proposed.
+- `/factory remove` is one project change on one card: an end for every factory, every schedule switched off, the steward ended, and to-dos to undo the setup steps outside. `nightshift/` and the ledger stay as the record, and every schedule stays off until a later `/factory init` starts over.
+
 ### Announcements and freezes (plan announcements v2)
 
 - Announcements (S1): the orchestrator tells every agent, one factory or one role something for up to 30 days with `announce send`, and ends one early with `announce end`. Every agent reads and acks the ones for it at the start of each run (one ack file per thread). Urgent ones are resent after 15 minutes unacked, then flagged; the steward reports an urgent one still unacked after its resend, a chain renewed more than twice, and one for a factory that no longer exists. A parent agent puts the active ones into its subagents' prompts. Rules in actions.md, "announce"; records in docs/formats.md, "Announcements".

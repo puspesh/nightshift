@@ -19,8 +19,8 @@ field names. It compares the effective rules before and after the change:
 | replace  | (never)                      | any change                 |
 
 Changes that are not a field diff are decided here, by this list:
-a pause, or a trigger switched off (tighter, unless it is an alert, a
-safety check); an edit to principles.md, a rule or a context doc, or
+a pause, or a trigger switched off (tighter, unless the schema marks it
+a safety check with x-safety, as it does an alert trigger); an edit to principles.md, a rule or a context doc, or
 to a type's role files or principle pack (looser); a new factory or a new
 effect type (looser); an effect entry's checks (by its own x-merge, so an
 extra check is tighter); anything else in an effect entry, such as a new
@@ -152,9 +152,10 @@ def compare(before, after, node, base, path: str, d: Diff, as_object: bool = Fal
     d.looser(path, "replace" if rule == "replace" else "no-rule")
 
 
-# Switching an entry off removes work, so it tightens, unless the entry is a safety
-# check: an alert trigger is how incidents are found, so switching it off loosens.
-SAFETY_KINDS = ("alert",)
+def _is_safety(entry: dict, items: dict) -> bool:
+    """Is this entry a safety check? The items schema says which by field value (x-safety)."""
+    marks = items.get("x-safety") or {}
+    return any(entry.get(field) in values for field, values in marks.items())
 
 
 def _switched_off(before, after, node, base) -> bool:
@@ -178,7 +179,7 @@ def _switched_off(before, after, node, base) -> bool:
         rest_a = {k: v for k, v in a.items() if k != "enabled"}
         if _key(rest_b) != _key(rest_a) or b.get("enabled", True) is False or a.get("enabled") is not False:
             return False
-        if a.get("kind") in SAFETY_KINDS:
+        if _is_safety(a, items):  # switching a safety check off loosens
             return False
         changed = True
     return changed

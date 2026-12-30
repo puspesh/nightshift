@@ -401,7 +401,7 @@
       }
     },
     "triggers": {
-      "description": "What starts work. Any change is a loosening, except switching one off.",
+      "description": "What starts work. Any change is a loosening, except switching one off, unless x-safety marks it a safety check (an alert trigger is how incidents are found).",
       "type": "array",
       "x-merge": "replace",
       "items": {
@@ -410,6 +410,11 @@
           "kind"
         ],
         "additionalProperties": false,
+        "x-safety": {
+          "kind": [
+            "alert"
+          ]
+        },
         "properties": {
           "kind": {
             "enum": [

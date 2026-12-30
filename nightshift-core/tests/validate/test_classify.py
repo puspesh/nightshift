@@ -221,3 +221,16 @@ def test_cli(root):
     assert out["class"] == "tighten" and out["reasons"]
     with pytest.raises(UsageError):
         cli(["classify"], {"root": root})
+
+
+def test_safety_entries_come_from_the_schema_annotation():
+    """Which switched-off entries loosen is read from x-safety on the items schema, not from code."""
+    from pathlib import Path
+
+    from nslib import classify, effective as eff
+    items = eff.schemas()[eff.BASE + "schemas/config/definition.schema.json"]["$defs"]["triggers"]["items"]
+    assert items["x-safety"] == {"kind": ["alert"]}
+    assert classify._is_safety({"kind": "alert"}, items)
+    assert not classify._is_safety({"kind": "schedule"}, items)
+    assert classify._is_safety({"kind": "schedule"}, {"x-safety": {"kind": ["schedule"]}})
+    assert "alert" not in Path(classify.__file__).read_text().split('"""', 2)[2]  # no kind named in the code

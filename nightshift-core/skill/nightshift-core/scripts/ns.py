@@ -36,6 +36,7 @@ TABLE = {
     "ledger": "nslib.ledger",
     "number": "nslib.numbers",
     "status": "nslib.status",
+    "status publish": "nslib.page",
     "agents": "nslib.status:agents_cli",
     "effect": "nslib.effects",
     "config effective": "nslib.effective",

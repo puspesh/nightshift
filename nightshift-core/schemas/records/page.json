@@ -68,6 +68,13 @@
           }
         }
       }
+    },
+    "artifact_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+      "description": "An artifact id: letters, digits, '.', '_', ':' and '-', starting with a letter or digit."
     }
   },
   "properties": {
@@ -1177,19 +1184,34 @@
         "artifact": {
           "anyOf": [
             {
-              "type": "string",
-              "minLength": 1
+              "$ref": "#/$defs/artifact_id"
             },
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The page's artifact id, set by status publish."
+        },
+        "recorded_at": {
+          "$ref": "common.json#/$defs/timestamp",
+          "description": "When status publish wrote the id (absent before the first publish)."
+        },
+        "replaced": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/artifact_id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The id that status publish --replace replaced, or null."
         }
       },
       "required": [
         "artifact"
       ],
-      "description": "The page's own artifact id, once the orchestrator has published it; null before."
+      "description": "The page's own artifact id, once the orchestrator has recorded it with status publish; null before. recorded_at and replaced show when it was set and what it replaced; status rebuild keeps all three."
     }
   },
   "required": [

@@ -27,7 +27,7 @@ Shared types are defined once in `schemas/records/common.json` and referenced fr
 - **typed numbers**: `R-<n>` for requests and to-dos. `L-` (doc edits) and `P-` (releases) come with stage 2. A number is given once, in an `asked` ledger event, and never reused. The number lives in that event, never in the request file.
 - **task id**: `<slug>/v<N>/T<n>`, with `.n` for a split (`pricing-toggle/v2/T3.1`). The slug is lower-case letters, digits and single hyphens. Where a task id is a file name, each `/` becomes `__`: `tasks/pricing-toggle__v2__T3.1.md`.
 - **role kind**: the generic role a named role is: `orchestrator`, `steward`, `validator`, `triage`, `lead`, `worker` or `reviewer`. It is stored in a field called `kind` (in `agents.json`, role files and briefs). A factory may call its lead `editor`; it is still `kind: lead`. Rules key on the role kind, never on the role's name.
-- **source**: something anyone can open again to check a claim: a decision card id, a chat message id, a PR number with a commit, an earlier ledger event, or a project file.
+- **source**: something anyone can open again to check a claim: a decision card id, a chat message id, a PR number with a commit, an earlier ledger event, a project file, or a `url` for something read outside, such as a live page or post.
 - **short**: a one-line label of about 28 characters (at most 40) for lists, written by whoever writes the record.
 - **owner**: the person the project belongs to. Enum values say `owner`, not a name, so the formats work for any project. The spec's event for a step the owner does by hand is `done-by-owner` here.
 
@@ -92,7 +92,7 @@ All steps of one effect share its `effect_id`, which is the id of its `intent` e
 
 ## Checking a record
 
-Every schema carries at least one filled example under `examples` (the ledger event and the brief have two: an auto-policy intent, and a lead brief). To check the schemas and their examples, with the `jsonschema` package (a development dependency, not one `ns.py` needs):
+Every schema carries at least one filled example under `examples` (the ledger event has three, adding an auto-policy intent and a check that cites a live page; the brief has two, adding a lead brief). To check the schemas and their examples, with the `jsonschema` package (a development dependency, not one `ns.py` needs):
 
 ```python
 import glob, json

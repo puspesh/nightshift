@@ -364,6 +364,29 @@
       "effect_key": "pr-57-3c4d5e6",
       "effect_id": "docs-lead-20261230T150110Z-u7v8",
       "auto_policy": "7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T18:40:00+08:00",
+      "id": "content-reviewer-20261230T104000Z-w3e4",
+      "kind": "verified",
+      "role": "content-reviewer",
+      "factory": "content",
+      "source": {
+        "kind": "url",
+        "url": "https://social.example.com/example-brand/posts/1234"
+      },
+      "hash": "2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c",
+      "policy_hash": "8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c",
+      "effect_type": "publish_post",
+      "effect_key": "post-launch-1",
+      "effect_id": "content-lead-20261230T090000Z-p5q6",
+      "checker": "content-reviewer",
+      "evidence": {
+        "url": "https://social.example.com/example-brand/posts/1234",
+        "status_code": 200,
+        "note": "read signed out"
+      }
     }
   ]
 }

@@ -13,12 +13,12 @@ import json
 import pytest
 
 import ns
-from nslib import ids, ledger, records
+from nslib import Refused, ids, ledger, plans, records
 from taskstore_support import NOW, agent, write_agents
 
 FACTORY = "acme"
 SLUG = "launch-post"
-ENVELOPE = {"threads_at_once": 2, "threads_per_day": 4, "review_rounds": 2, "deadline": "8h"}
+ENVELOPE = {"threads_at_once": 2, "threads_per_day": 4, "review_rounds": 2, "deadline": "8h", "largest_plan": "M"}
 TYPE = {
     "type": "texttype", "version": "0.1.0", "skill_major": 0, "description": "A made-up type for tests.",
     "services": {"required": ["task_store"], "optional": []}, "lifetime": "always-on",
@@ -32,15 +32,15 @@ ROWS = ("| T1 | Draft the post | build | posts/launch.md | | post reads well | S
         "| T2 | Review the post | review | | T1 | reviewer passes | S |\n")
 
 
-def work_plan(envelope="| 2 | 3 | 2 | 6h |"):
+def work_plan(envelope="| 2 | 3 | 2 | 6h |", rows=ROWS):
     return (f"---\nplan: {SLUG}\nversion: 1\n---\n\n# Work plan\n\n## Tasks\n\n"
-            "| id | title | kind | touches | depends | checks | size |\n|---|---|---|---|---|---|---|\n" + ROWS
+            "| id | title | kind | touches | depends | checks | size |\n|---|---|---|---|---|---|---|\n" + rows
             + "\n## Envelope\n\n| threads_at_once | threads_in_total | review_rounds | deadline |\n|---|---|---|---|\n"
             + envelope + "\n")
 
 
 class Project:
-    def __init__(self, root, capsys, mode, envelope_row):
+    def __init__(self, root, capsys, mode, envelope_row, rows=ROWS):
         self.root, self.capsys = root, capsys
         (root / "nightshift.yaml").write_text(records.dump_yaml({
             "skill": "nightshift-core 0.1", "time_zone": "UTC", "services": {"task_store": "files"},
@@ -54,7 +54,7 @@ class Project:
         self.draft = root / "factories" / FACTORY / "plans" / SLUG
         self.draft.mkdir(parents=True)
         (self.draft / "design.md").write_text(f"---\nplan: {SLUG}\nversion: 1\nfactory: {FACTORY}\n---\n\n# Plan\n")
-        (self.draft / "work-plan.md").write_text(work_plan(envelope_row))
+        (self.draft / "work-plan.md").write_text(work_plan(envelope_row, rows))
         (self.draft / "decisions.md").write_text("# Decisions\n")
         code, out = self.run("plan", "freeze", "--factory", FACTORY, "--slug", SLUG, "--lead-number", "1")
         assert code == 0, out
@@ -88,7 +88,7 @@ class Project:
 
 @pytest.fixture
 def make(ns_root, capsys):
-    return lambda mode="hands-on", envelope="| 2 | 3 | 2 | 6h |": Project(ns_root, capsys, mode, envelope)
+    return lambda mode="hands-on", envelope="| 2 | 3 | 2 | 6h |", rows=ROWS: Project(ns_root, capsys, mode, envelope, rows)
 
 
 # The four cases in design.md
@@ -187,3 +187,52 @@ def test_a_plan_outside_the_plans_folder_is_not_gated(make, tmp_path):
     (other / "work-plan.md").write_text(work_plan())
     code, out = p.from_plan(plan=other / "work-plan.md")
     assert code == 0 and "approval_needed" not in out
+
+
+def test_a_task_larger_than_largest_plan_needs_approval(make):
+    rows = ROWS.replace("| posts/launch.md | | post reads well | S |", "| posts/launch.md | | post reads well | L |")
+    p = make("automatic", rows=rows)
+    code, out = p.from_plan()
+    assert code == 3 and any("size L is over the factory's largest_plan M" in r for r in out["approval_needed"])
+    p.approve()
+    assert p.from_plan()[0] == 0
+
+
+def test_a_task_at_largest_plan_needs_none(make):
+    p = make("automatic", rows=ROWS.replace("| post reads well | S |", "| post reads well | M |"))
+    assert p.from_plan()[0] == 0
+
+
+# The gate is the core's (nslib.plans), not the adapter's
+
+def test_the_gate_runs_without_any_task_store(make):
+    """Called on its own, with only the project files: no adapter, no store."""
+    p = make("hands-on")
+    (p.root / "nightshift.yaml").write_text(records.dump_yaml({"factories": [FACTORY]}))  # no task store chosen
+    frozen = p.draft / "v1" / "work-plan.md"
+    rows = [{"id": "T1", "size": "S"}]
+    with pytest.raises(Refused):
+        plans.card_plan_gate(p.root, FACTORY, frozen, SLUG, 1, rows)
+    eid = p.approve()
+    assert plans.card_plan_gate(p.root, FACTORY, frozen, SLUG, 1, rows)["approval"] == eid
+    assert plans.card_plan_gate(None, FACTORY, frozen, SLUG, 1, rows)["approval"] == eid  # root found from the path
+
+
+def test_from_plan_with_a_store_that_has_no_root_still_runs_the_gate(make):
+    """Another task store's object need not carry a root: the gate finds it from the plan's path."""
+    from taskstore_support import ADAPTER_DIR
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("t2_from_plan", ADAPTER_DIR / "from_plan.py")
+    fp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fp)
+
+    class BareStore:  # only the operations from-plan is built on, and no root
+        def list(self, factory):
+            return []
+
+        def create(self, *a, **k):
+            raise AssertionError("nothing may be created before the gate passes")
+
+    p = make("hands-on")
+    with pytest.raises(Refused, match="needs the owner's approval"):
+        fp.from_plan(BareStore(), FACTORY, str(p.draft / "v1" / "work-plan.md"), SLUG, 1, 1)

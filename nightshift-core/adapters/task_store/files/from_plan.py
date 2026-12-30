@@ -277,8 +277,8 @@ def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_numb
         err.result = {"findings": findings}
         raise err
 
-    root = getattr(store, "root", None)
-    gate = card_plan_gate(root, factory, path, slug, version) if root is not None else None
+    from nslib import plans  # the D2 gate is the core's, so every task store's from-plan runs the same one
+    gate = plans.card_plan_gate(getattr(store, "root", None), factory, path, slug, version, rows)
 
     plan_ref = path.as_posix()
     want = {r["id"]: _row_fields(r, slug, version, plan_ref) for r in rows}
@@ -355,115 +355,6 @@ def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_numb
     if earlier:
         result["compared_with"] = f"v{max(earlier)}"
     return result
-
-
-# --------------------------------------------------------------------------
-# Plans approved on a card (docs/plans card-plans, decision D2)
-# --------------------------------------------------------------------------
-
-ENVELOPE_HEADER = ["threads_at_once", "threads_in_total", "review_rounds", "deadline"]
-DURATION = re.compile(r"^([0-9]+)(m|h|d)$")
-MINUTES = {"m": 1, "h": 60, "d": 24 * 60}
-
-
-def _minutes(value) -> int | None:
-    m = DURATION.match(str(value or "").strip())
-    return int(m.group(1)) * MINUTES[m.group(2)] if m else None
-
-
-def read_envelope(text: str) -> dict | None:
-    """The plan's own envelope: the first row under ``## Envelope``, or None if there is none."""
-    lines = text.replace("\r\n", "\n").split("\n")
-    inside = False
-    for i, line in enumerate(lines):
-        if re.match(r"^##\s", line):
-            inside = line.strip() == "## Envelope"
-            continue
-        if inside and line.strip().startswith("|") and _cells(line) == ENVELOPE_HEADER:
-            if i + 2 < len(lines) and lines[i + 2].strip().startswith("|"):
-                return dict(zip(ENVELOPE_HEADER, _cells(lines[i + 2]) + [""] * len(ENVELOPE_HEADER)))
-            return None
-    return None
-
-
-def beyond_envelope(plan_env: dict | None, factory_env: dict) -> list[str]:
-    """What in the plan's envelope goes beyond the factory's. A missing table or an unreadable cell
-    counts as beyond: a plan that doesn't show it fits asks the owner."""
-    if plan_env is None:
-        return ["the plan has no envelope table"]
-    out = []
-    pairs = (("threads_at_once", "threads_at_once"), ("threads_in_total", "threads_per_day"),
-             ("review_rounds", "review_rounds"))
-    for mine, theirs in pairs:
-        cell = plan_env.get(mine, "").strip()
-        if not cell.isdigit():
-            out.append(f"envelope {mine} {cell!r} isn't a whole number")
-        elif isinstance(factory_env.get(theirs), int) and int(cell) > factory_env[theirs]:
-            out.append(f"envelope {mine} {cell} is over the factory's {theirs} {factory_env[theirs]}")
-    plan_mins = _minutes(plan_env.get("deadline"))
-    if plan_mins is None:
-        out.append(f"envelope deadline {plan_env.get('deadline', '')!r} isn't a duration (30m, 4h, 7d)")
-    elif _minutes(factory_env.get("deadline")) is not None and plan_mins > _minutes(factory_env["deadline"]):
-        out.append(f"envelope deadline {plan_env['deadline']} is over the factory's {factory_env['deadline']}")
-    return out
-
-
-def _plan_hashes(entries) -> dict:
-    return {h.get("effect"): h.get("hash") for h in entries or [] if isinstance(h, dict)}
-
-
-def card_plan_gate(root, factory: str, path: Path, slug: str, version: int) -> dict | None:
-    """For a plan in the factory's own plans folder (a plan approved on a card), refuse what may not start.
-
-    None when the plan file isn't in ``factories/<factory>/plans/``: a plan approved by merge.
-    Otherwise the plan must be the frozen ``<slug>/v<version>/work-plan.md`` (``plan freeze``), and it
-    needs an owner's approval event whose hashes match the frozen files when (D2) the factory's
-    effective mode isn't ``automatic``, the plan's envelope goes beyond the factory's, or a
-    ``for: plan`` request was filed for this plan version. Result fields: ``approval_needed``
-    (the reasons, [] when it may start without approval) and ``approval`` (the event's id, or None).
-    """
-    from nslib import effective, ledger, plans, records
-
-    root = Path(root)
-    base = (root / "factories" / factory / "plans").resolve()
-    try:
-        rel = path.resolve().relative_to(base)
-    except ValueError:
-        return None
-    if rel.parts != (slug, f"v{version}", "work-plan.md"):
-        raise Refused(f"a plan in the factory's plans folder starts only from its frozen copy, "
-                      f"{slug}/v{version}/work-plan.md (plan freeze), not {rel.as_posix()}")
-    now = _plan_hashes(plans.file_hashes(path.parent))
-
-    try:
-        rules, _ = effective.effective(root, factory)
-    except NotFound:
-        rules = {}
-    reasons = []
-    if rules.get("mode") != "automatic":
-        reasons.append(f"the factory's mode is {rules.get('mode') or 'unset'}, not automatic")
-    envelope = rules.get("envelope") if isinstance(rules.get("envelope"), dict) else {}
-    reasons += beyond_envelope(read_envelope(path.read_text(encoding="utf-8")), envelope)
-    plan_ref = f"{slug}/v{version}"
-    for req in sorted((root / "requests").glob("*.md")) if (root / "requests").is_dir() else []:
-        fields, _ = records.read(req)
-        if fields.get("for") != "plan" or fields.get("factory") not in (None, factory):
-            continue
-        if fields.get("plan") == plan_ref or (fields.get("plan") is None and _plan_hashes(fields.get("hashes")) == now):
-            reasons.append(f"request {fields.get('id')} asks the owner to approve {plan_ref}")
-            break
-    if not reasons:
-        return {"approval_needed": [], "approval": None}
-
-    for ev in reversed(ledger.events(root, kind="approval", factory=factory)):
-        if ev.get("for") == "plan" and ev.get("approved_by") == "owner":
-            got = _plan_hashes(ev.get("hashes"))
-            if all(got.get(k) == h for k, h in now.items()):
-                return {"approval_needed": reasons, "approval": ev.get("id")}
-    err = Refused(f"{plan_ref} needs the owner's approval ({'; '.join(reasons)}), and no approval event "
-                  f"matches the hashes of its frozen files; nothing created")
-    err.result = {"approval_needed": reasons, "hashes": [{"effect": k, "hash": h} for k, h in now.items()]}
-    raise err
 
 
 def _carry(store, factory, old, fields, lead_number, pause=None):

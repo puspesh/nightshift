@@ -23,7 +23,9 @@ the last 7 days; ``finished_24h`` counts those that left in the last 24 hours.
 Limits come from the effective ``stage_wait_limits`` (the schema's defaults,
 then nightshift.yaml, then the factory's own rules on top). Only the
 orchestrator writes the file (status/ has one writer); wiring into ns.py and
-``status rebuild`` is separate.
+``status rebuild`` is separate. In the all-factories view every item is judged
+against its own factory's limit, so its state is the worst of any factory and
+its ``limit`` is null.
 """
 
 from __future__ import annotations
@@ -132,7 +134,7 @@ class Collect:
     def __init__(self):
         self.now = {s: [] for s in STAGES}
         self.left = {s: [] for s in STAGES}
-        self.failed = []  # factories with an effect whose latest check failed in the last 24 hours
+        self.failed = []  # factories with an effect whose latest check failed or was unverifiable in 24 hours
 
     def item(self, stage, factory, since, blocked=False):
         self.now[stage].append((factory, since, bool(blocked)))
@@ -231,56 +233,68 @@ def _live(c, root, clock):
             c.item("live", d.get("factory"), at)
         elif kind == "verified":
             c.leave("live", d.get("factory"), at, _t(check.get("written_at")))
-        elif kind == "failed" and clock - _t(check.get("written_at")) <= DAY:
-            c.failed.append(d.get("factory"))
+        elif kind in ("failed", "unverifiable") and clock - _t(check.get("written_at")) <= DAY:
+            c.failed.append(d.get("factory"))  # a check that failed or can't be done needs a look
 
 
 # --------------------------------------------------------------------------
 # Stage numbers, state and bottleneck
+#
+# Every item is judged against its own factory's limit (a project-level item
+# against the defaults), so the all-factories view shows the worst state of
+# any factory and the bottleneck with the largest ratio over its limit. Its
+# `limit` is null, since the factories' limits can differ.
 
 
-def _stage(stage, items, left, limit, clock, failed):
+def _state(stage, items, limit_of, clock, failed):
+    """(state, the largest wait/limit ratio of any item, or None)."""
+    if stage == "live":
+        return ("red" if failed or any(b for _, _, b in items) else "green"), None
+    ratios = [(clock - since).total_seconds() / limit_of(f)
+              for f, since, _ in items if since and limit_of(f) and stage != "in"]
+    worst = max(ratios) if ratios else None
+    if any(b for _, _, b in items) or (worst is not None and worst > 1):
+        return "red", worst
+    if worst is not None and worst >= 0.6:
+        return "amber", worst
+    return "green", worst
+
+
+def _stage(stage, items, left, limit, limit_of, clock, failed):
     waits = [int((clock - since).total_seconds()) for _, since, _ in items if since and stage != "in"]
     blocked = [int((clock - since).total_seconds()) for _, since, b in items if b and since]
     week = [spent for _, at, spent in left if clock - at <= WEEK]
-    oldest = max(waits) if waits else None
-    if stage == "live":
-        limit = None
-        state = "red" if failed or any(b for _, _, b in items) else "green"
-    elif any(b for _, _, b in items) or (limit and oldest is not None and oldest > limit):
-        state = "red"
-    elif limit and oldest is not None and oldest >= 0.6 * limit:
-        state = "amber"
-    else:
-        state = "green"
+    state, worst = _state(stage, items, limit_of, clock, failed)
     return {
         "count": len(items),
-        "oldest_wait": oldest,
+        "oldest_wait": max(waits) if waits else None,
         "blocked": sum(1 for _, _, b in items if b),
         "oldest_blocked_wait": max(blocked) if blocked else None,
-        "limit": limit,
+        "limit": None if stage == "live" else limit,
         "median": int(median(week)) if week else None,
         "finished_24h": (len(items) if stage == "in" else sum(1 for _, at, _ in left if clock - at <= DAY)),
         "state": state,
-    }
+    }, worst
 
 
-def bottleneck(stages: dict) -> str | None:
+def bottleneck(stages: dict, ratios: dict) -> str | None:
     """A blocked stage first (the oldest blocked wait wins), else the stage furthest over its limit."""
     blocked = [(s["oldest_blocked_wait"] or 0, k) for k, s in stages.items() if k != "live" and s["blocked"]]
     if blocked:
         return max(blocked)[1]
-    over = [(s["oldest_wait"] / s["limit"], k) for k, s in stages.items()
-            if k != "live" and s["limit"] and s["oldest_wait"] is not None and s["oldest_wait"] > s["limit"]]
+    over = [(r, k) for k, r in ratios.items() if k != "live" and r is not None and r > 1]
     return max(over)[1] if over else None
 
 
-def _view(c, clock, limits, factory=None):
+def _view(c, clock, limit_of, factory=None):
     keep = (lambda f: True) if factory is None else (lambda f: f == factory)
-    stages = {s: _stage(s, [i for i in c.now[s] if keep(i[0])], [x for x in c.left[s] if keep(x[0])],
-                        limits.get(s), clock, any(keep(f) for f in c.failed))
-              for s in STAGES}
-    return {"stages": stages, "bottleneck": bottleneck(stages)}
+    stages, ratios = {}, {}
+    for s in STAGES:
+        limit = limit_of(factory).get(s) if factory is not None else None
+        stages[s], ratios[s] = _stage(
+            s, [i for i in c.now[s] if keep(i[0])], [x for x in c.left[s] if keep(x[0])], limit,
+            lambda f, s=s: limit_of(f).get(s), clock, any(keep(f) for f in c.failed))
+    return {"stages": stages, "bottleneck": bottleneck(stages, ratios)}
 
 
 def build(ctx) -> dict:
@@ -293,8 +307,13 @@ def build(ctx) -> dict:
     _waiting(c, root)
     _live(c, root, clock)
     defaults = default_limits(root)
-    out = _view(c, clock, defaults)
-    out["factories"] = {f: _view(c, clock, factory_limits(root, f, defaults), f) for f in names}
+    limits = {f: factory_limits(root, f, defaults) for f in names}
+
+    def limit_of(f):
+        return limits.get(f, defaults)
+
+    out = _view(c, clock, limit_of)
+    out["factories"] = {f: _view(c, clock, limit_of, f) for f in names}
     return out
 
 

@@ -170,6 +170,15 @@ def test_live_counts_effects_waiting_for_a_check_and_verified_ones(p):
     assert stage(p, "live")["state"] == "red"
 
 
+def test_live_is_red_for_an_unverifiable_check(p):
+    fx = dict(effect_type="merge_code_pr", effect_key="k")
+    a = p.event("intent", ago(200), effect_id="e1", **fx)
+    p.event("done", ago(60), effect_id=a, evidence={"note": "n"}, **fx)
+    p.event("unverifiable", ago(10), effect_id=a, checker="reviewer", evidence={"note": "n"}, **fx)
+    s = stage(p, "live")
+    assert s["state"] == "red" and s["count"] == 0  # needs a look, though nothing waits on a check
+
+
 # --------------------------------------------------------------------------
 # Check 3: state, bottleneck and limits
 
@@ -177,7 +186,7 @@ def test_live_counts_effects_waiting_for_a_check_and_verified_ones(p):
 def test_state_thresholds(p):
     p.status(tasks=[task("a/v1/T1", "review", ago(19))])  # dev's own review limit: 30m
     assert stage(p, "review", "dev")["state"] == "amber"  # 19 of 30 minutes is over 60%
-    assert stage(p, "review")["state"] == "green"  # against the 2h default, 19 min is under 60%
+    assert stage(p, "review")["state"] == "amber"  # the total judges each item by its own factory's limit
     p.status(tasks=[task("a/v1/T1", "review", ago(31))])
     assert stage(p, "review", "dev")["state"] == "red"
 
@@ -187,7 +196,38 @@ def test_limits_come_from_the_effective_rules(p):
     assert lim == {"in": 300, "triage": 300, "queue": 3600, "plan": 14400, "build": 3 * 3600,
                    "review": 30 * 60, "waiting_on_owner": 14400, "live": None}
     top = {k: s["limit"] for k, s in flow.build(p.ctx())["stages"].items()}
-    assert top["queue"] == 3600 and top["build"] == 14400 and top["review"] == 7200  # nightshift.yaml, defaults
+    assert set(top.values()) == {None}  # factories' limits can differ, so the total shows none
+    assert flow.default_limits(p.root)["queue"] == 3600  # nightshift.yaml over the schema's default
+    assert flow.default_limits(p.root)["review"] == 7200
+
+
+def test_the_total_judges_each_item_by_its_own_factory(ns_root):
+    p = Project(ns_root, factories=("dev", "web"))
+    (p.root / "factories/web/factory.yaml").write_text("factory: web\n")  # web keeps the 2h review default
+    p.status(factory="dev", tasks=[task("a/v1/T1", "review", ago(40))])  # 40 of dev's 30 min: red
+    p.status(factory="web", tasks=[task("b/v1/T1", "review", ago(90))])  # 90 of 120 min: amber
+    data = flow.build(p.ctx())
+    assert data["factories"]["dev"]["stages"]["review"]["state"] == "red"
+    assert data["factories"]["web"]["stages"]["review"]["state"] == "amber"
+    assert data["stages"]["review"]["state"] == "red"  # the worst of the factories
+    assert data["stages"]["review"]["oldest_wait"] == 90 * 60  # still the oldest item overall
+    assert data["bottleneck"] == "review" and data["factories"]["web"]["bottleneck"] is None
+
+
+def test_the_total_bottleneck_is_the_largest_ratio_over_its_own_limit(ns_root):
+    p = Project(ns_root, factories=("dev", "web"))
+    (p.root / "factories/web/factory.yaml").write_text("factory: web\n")
+    p.status(factory="dev", tasks=[task("a/v1/T1", "review", ago(45))])  # 45 of 30 min: 1.5
+    p.status(factory="web", tasks=[task("b/v1/T1", "build", ago(5 * 60))])  # 300 of 180 min: 1.67
+    assert flow.build(p.ctx())["bottleneck"] == "build"
+    p.status(factory="web", tasks=[task("b/v1/T1", "build", ago(4 * 60))])  # 240 of 180 min: 1.33
+    assert flow.build(p.ctx())["bottleneck"] == "review"
+
+
+def test_a_project_level_item_is_judged_by_the_defaults(p):
+    p.waiting([{"number": "R-5", "request": "y", "kind": "question", "factory": None, "short": "s",
+                "since": ago(3 * 60), "unblocks": []}])  # 3 of 4 hours: amber
+    assert stage(p, "waiting_on_owner")["state"] == "amber"
 
 
 def test_bottleneck_blocked_first_then_furthest_over(p):

@@ -52,7 +52,7 @@ TABLE = {
     "setup": "nslib.setup_todos",
     "steward": "nslib.steward",
     "index": "nslib.index",
-    "announce": "stage2",
+    "announce": "nslib.announce",
     "flow": "stage2",
     "releases": "stage2",
     "report": "stage2",

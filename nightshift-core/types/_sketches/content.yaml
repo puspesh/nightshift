@@ -25,9 +25,11 @@ type:
     approved_by: card
   principle_pack: principles.md
   registry: registry.yaml
-  # No setup block: a to-do for a connector (sign in to the design tool) can't be
-  # declared yet, because setup keys are service:<role> or trigger:<kind> only.
-  # See docs/genericity-check.md, gap 1.
+  setup:
+    tool:design:
+      - id: design-sign-in
+        text: "Sign in to the design tool once, from a factory thread."
+        done_check: "A worker opened a design through the tool."
   scope:
     drive: ["Content/**"]
     design: ["Content/**"]

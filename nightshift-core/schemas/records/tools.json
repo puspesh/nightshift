@@ -22,6 +22,13 @@
             "type": "string",
             "pattern": "^(connector:)?[a-z][a-z0-9_]*(-[a-z0-9_]+)*$"
           },
+          "used_by": {
+            "description": "The factory tool names behind which it is used, as <factory>:<tool name>.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "role": {
             "type": "string",
             "description": "The service role it serves, e.g. code_host, task_store."

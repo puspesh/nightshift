@@ -161,9 +161,11 @@ def test_scenario_6_hand_off_between_factories(project):
 def test_scenario_22_one_to_do_per_tool(project):
     """A connector's sign-in expires: its state is recorded under the tool's name, with no adapter involved."""
     S.ok(project, "orchestrator", "status", "rebuild", "--only", "tools")
-    S.ok(project, "orchestrator", "status", "tool-result", "design", "--error", "auth: sign-in expired")
+    S.ok(project, "orchestrator", "status", "tool-result", "design", "--factory", "content",
+         "--error", "auth: sign-in expired")
     tools = json.loads((project / "status" / "tools.json").read_text())["tools"]
-    design = next(t for t in tools if t["name"] == "design")
+    design = next(t for t in tools if t["name"] == "connector:design_tool")
+    assert design["used_by"] == ["content:design"]
     assert design["last_error"] == "auth: sign-in expired"
 
 
@@ -192,7 +194,6 @@ def test_steward_skips_the_commit_check_for_a_factory_with_no_code_host(project)
 # --- gaps (docs/genericity-check.md) ----------------------------------------------
 
 
-@pytest.mark.xfail(reason="gap 1: setup to-dos can't be declared for a connector")
 def test_gap_1_setup_to_do_for_a_connector():
     t = S.sketch("content")["type"]
     t["setup"] = {"tool:design": [{"id": "sign-in", "text": "Sign in to the design tool.",
@@ -200,7 +201,6 @@ def test_gap_1_setup_to_do_for_a_connector():
     schema_validator(BASE + "schemas/config/factory-type.schema.json").validate(t)
 
 
-@pytest.mark.xfail(reason="gap 2: a factory's policy lists core effect types for services it doesn't use")
 def test_gap_2_policy_lists_only_effects_the_factory_can_do(project):
     S.ok(project, "orchestrator", "policy", "render", "--factory", "content")
     policy = (project / "factories" / "content" / "POLICY.md").read_text()
@@ -244,11 +244,11 @@ def test_gap_3_a_plan_merge_is_checked_on_the_code_host(project, monkeypatch):
     assert out["to_confirm"] == [], "a merge the code host can show is never left for the steward to read"
 
 
-@pytest.mark.xfail(reason="gap 8: a plan home that can never be approved passes the validator")
 def test_gap_8_a_plan_approved_by_merge_needs_a_repo_and_a_code_host(project):
     f = project / "factories" / "content" / "type" / "type.yaml"
     t = yaml.safe_load(f.read_text())
     t["plan_home"]["approved_by"] = "merge"
     f.write_text(S.dump(t))
     S.lock(f.parent.parent, "content")
-    assert S.ok(project, "validator", "config", "validate", "--all")["findings"] != []
+    findings = S.run(project, "validator", "config", "validate", "--all")[1]["findings"]
+    assert {f["rule"] for f in findings} == {"plan-home"}

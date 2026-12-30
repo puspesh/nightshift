@@ -275,22 +275,25 @@ def build_tools(ctx, notes) -> dict:
     ns = _nightshift(ctx)
     prev = {t.get("name"): t for t in
             (records.read_json(_status_dir(ctx) / "tools.json", {}) or {}).get("tools", [])}
-    found = {}
+    found, used_by = {}, {}
     for role, adapter in (ns.get("services") or {}).items():
         if adapter is not None:
             found.setdefault(role, role)
     for f in ns.get("factories") or []:
         eff = _effective(ctx, f, notes)
-        for tool in ((eff or {}).get("tools") or {}).values():
+        for tname, tool in ((eff or {}).get("tools") or {}).items():
             key = tool_key(tool)
             if key:
                 found.setdefault(key, tool.get("role"))
+                used_by.setdefault(key, []).append(f"{f}:{tname}")
     out = []
     for name in sorted(found):
         old = prev.get(name, {})
         entry = {"name": name}
         if found[name]:
             entry["role"] = found[name]
+        if used_by.get(name):
+            entry["used_by"] = sorted(used_by[name])
         entry.update({k: old.get(k) for k in ("last_success_at", "last_error_at", "last_error")})
         out.append(entry)
     return {"tools": out}

@@ -276,6 +276,24 @@
             "relay",
             "none"
           ]
+        },
+        "options": {
+          "description": "Settings the tool's adapter reads, by name; the adapter's docs (docs/adapters.md) name them. Any change needs the owner.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/name"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "array",
+              "object",
+              "null"
+            ]
+          },
+          "x-merge": "replace"
         }
       }
     },

@@ -4,6 +4,9 @@ mode: hands-on
 tools:
   code:
     role: code_host
+    options:
+      base_branch:
+        app: develop
   host:
     role: host
     via: relay

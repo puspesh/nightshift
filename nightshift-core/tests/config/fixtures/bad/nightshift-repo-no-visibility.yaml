@@ -1,0 +1,13 @@
+# schema: nightshift ; every repo_settings entry says whether the repo is public or private
+skill: nightshift-core 0.1
+time_zone: UTC
+repos: [app]
+repo_settings:
+  app:
+    address: example-owner/app
+threads_max: 6
+incident_slots: 1
+steward: "07:00"
+models:
+  default: opus
+factories: []

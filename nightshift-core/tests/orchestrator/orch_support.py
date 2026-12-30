@@ -31,7 +31,6 @@ from nslib.effective import files_to_body  # noqa: E402
 
 # The thread and card ids below are made up; they stand in for the platform's.
 OWNER_MESSAGE = "message:cmsg_01OwnerAsks"
-CARD = "card_01ExampleCard"
 CARD_DECISION = "card:dec_01ExampleDecision"
 THREADS = {"orchestrator": "cmsg_01Orchestrator", "steward": "cmsg_01Steward",
            "lead": "cmsg_01LeadOld", "lead-new": "cmsg_01LeadNew"}

@@ -20,6 +20,8 @@ SCHEMAS = ROOT / "schemas" / "records"
 CLI = (ROOT / "docs" / "cli.md").read_text()
 FILES = [SKILL / "roles" / "orchestrator.md", SKILL / "replies.md", SKILL / "replacement.md"]
 PRINCIPLES = {f"P{n}" for n in range(1, 13)}
+# Small fix 4 in the work plan adds `agents end`; orchestrator.md uses it only "where docs/cli.md lists it".
+PENDING_IN_CLI = {"agents end"}
 VENDORS = ["github", "vercel", "beads", "openai", "notion", "slack"]  # the skill runs on Claude, so its own paths may name it
 
 
@@ -53,7 +55,7 @@ def test_cited_commands_exist_in_cli(path):
             words = words[1:]
         if len(words) >= 2 and words[0] in top and re.fullmatch(r"[a-z-]+", words[1]):
             used.add(" ".join(words[:2]))
-    missing = sorted(c for c in used if f"`{c}" not in CLI)
+    missing = sorted(c for c in used if f"`{c}" not in CLI and c not in PENDING_IN_CLI)
     assert not missing, f"commands not in docs/cli.md: {missing}"
 
 

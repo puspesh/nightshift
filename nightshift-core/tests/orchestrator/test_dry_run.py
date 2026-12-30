@@ -12,7 +12,7 @@ orch_support.py; the test checks the file side of each step.
 
 import pytest
 
-from orch_support import CARD, CARD_DECISION, OWNER_MESSAGE, THREADS, Project, fm
+from orch_support import CARD_DECISION, OWNER_MESSAGE, THREADS, Project, fm
 from nslib import hashing
 
 T = "2026-12-30T{}Z".format  # one clock time per step
@@ -90,11 +90,10 @@ def test_dry_run_request_approval_replacement(project):
         "effect_type": "env_var_change", "undo": "restore the old value", "expires_at": "2026-12-31T10:00:00Z",
     }))
     wake_start(p, T("10:01:00"))
-    # replies.md: read the next free number, put it on the card, then give it with the card's id.
-    nxt = p.ok("orchestrator", "number", "rebuild", now=T("10:01:01"))["next"]["R"]
+    # replies.md: give the number first (the asked event), then post the card with it.
     given = p.ok("orchestrator", "number", "give", "R", "--for", request["id"], "--hash", APPROVED_CONTENT,
-                 "--card", CARD, now=T("10:01:02"))
-    assert given["number"] == f"R-{nxt}"
+                 now=T("10:01:02"))
+    assert given["number"] == "R-1"
     p.ok("orchestrator", "status", "rebuild", now=T("10:01:03"))
     waiting = p.json("status/waiting.json")
     assert [i["number"] for i in waiting["items"]] == [given["number"]]
@@ -192,7 +191,7 @@ def _asked_request(p, short, now):
 
 
 def test_typed_answer_and_expiry_close_requests(project):
-    """replies.md's typed answer and its expiry both take the request off status/waiting.json."""
+    """replies.md's typed answer, an expiry and a failed post each take the request off status/waiting.json."""
     p = project
     answered, n1 = _asked_request(p, "Toggle colour", T("09:00:00"))
     expired, n2 = _asked_request(p, "Toggle label", T("09:00:01"))
@@ -205,8 +204,14 @@ def test_typed_answer_and_expiry_close_requests(project):
     p.ok("orchestrator", "ledger", "append", "expired", "--factory", "dev",
          "--source", f"file:requests/{expired}.md", "--set", f"request={expired}",
          "--set", "reason=useful_until passed", now=T("10:00:02"))
-    p.ok("orchestrator", "status", "rebuild", now=T("10:00:03"))
+    # A post that failed: the number is spent and the request withdrawn.
+    failed, n3 = _asked_request(p, "Toggle size", T("10:00:03"))
+    p.ok("orchestrator", "ledger", "append", "withdrawn", "--factory", "dev",
+         "--source", f"file:requests/{failed}.md", "--set", f"request={failed}", "--set", "reason=post failed",
+         now=T("10:00:04"))
+    p.ok("orchestrator", "status", "rebuild", now=T("10:00:05"))
     assert p.json("status/waiting.json")["items"] == []
+    assert p.ok("orchestrator", "number", "rebuild", now=T("10:00:06"))["next"]["R"] == int(n3[2:]) + 1
 
 
 def test_an_answer_needs_the_owners_card_or_message(project):

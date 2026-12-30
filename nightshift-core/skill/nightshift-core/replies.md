@@ -10,7 +10,7 @@ Nothing is recorded as the owner's until the orchestrator has read the reply **b
 
 1. **Read the request** (`record show ID`) and check it has what its kind needs (actions.md). Send a request that misses something back to the asker.
 2. **For an approval, check the hash now.** Hash the artifact the request names (`hash PATH`, or `hash --tree DIR` for a folder) and compare it with the request's `hash`. If they differ, the request is stale: send it back to the asker, who writes a new one.
-3. **Take the number.** `number rebuild` gives the next free R-number in `next`. Use it on the card or message, then record it with `number give R --for ID --hash H [--card CARD]`. H is the request's `hash` for an approval with one hash, else the hash of the request file (`hash requests/<id>.md`); CARD is the card's message id. You are the only writer of numbers, so the number given is the one you showed; if it ever isn't, withdraw the card and post again.
+3. **Take the number first.** `number give R --for ID --hash H` writes the `asked` event and returns the number, so no number is ever shown that no file holds. H is the request's `hash` for an approval with one hash, else the hash of the request file (`hash requests/<id>.md`). Then post the card or message with that number. If the post fails, write `ledger append withdrawn --source file:requests/<id>.md --set request=ID --set reason="post failed"`: the number is spent, and the asker writes a new request if it still needs one. The card's id is kept by the event that records the owner's reply, which cites it.
 4. **Choose the form:**
    - A **decision card** for an approval and for a question with options. The question names the R-number and the short hash; each option says what happens if it is picked. One card may cover a list of effects from one plan version, each with its own short hash.
 
@@ -36,6 +36,8 @@ Everything the owner can answer by typing carries its number, which is never reu
 | `done R-90` | the to-do is done | `effect done-by-owner` for an effect, else an `answer` event with `answer: done` |
 | `accept L-412`, `L-414: <new wording>` | doc edits | stage 2: reply that doc edits aren't enabled in this version |
 
+One exception keeps the card: an approval of a change to principles.md or to a policy-kind doc is taken only from a card while cards work. A typed approval of one is answered by posting the card.
+
 A reply that names no number approves and answers nothing: ask which item it meant. A number that `number find` doesn't know, or one whose request is already closed, gets the same question back.
 
 ## Recording a reply
@@ -49,7 +51,7 @@ For a typed reply and a card decision alike:
    - approval: `ledger append approval --factory F --source S --hash H --set request=ID --set for=FOR --set approved_by=owner` (with `hashes` when one card covers several effects);
    - answer: `ledger append answer --factory F --source S --set request=ID --set answer=TEXT`;
    - a step the owner did for an effect: `effect done-by-owner INTENT --source S`. If its intent isn't written yet, write it first (`effect intent ... --approval ID`), since you write the intent for the owner's own step.
-   - an approval whose source is the owner's own step, such as a merge of a plan: `--source pr:<number>@<merge commit>`, after reading the merge from the code host (`code pr-state`).
+   - an approval whose source is the owner's own step (actions.md, "When the owner does the step"): the source is that step's own record, read through the adapter of the service where it happened, never taken from an agent's report. For a merge on a code host that is `pr:<number>@<merge commit>`.
 5. **Echo** what you recorded in one line, so a wrong number shows at once: "Recorded R-88: approval of FLAGS_URL on production, hash 4f2c, from your card." For a card, close it with the option you recorded.
 6. **Pass it on** by role (actions.md, "Answers"), and run `status rebuild`.
 
@@ -70,4 +72,4 @@ The orchestrator's capability probes (30 Dec 2026) passed for decision cards, re
 | Running ns.py | Write the record by hand from its template; a validator thread computes hashes and writes generated files, and each approval waits for it |
 | Starting a thread on a named model | The thread switches its own model first and reports it; else the review runs in a subagent with its model set |
 | A worker messaging its lead | The worker messages the orchestrator, naming its lead's role |
-| A thread getting a PR's merge event | Not used where the repo is public. The merge is an R-numbered to-do, and the lead checks the PR's state when its reminder fires (`code pr-state`) |
+| A thread watching for the owner's step in an outside service | Where the service can't be watched (for a code host, a public repo), the step is an R-numbered to-do, and the lead reads its state through the adapter when its reminder fires |

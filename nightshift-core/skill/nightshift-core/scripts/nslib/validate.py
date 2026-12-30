@@ -188,7 +188,8 @@ class Project:
                 self.add("schema", f"factories/{name}", str(e))
                 continue
             parts["effective"] = eff.merge_definition(parts["type"], parts["factory"])
-            parts["effects"] = eff.merge_registry(self.core_registry, parts["type_registry"])
+            parts["effects"] = eff.merge_registry(self.core_registry, parts["type_registry"],
+                                                  eff.service_roles(parts["type"], parts["effective"]))
             self.factories[name] = parts
 
     def _yaml(self, rel):

@@ -73,7 +73,7 @@ DEV_TYPE = {
     "version": "0.1.0",
     "skill_major": 0,
     "description": "A made-up code type for tests.",
-    "services": {"required": ["code_host"], "optional": ["task_store"]},
+    "services": {"required": ["code_host"], "optional": ["task_store", "host"]},
     "mode": "hands-on",
     "lifetime": "always-on",
     "plan_home": {"where": "repo", "path": "docs/plans/{slug}/", "approved_by": "merge"},

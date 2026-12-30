@@ -50,8 +50,9 @@ def exceptions(root, factory: str) -> list[dict]:
 
     parts = eff.factory_parts(root, factory)
     type_rules = eff.merge_definition(parts["type"], {})
-    type_rules["effects"] = eff.merge_registry(eff.core_registry(), parts["type_registry"])
     rules = eff.merge_definition(parts["type"], parts["factory"])
+    type_rules["effects"] = eff.merge_registry(eff.core_registry(), parts["type_registry"],
+                                               eff.service_roles(parts["type"], rules))
     rules["effects"] = type_rules["effects"]
     d = classify.Diff()
     classify.compare_definitions(type_rules, rules, d, "")

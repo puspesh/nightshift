@@ -32,6 +32,10 @@
       "type": "string",
       "minLength": 1
     },
+    "service": {
+      "description": "The service role the effect acts on, when through doesn't name it (an effect done by hand). A core entry applies to a factory only when the factory may use this role (or through.role): its type's services, required or optional, or a tools entry. Unset with through null: every factory.",
+      "$ref": "../schemas/config/common.schema.json#/$defs/service_role"
+    },
     "through": {
       "description": "What carries it out and is searched or checked: a service role (through its adapter) or an account connector, named as tools name them; null = done by hand only.",
       "oneOf": [

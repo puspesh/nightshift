@@ -80,3 +80,20 @@ def test_cli(root):
         eff.cli(["effective", "--factory", "nope"], {"root": root})
     with pytest.raises(NotFound):
         eff.cli(["effective", "--factory", "dev", "--change", "orchestrator-20261230T100000Z-zz99"], {"root": root})
+
+
+def test_core_effects_only_where_the_factory_may_use_their_service(root):
+    """A core entry applies only when the factory may use the service role it acts on (fix 11)."""
+    dev = eff.effective(root, "dev")[0]["effects"]
+    assert {"merge_code_pr", "env_var_change"} <= set(dev)  # code_host required, host optional
+    content = eff.effective(root, "content")[0]["effects"]
+    assert "merge_code_pr" not in content and "env_var_change" not in content
+    assert "publish_post" in content
+    assert eff.entry_role(eff.core_registry()["env_var_change"]) == "host"
+
+
+def test_policy_lists_no_effect_the_factory_cannot_use(root):
+    from nslib import policy
+    text, _ = policy.text(root, "content")
+    assert "merge_code_pr" not in text and "env_var_change" not in text
+    assert "merge_code_pr" in policy.text(root, "dev")[0]

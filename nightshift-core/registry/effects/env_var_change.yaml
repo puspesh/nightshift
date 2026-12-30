@@ -2,6 +2,7 @@ name: env_var_change
 version: 1
 summary: "Add, change or remove an environment variable where the target runs."
 through: null
+service: host  # done by hand, on the host: a factory gets this entry only if it may use a host
 executor:
   who: [owner]
 pre_check:

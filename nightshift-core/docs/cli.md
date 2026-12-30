@@ -80,6 +80,7 @@ Library calls other modules share, so there is one of each:
 | `announce` | `nslib.announce` | S1 (announcements T2) |
 | `plan freeze`, `plan check` | `nslib.plans` | S4 (card-plans T1) |
 | `flow`, `releases` | `nslib.flow`, `nslib.releases`; exit 9 until they are wired | S2 (status-generators T2 to T4) |
+| `factory end-check` | `nslib.endcheck` (exit 9 until it is built) | S3 (factory-end T3) |
 | `report`, `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
@@ -323,6 +324,17 @@ Writer: orchestrator, which is the only writer of `status/` (docs/formats.md). I
 Writer: orchestrator, because it gives P-numbers (`number give P`, which writes a `numbered` event) to releases that have none. Writes `status/releases.json` when its content changed and prints that content: the releases of the last 48 hours, newest first. Result: `releases`, `numbered` (the P-numbers given in this run) and `written` or `unchanged`. Exit 3 for another role; 1 if a ledger event can't be read.
 
 `status rebuild` runs both after the other status files once they are wired.
+
+### factory end and remove (S3)
+
+Ending a factory is a change, like a pause: `change propose` builds the record, the card shows it, `change apply` runs its steps, each safe to repeat. The end and remove blocks are in docs/formats.md, "Ending a factory".
+
+`/factory <name> end` is proposed with `change propose --factory NAME` (FILE's `command`). It carries no files: the change records an `end` block listing every open task, request, pending check, schedule, tool grant, outside to-do, doc, announcement and agent of the factory, and where each goes. Its class is `loosen` (the owner approves the card), unless `factory end-check` says the approved `ends_when` is met: then `tighten`, applied at once. The validator refuses it while another factory's task depends on this factory's `provides` name and no hand-over is listed.
+
+`/factory remove` is proposed with `change propose --project`. It records a `remove` block: an end block per factory, every schedule (the steward's too), the project roles to end and the setup to-dos to undo outside. It always needs the owner's approval. Applying it ends each factory, switches every schedule off and ends the steward; `nightshift/` and the ledger stay.
+
+`factory end-check NAME`
+Anyone. Exit 9 until factory-end T3 builds it. Reads the factory's effective `ends_when` and says whether it is met: a `date` (met on or after it, in the project's time zone), `goal_met` (the goal's latest reading in the factory's status says met) or `tasks_done` (no open task in the factory). Writes nothing. Result: `factory`, `temporary`, `met`, `ends_when` (the form), `evidence` (the date and today, the goal reading, or the open task count), `checked_at`; the block an end change carries as `condition_met`. A factory that isn't temporary gives `temporary: false` and `met: false`. Exit 4 if there is no such factory.
 
 ### Stage 2 (exit 9 in the core)
 

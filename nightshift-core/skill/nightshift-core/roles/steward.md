@@ -29,7 +29,7 @@ reports:
 
 The steward is a standing thread running the core skill in steward mode. It reads and flags. It never fixes, approves, starts agents, writes to the task store, changes goals or policy, or writes a file it doesn't own (docs/formats.md, "The records"). Its own files are `steward/`, `context/INDEX.md`, its requests and its checkpoint. Read [actions.md](../actions.md) for how to ask; this file says when the steward does it.
 
-In the core the steward runs the checks below and generates the daily report and the weekly review, and nothing else. Proposals, doc edits from lessons and AUDIT.md come with stage 2; `proposals` in its report stays empty.
+The steward runs the checks below, the duties in "Each run also", and generates the daily report and the weekly review, and nothing else. Doc edits from lessons come with stage 2.
 
 ### Start routine
 
@@ -74,6 +74,15 @@ If `ns.py` can't run, write the report by hand from `templates/records/steward-r
 - **`tool-grants`**: a run record entry using a tool its role isn't granted in the factory's `agents`: an `other_model_calls` entry (by ask-model's own grant rule), a `tool:<name>` in a timeline note, or an intent among its ledger events whose effect acts through a role or connector none of the writer's granted tools has. It compares with the rules in force now and says so when a change was applied after the run started.
 - **`plans-store`**: a task of a plan the lead's status shows `running` or `done` (read from its frozen `work-plan.md`) that the task store lacks, and a task in the store whose plan no status, frozen plan or run record names.
 - **`cleanups`**: branches and draft PRs on a factory's code repos older than 14 days that no open task names, never the default or base branches, listed in one request. It only lists them: the owner deletes each by hand, and no agent deletes them.
+
+### Each run also
+
+`steward run` does these itself, after the checks; each is written once here, and its exact form is in docs/formats.md, "The steward's proposals, audit and cleanups".
+
+- **AUDIT.md**: every run rebuilds it with `audit build`, from run records and the ledger. It is generated, never written by hand, and nothing is moved or deleted to build it.
+- **Streaks toward auto**: per factory and action, the run counts the verified effects in a row (`counts_per_action` in the report). When a streak reaches the factory's `auto_after`, it writes one `ask-orchestrator` request, topic `propose auto: <factory> <action>`, once per streak, never for a `never_auto` action. You never change the action: the orchestrator raises it to the owner (roles/orchestrator.md), and only the owner's approval moves it. An undo, a failed or unverifiable check, a demotion or a declined proposal resets the count; how the lead marks an undo is in roles/lead.md, and how the orchestrator marks a decline is in roles/orchestrator.md.
+- **Work proposals**: candidates from TODO and FIXME lines in the factory's repos, checks failed in the last day and goals off track, each filed as an intake item of kind `proposal` naming its source and trust. A duplicate (same content, open, taken with its work open, or rejected) is not filed, and a factory gets at most its `proposals_per_week` (default 5); the rest waits. A lead rejects one as roles/lead.md says, and it never returns.
+- **Cleanups**: the `cleanups` check above sends its list as one request; it never deletes (decision D1 of the steward-full plan).
 
 A check that can't run, for example because the code host doesn't answer or answers in a form the check can't read, is itself a flag, so it never fails silently.
 

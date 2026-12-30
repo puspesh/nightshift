@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/config/factory.schema.json",
+  "title": "factory.yaml: one project's overrides on a pinned type",
+  "description": "Lives in factories/<name>/factory.yaml. Every field is optional except factory and replaces or merges with the type's value by its x-merge rule (docs/config.md). The type's name and version come from type.lock.yaml, not from here. Type-only fields (services, plan_home, principle_pack, registry, setup) can't be overridden; a new type version is the way to change them.",
+  "type": "object",
+  "required": [
+    "factory"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "factory": {
+      "$ref": "common.schema.json#/$defs/name"
+    },
+    "mode": {
+      "$ref": "definition.schema.json#/$defs/mode"
+    },
+    "lifetime": {
+      "$ref": "definition.schema.json#/$defs/lifetime"
+    },
+    "ends_when": {
+      "$ref": "definition.schema.json#/$defs/ends_when"
+    },
+    "scope": {
+      "$ref": "definition.schema.json#/$defs/scope"
+    },
+    "goals": {
+      "$ref": "definition.schema.json#/$defs/goals"
+    },
+    "guardrails": {
+      "$ref": "definition.schema.json#/$defs/guardrails"
+    },
+    "areas": {
+      "$ref": "definition.schema.json#/$defs/areas"
+    },
+    "envelope": {
+      "$ref": "definition.schema.json#/$defs/envelope"
+    },
+    "approvals_waiting_max": {
+      "$ref": "definition.schema.json#/$defs/approvals_waiting_max"
+    },
+    "asks_per_day": {
+      "$ref": "definition.schema.json#/$defs/asks_per_day"
+    },
+    "lessons": {
+      "$ref": "definition.schema.json#/$defs/lessons"
+    },
+    "stage_wait_limits": {
+      "$ref": "definition.schema.json#/$defs/stage_wait_limits"
+    },
+    "tools": {
+      "$ref": "definition.schema.json#/$defs/tools"
+    },
+    "agents": {
+      "$ref": "definition.schema.json#/$defs/agents"
+    },
+    "actions": {
+      "$ref": "definition.schema.json#/$defs/actions"
+    },
+    "triggers": {
+      "$ref": "definition.schema.json#/$defs/triggers"
+    },
+    "intake": {
+      "$ref": "definition.schema.json#/$defs/intake"
+    },
+    "out_of_scope": {
+      "$ref": "definition.schema.json#/$defs/out_of_scope"
+    },
+    "targets": {
+      "$ref": "definition.schema.json#/$defs/targets"
+    },
+    "provides": {
+      "$ref": "definition.schema.json#/$defs/provides"
+    },
+    "incident": {
+      "$ref": "definition.schema.json#/$defs/incident"
+    }
+  }
+}

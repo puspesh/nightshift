@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/adapters/code-host.schema.json",
+  "title": "Code host adapter: branches, pull requests, merges and the commit log",
+  "description": "Manifest of an adapter for the code_host role. Operations come from docs/adapters.md; an adapter lists the ones it supports, and a missing one means the general flow uses its fallback.",
+  "type": "object",
+  "required": [
+    "adapter",
+    "role",
+    "version",
+    "summary",
+    "operations",
+    "capabilities"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "adapter": {
+      "$ref": "adapter.schema.json#/$defs/adapter"
+    },
+    "role": {
+      "const": "code_host"
+    },
+    "version": {
+      "$ref": "adapter.schema.json#/$defs/version"
+    },
+    "summary": {
+      "$ref": "adapter.schema.json#/$defs/summary"
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "create_branch",
+          "open_pr",
+          "pr_state",
+          "merge",
+          "find_merge",
+          "commit_log",
+          "watch_pr"
+        ]
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "merge_methods",
+        "deploy_event",
+        "protected_branches",
+        "app_scope",
+        "pr_watch",
+        "reached_via"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "merge_methods": {
+          "description": "Methods the adapter can use. Nightshift needs merge (a merge commit).",
+          "type": "array",
+          "items": {
+            "enum": [
+              "merge",
+              "squash",
+              "rebase"
+            ]
+          },
+          "uniqueItems": true,
+          "contains": {
+            "const": "merge"
+          }
+        },
+        "deploy_event": {
+          "description": "Name of the event that reports a production deploy, or null.",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "protected_branches": {
+          "description": "Whether branch protection is available for this repo's plan.",
+          "type": "boolean"
+        },
+        "app_scope": {
+          "description": "How the platform's app is installed: selected repos only, or all.",
+          "enum": [
+            "selected",
+            "all"
+          ]
+        },
+        "pr_watch": {
+          "description": "Whether a thread can subscribe to a PR's events. Never used on a public repo.",
+          "type": "boolean"
+        },
+        "noreply_author": {
+          "description": "The code host offers a noreply address for commit_author.",
+          "type": "boolean"
+        },
+        "reached_via": {
+          "enum": [
+            "relay",
+            "cli",
+            "api"
+          ]
+        }
+      }
+    },
+    "setup": {
+      "$ref": "adapter.schema.json#/$defs/setup"
+    },
+    "limits": {
+      "$ref": "adapter.schema.json#/$defs/limits"
+    }
+  }
+}

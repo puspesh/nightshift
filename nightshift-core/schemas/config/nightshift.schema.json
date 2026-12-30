@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/config/nightshift.schema.json",
+  "title": "nightshift.yaml: one per project, in nightshift/",
+  "description": "Project-wide settings. Written only by the orchestrator through /factory after the owner approves the exact version. Field rules are in docs/config.md.",
+  "type": "object",
+  "required": ["skill", "time_zone", "models", "threads_max", "incident_slots", "steward", "factories"],
+  "additionalProperties": false,
+  "properties": {
+    "skill": {
+      "description": "The core skill name and version this project runs on, e.g. 'nightshift-core 0.1'. The orchestrator checks the major version on every wake.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]* [0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+    },
+    "time_zone": {
+      "description": "IANA time zone. Every clock time and schedule in the project uses it.",
+      "type": "string",
+      "pattern": "^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$"
+    },
+    "repos": {
+      "description": "Short names of the project's own repos, used by scope.repos and services.task_store.home.",
+      "type": "array",
+      "items": {"$ref": "common.schema.json#/$defs/name"},
+      "uniqueItems": true
+    },
+    "services": {
+      "description": "The adapter behind each service role. null = not chosen yet. A string is the adapter name; an object adds adapter options.",
+      "type": "object",
+      "propertyNames": {"$ref": "common.schema.json#/$defs/service_role"},
+      "additionalProperties": {
+        "oneOf": [
+          {"type": "null"},
+          {"$ref": "common.schema.json#/$defs/name"},
+          {
+            "type": "object",
+            "required": ["adapter"],
+            "properties": {
+              "adapter": {"$ref": "common.schema.json#/$defs/name"},
+              "home": {"description": "For a task store kept in git: the repo (from repos) that holds it.", "$ref": "common.schema.json#/$defs/name"}
+            }
+          }
+        ]
+      }
+    },
+    "commit_author": {
+      "description": "Author of every agent commit: the owner's name and code-host noreply address, never a private email. Agent commits add the Nightshift-Run and Nightshift-Role trailers.",
+      "type": "object",
+      "required": ["name", "email"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "email": {"type": "string", "pattern": "^[^@\\s]+@users\\.noreply\\.[a-z0-9.-]+$"}
+      }
+    },
+    "threads_max": {
+      "description": "Transitory threads running at once for the whole project (workers, reviewers, validators, incident leads). Standing threads are not counted.",
+      "type": "integer", "minimum": 1
+    },
+    "incident_slots": {
+      "description": "Of threads_max, how many are kept free for incidents.",
+      "type": "integer", "minimum": 0
+    },
+    "steward": {"description": "The steward's daily run. Must come before daily_report.", "$ref": "common.schema.json#/$defs/clock"},
+    "daily_report": {"description": "The one summary a day (stage 2).", "$ref": "common.schema.json#/$defs/clock"},
+    "weekly_review": {"description": "Stage 2.", "$ref": "common.schema.json#/$defs/weekly"},
+    "request_expiry": {"description": "How long a request or card to the owner stays open before it expires. Default 7d.", "$ref": "common.schema.json#/$defs/duration"},
+    "stage_wait_limits": {"$ref": "#/$defs/stage_wait_limits"},
+    "triage": {
+      "description": "Stage 2: triage sessions, one per outside event.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "started_by": {"enum": ["relay"]},
+        "at_once": {"type": "integer", "minimum": 1}
+      }
+    },
+    "relay": {
+      "description": "Stage 2: the relay that holds write tokens and receives outside events.",
+      "type": "object",
+      "required": ["version", "url", "routes"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {"$ref": "common.schema.json#/$defs/version"},
+        "url": {"type": "string", "pattern": "^https://"},
+        "routes": {"type": "array", "items": {"$ref": "common.schema.json#/$defs/name"}, "uniqueItems": true}
+      }
+    },
+    "models": {
+      "description": "default: any agent that names no model. reviewer: what model: different-from-worker means.",
+      "type": "object",
+      "required": ["default"],
+      "additionalProperties": false,
+      "properties": {
+        "default": {"$ref": "common.schema.json#/$defs/model"},
+        "reviewer": {"$ref": "common.schema.json#/$defs/model"}
+      }
+    },
+    "factories": {
+      "description": "Names of this project's factories; each has factories/<name>/.",
+      "type": "array",
+      "items": {"$ref": "common.schema.json#/$defs/name"},
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "stage_wait_limits": {
+      "description": "How long work may wait in each stage before it shows as stuck. Defaults below; a factory may set its own, lower or higher.",
+      "type": "object",
+      "additionalProperties": false,
+      "x-merge": "merge",
+      "properties": {
+        "in": {"$ref": "common.schema.json#/$defs/duration", "default": "5m", "x-merge": "down"},
+        "triage": {"$ref": "common.schema.json#/$defs/duration", "default": "5m", "x-merge": "down"},
+        "queue": {"$ref": "common.schema.json#/$defs/duration", "default": "2h", "x-merge": "down"},
+        "plan": {"$ref": "common.schema.json#/$defs/duration", "default": "4h", "x-merge": "down"},
+        "build": {"$ref": "common.schema.json#/$defs/duration", "default": "4h", "x-merge": "down"},
+        "review": {"$ref": "common.schema.json#/$defs/duration", "default": "2h", "x-merge": "down"},
+        "waiting_on_you": {"$ref": "common.schema.json#/$defs/duration", "default": "4h", "x-merge": "down"}
+      }
+    }
+  }
+}

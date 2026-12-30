@@ -1,0 +1,89 @@
+# The spec's "website factory in one project" example (design draft, rev 305), as factory.yaml.
+# Changes from the spec text, all for the generic rule or the public repo:
+#   the time zone is a made-up example; "< 1 day" restored where the doc lost the "<".
+factory: website
+mode: automatic             # hands-on: every plan asks | automatic: plans inside the envelope start
+lifetime: always-on         # always-on | temporary
+ends_when: null             # for temporary: date, goal met, or tasks done
+scope:
+  repos: [site]
+  paths: ["site/**", "content/**"]   # what it may change; anything else is an ask
+
+goals:                      # 1 to 3, measurable
+  - id: G1
+    what: Site is up
+    measure: uptime, read through the relay's uptime route
+    target: ">= 99.9% per month"
+  - id: G2
+    what: Requested changes ship fast
+    measure: request to live, median, from run records
+    target: "< 1 day"
+guardrails:                 # limits it must not cross
+  - no change to domains, DNS, env vars or billing
+  - never more than 2 production deploys an hour
+
+areas:
+  - name: site
+    lead: website-lead
+    paths: ["site/**", "content/**"]
+
+envelope:                   # what a plan may use without approval
+  threads_at_once: 2
+  threads_per_day: 10
+  largest_plan: M
+  review_rounds: 2
+  deadline: 4h              # working time, not time waiting on the owner
+approvals_waiting_max: 3
+asks_per_day: 3
+lessons: daily
+
+tools:
+  code:  {role: code_host, adapter: github, via: gh}
+  host:  {role: host, adapter: vercel, via: relay, routes: [rollback, status, deploys, logs, uptime]}
+  second_opinion: {role: other_model, adapter: openai, secret: network}
+
+agents:
+  website-lead:
+    role: lead
+    lifetime: persistent
+    standing: true
+    model: opus
+    subagent_model: sonnet
+    tools: [code, host]
+  site-worker:
+    role: worker
+    lifetime: transitory
+    max_at_once: 2
+    tools: [code]
+  preview-reviewer:
+    role: reviewer
+    lifetime: transitory
+    model: different-from-worker
+    max_at_once: 1
+    tools: [code, host]
+
+actions:
+  rollback_previous: auto
+  merge_content_pr: approval
+  merge_code_pr: approval
+  promote: approval
+
+triggers:
+  - kind: alert
+    source: uptime
+  - kind: deploy
+    source: code_host
+    does: check that the live deploy contains the merged commit
+  - kind: schedule
+    cron: "CRON_TZ=Europe/Lisbon 40 7 * * *"
+    does: check links, forms and speed
+
+intake:                     # the spec's Inputs example
+  - kind: change-request
+    from: [owner, orchestrator, "factory:content"]
+    match: ["site/**", pricing, landing page]
+    needs: [what, why, done-when]
+    primary: true
+out_of_scope: [app code, ad spend]
+
+provides: [site-live]

@@ -1,0 +1,8 @@
+type: example
+version: "0.1.0"
+source: {repo: example-owner/nightshift, commit: 0123abc, tag: example-0.1.0}
+hash: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+locked_at: "2026-12-30T10:00:00Z"
+change: orchestrator-20261230T100000-ab12
+excluded_principles:
+  - {id: P7, why: made-up example of a principle a project leaves out}

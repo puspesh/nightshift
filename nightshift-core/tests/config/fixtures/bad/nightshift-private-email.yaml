@@ -1,0 +1,9 @@
+# schema: nightshift ; commit_author must be a noreply address
+skill: nightshift-core 0.1
+time_zone: UTC
+commit_author: {name: Someone, email: someone@example.com}
+threads_max: 6
+incident_slots: 1
+steward: "07:00"
+models: {default: opus}
+factories: []

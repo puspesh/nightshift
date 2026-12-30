@@ -1,0 +1,6 @@
+# schema: type-lock ; hash is sha256:<64 hex>
+type: example
+version: "0.1.0"
+source: {repo: example-owner/nightshift, commit: 0123abc}
+hash: abc
+locked_at: "2026-12-30T10:00:00Z"

@@ -1,0 +1,19 @@
+# The spec's nightshift.yaml example, with made-up personal values.
+skill: nightshift-core 1.0
+time_zone: Europe/Lisbon
+repos: [site]
+services:
+  host: vercel
+  code_host: github
+  uptime: null              # not chosen yet
+  task_store: {adapter: beads, home: site}
+commit_author: {name: "Example Owner", email: "1234567+example-owner@users.noreply.github.com"}
+threads_max: 6
+incident_slots: 1
+steward: "07:00"
+daily_report: "09:00"
+weekly_review: "Mon 09:30"
+triage: {started_by: relay, at_once: 5}
+relay: {version: "1.0", url: "https://relay.example.app", routes: [rollback, status, deploys, logs, uptime]}
+models: {default: sonnet, reviewer: opus}
+factories: [development, website, content]

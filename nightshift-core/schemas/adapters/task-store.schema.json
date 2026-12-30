@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/adapters/task-store.schema.json",
+  "title": "Task store adapter: tasks, labels, links and who changed them",
+  "description": "Manifest of an adapter for the task_store role. Operations come from docs/adapters.md; an adapter lists the ones it supports, and a missing one means the general flow uses its fallback.",
+  "type": "object",
+  "required": [
+    "adapter",
+    "role",
+    "version",
+    "summary",
+    "operations",
+    "capabilities"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "adapter": {
+      "$ref": "adapter.schema.json#/$defs/adapter"
+    },
+    "role": {
+      "const": "task_store"
+    },
+    "version": {
+      "$ref": "adapter.schema.json#/$defs/version"
+    },
+    "summary": {
+      "$ref": "adapter.schema.json#/$defs/summary"
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "create",
+          "update",
+          "close",
+          "label",
+          "link",
+          "list",
+          "get",
+          "push"
+        ]
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "lives_in",
+        "needs_private_repo",
+        "sync",
+        "records_actor",
+        "single_writer_check",
+        "reached_via"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lives_in": {
+          "enum": [
+            "project_files",
+            "repo"
+          ]
+        },
+        "needs_private_repo": {
+          "type": "boolean"
+        },
+        "sync": {
+          "description": "push = changes must be pushed to be seen by others.",
+          "enum": [
+            "none",
+            "push"
+          ]
+        },
+        "records_actor": {
+          "description": "The store records who made each change, so the steward can check the single-writer rule from it; else from status.json.",
+          "type": "boolean"
+        },
+        "single_writer_check": {
+          "description": "The adapter refuses a write whose lead number is stale.",
+          "type": "boolean"
+        },
+        "reached_via": {
+          "enum": [
+            "files",
+            "cli",
+            "api"
+          ]
+        }
+      }
+    },
+    "setup": {
+      "$ref": "adapter.schema.json#/$defs/setup"
+    },
+    "limits": {
+      "$ref": "adapter.schema.json#/$defs/limits"
+    }
+  }
+}

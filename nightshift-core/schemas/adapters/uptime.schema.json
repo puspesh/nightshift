@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/adapters/uptime.schema.json",
+  "title": "Uptime adapter: outside checks, alerts and recovery",
+  "description": "Manifest of an adapter for the uptime role. Operations come from docs/adapters.md; an adapter lists the ones it supports, and a missing one means the general flow uses its fallback.",
+  "type": "object",
+  "required": [
+    "adapter",
+    "role",
+    "version",
+    "summary",
+    "operations",
+    "capabilities"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "adapter": {
+      "$ref": "adapter.schema.json#/$defs/adapter"
+    },
+    "role": {
+      "const": "uptime"
+    },
+    "version": {
+      "$ref": "adapter.schema.json#/$defs/version"
+    },
+    "summary": {
+      "$ref": "adapter.schema.json#/$defs/summary"
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "list_checks",
+          "check_state"
+        ]
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "incident_id",
+        "recovered_event",
+        "notifies_owner",
+        "reached_via"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "incident_id": {
+          "description": "Alerts carry an incident id used as the incident key.",
+          "type": "boolean"
+        },
+        "recovered_event": {
+          "type": "boolean"
+        },
+        "retries_on_error": {
+          "type": "boolean"
+        },
+        "notifies_owner": {
+          "description": "Sends its own notice to the owner, so no path depends only on agents.",
+          "type": "boolean"
+        },
+        "reached_via": {
+          "enum": [
+            "relay",
+            "cli",
+            "api"
+          ]
+        }
+      }
+    },
+    "setup": {
+      "$ref": "adapter.schema.json#/$defs/setup"
+    },
+    "limits": {
+      "$ref": "adapter.schema.json#/$defs/limits"
+    }
+  }
+}

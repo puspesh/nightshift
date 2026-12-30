@@ -1,0 +1,16 @@
+# The spec's three-factory tools table, content column, as factory.yaml.
+factory: content
+mode: hands-on
+tools:
+  drive:    {connector: google_drive}
+  canva:    {connector: canva}
+  calendar: {connector: notion}
+  web:      {connector: web_fetch}        # the public web, to check live posts
+agents:
+  content-lead:     {role: lead, lifetime: persistent, tools: [drive, calendar]}
+  writer:           {role: worker, lifetime: transitory, max_at_once: 2, tools: [drive, canva]}
+  content-reviewer: {role: reviewer, lifetime: transitory, model: different-from-worker, tools: [drive, web]}
+actions:                    # done by the owner in v1
+  publish_post: approval
+  send_email: approval
+asks_per_day: 3

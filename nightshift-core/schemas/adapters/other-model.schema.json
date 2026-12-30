@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/adapters/other-model.schema.json",
+  "title": "Other model adapter: one request with a prompt, one answer",
+  "description": "Manifest of an adapter for the other_model role. Operations come from docs/adapters.md; an adapter lists the ones it supports, and a missing one means the general flow uses its fallback.",
+  "type": "object",
+  "required": [
+    "adapter",
+    "role",
+    "version",
+    "summary",
+    "operations",
+    "capabilities"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "adapter": {
+      "$ref": "adapter.schema.json#/$defs/adapter"
+    },
+    "role": {
+      "const": "other_model"
+    },
+    "version": {
+      "$ref": "adapter.schema.json#/$defs/version"
+    },
+    "summary": {
+      "$ref": "adapter.schema.json#/$defs/summary"
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "request"
+        ]
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "api_host",
+        "key_as_network_secret",
+        "reached_via"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "api_host": {
+          "description": "Host the key is bound to as a network secret; goes on the allowlist.",
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+$"
+        },
+        "key_as_network_secret": {
+          "type": "boolean"
+        },
+        "spending_cap": {
+          "description": "The provider supports a cap on the key.",
+          "type": "boolean"
+        },
+        "reached_via": {
+          "enum": [
+            "api"
+          ]
+        }
+      }
+    },
+    "setup": {
+      "$ref": "adapter.schema.json#/$defs/setup"
+    },
+    "limits": {
+      "$ref": "adapter.schema.json#/$defs/limits"
+    }
+  }
+}

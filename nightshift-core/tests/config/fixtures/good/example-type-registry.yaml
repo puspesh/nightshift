@@ -1,0 +1,7 @@
+# A type's registry.yaml: only tightens core entries.
+merge_code_pr:
+  pre_check:
+    - id: docs-in-same-pr
+      text: Docs the change makes stale are updated in the same PR.
+env_var_change:
+  never_auto: true

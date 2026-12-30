@@ -1,0 +1,18 @@
+# Shape example only; the real GitHub adapter manifest is T8's.
+adapter: github
+role: code_host
+version: "0.1"
+summary: GitHub through gh REST calls with the owner's access.
+operations: [create_branch, open_pr, pr_state, merge, find_merge, commit_log, watch_pr]
+capabilities:
+  merge_methods: [merge, squash, rebase]
+  deploy_event: deployment_status
+  protected_branches: false
+  app_scope: selected
+  pr_watch: true
+  noreply_author: true
+  reached_via: cli
+setup:
+  - id: merge-commits-only
+    text: Set the repo to allow merge commits only.
+    done_check: The repo settings show squash and rebase merging off.

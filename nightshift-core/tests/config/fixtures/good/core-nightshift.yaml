@@ -1,0 +1,15 @@
+# What the core needs: no relay, triage, report or review (stage 2).
+skill: nightshift-core 0.1
+time_zone: UTC
+repos: [app]
+services:
+  code_host: github
+  task_store: files
+commit_author: {name: "Example Owner", email: "1234567+example-owner@users.noreply.github.com"}
+threads_max: 6
+incident_slots: 1
+steward: "07:00"
+request_expiry: 7d
+stage_wait_limits: {queue: 2h, review: 1h}
+models: {default: opus, reviewer: fable}
+factories: [development]

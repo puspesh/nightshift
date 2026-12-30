@@ -1,0 +1,3 @@
+# schema: factory ; plan_home is type-only
+factory: development
+plan_home: {where: repo, path: "docs/{slug}", approved_by: merge}

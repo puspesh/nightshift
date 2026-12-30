@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/config/factory-type.schema.json",
+  "title": "type.yaml: a reusable factory type",
+  "description": "Lives in the master repo under types/<name>/type.yaml; a project pins a copy in factories/<name>/type/. Holds defaults for every definition field plus the fields only a type sets (type, version, services, plan_home, principle_pack, registry, setup). See docs/config.md.",
+  "type": "object",
+  "required": [
+    "type",
+    "version",
+    "description",
+    "services",
+    "mode",
+    "lifetime",
+    "agents",
+    "areas",
+    "envelope",
+    "actions",
+    "triggers",
+    "plan_home",
+    "principle_pack"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "$ref": "common.schema.json#/$defs/name"
+    },
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1
+    },
+    "skill_major": {
+      "description": "Core skill major version this type is written for.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "services": {
+      "description": "Service roles the type uses. Setup to-dos are built only from these and from the triggers used.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/service_role"
+          },
+          "uniqueItems": true
+        },
+        "optional": {
+          "type": "array",
+          "items": {
+            "$ref": "common.schema.json#/$defs/service_role"
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "plan_home": {
+      "description": "Where this type's plans live and what approves them.",
+      "type": "object",
+      "required": [
+        "where",
+        "path",
+        "approved_by"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "where": {
+          "enum": [
+            "repo",
+            "project_files"
+          ]
+        },
+        "path": {
+          "description": "Path pattern with {slug} and, for project_files, {version}.",
+          "type": "string",
+          "pattern": "\\{slug\\}"
+        },
+        "approved_by": {
+          "description": "merge: merging the plan PR is the approval. card: a card with the plan's hash.",
+          "enum": [
+            "merge",
+            "card"
+          ]
+        }
+      }
+    },
+    "principle_pack": {
+      "description": "File inside the type holding its principles, each with an id. A project records any it leaves out.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_./-]+\\.md$"
+    },
+    "registry": {
+      "description": "File inside the type that tightens core effect registry entries (registry/effect.schema.json#/$defs/override).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_./-]+\\.ya?ml$"
+    },
+    "setup": {
+      "description": "Extra to-dos this type needs, keyed by service:<role> or trigger:<kind>. Raised only when that service or trigger is used. Adapters bring their own steps; these are additions.",
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^(service|trigger):[a-z_]+$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "$ref": "common.schema.json#/$defs/setup_step"
+        }
+      }
+    },
+    "mode": {
+      "$ref": "definition.schema.json#/$defs/mode"
+    },
+    "lifetime": {
+      "$ref": "definition.schema.json#/$defs/lifetime"
+    },
+    "ends_when": {
+      "$ref": "definition.schema.json#/$defs/ends_when"
+    },
+    "scope": {
+      "$ref": "definition.schema.json#/$defs/scope"
+    },
+    "goals": {
+      "$ref": "definition.schema.json#/$defs/goals"
+    },
+    "guardrails": {
+      "$ref": "definition.schema.json#/$defs/guardrails"
+    },
+    "areas": {
+      "$ref": "definition.schema.json#/$defs/areas"
+    },
+    "envelope": {
+      "$ref": "definition.schema.json#/$defs/envelope"
+    },
+    "approvals_waiting_max": {
+      "$ref": "definition.schema.json#/$defs/approvals_waiting_max"
+    },
+    "asks_per_day": {
+      "$ref": "definition.schema.json#/$defs/asks_per_day"
+    },
+    "lessons": {
+      "$ref": "definition.schema.json#/$defs/lessons"
+    },
+    "stage_wait_limits": {
+      "$ref": "definition.schema.json#/$defs/stage_wait_limits"
+    },
+    "tools": {
+      "$ref": "definition.schema.json#/$defs/tools"
+    },
+    "agents": {
+      "$ref": "definition.schema.json#/$defs/agents"
+    },
+    "actions": {
+      "$ref": "definition.schema.json#/$defs/actions"
+    },
+    "triggers": {
+      "$ref": "definition.schema.json#/$defs/triggers"
+    },
+    "intake": {
+      "$ref": "definition.schema.json#/$defs/intake"
+    },
+    "out_of_scope": {
+      "$ref": "definition.schema.json#/$defs/out_of_scope"
+    },
+    "targets": {
+      "$ref": "definition.schema.json#/$defs/targets"
+    },
+    "provides": {
+      "$ref": "definition.schema.json#/$defs/provides"
+    },
+    "incident": {
+      "$ref": "definition.schema.json#/$defs/incident"
+    }
+  }
+}

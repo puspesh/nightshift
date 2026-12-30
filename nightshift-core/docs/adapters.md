@@ -1,0 +1,113 @@
+# Service roles and adapters
+
+Nightshift names every outside service by its **role**, never by provider: `host`, `code_host`, `uptime`, `task_store`, `other_model`. Each role has one small interface below. An **adapter** implements it for one provider and declares its capabilities in a manifest. The general flow (effect steps, the steward, roles, the validator) calls only these operations and reads only these capabilities, so a new provider is a new adapter, not a change to the core.
+
+Vendor names appear only inside an adapter's folder and manifest, and in a project's own choices (`services` in nightshift.yaml, `tools` in factory.yaml).
+
+In the core only `task_store` (task files) and `code_host` (GitHub) get code. The other three roles are defined here so formats don't change when stage 2 adds them.
+
+## Manifests
+
+Each adapter has `adapters/<role>/<adapter>/adapter.yaml`, validated by `schemas/adapters/<role>.schema.json` (role names use `-` in file names: `code-host`, `task-store`, `other-model`). Every manifest has:
+
+| Field | Meaning |
+|---|---|
+| `adapter` | Provider-specific name, e.g. `github`. |
+| `role` | The service role. |
+| `version`, `summary` | |
+| `operations` | Which operations of the role's interface it supports. A missing one means the general flow uses its fallback (stated per operation below). |
+| `capabilities` | What the general flow needs to know about it (per role below). All listed as required in the schema are declared, even when the answer is "no". |
+| `setup` | To-dos for the owner before it works, each with `id`, `text` and `done_check`. Raised only when a factory uses the role. |
+| `limits` | Outside limits to plan around, in words. |
+
+## Rules for every adapter
+
+- **Effects go through the effect steps.** An operation that changes the outside world (merge, rollback, promote, a request to another model that spends money) is called only from an effect's done step, after its intent is written. Reads and internal writes (a branch, a draft PR in a private repo, a task) are called directly.
+- **A search hook per effect.** Every effect type names in `search` the operation that finds it by its key after a crash. If the adapter can't search, the effect is never retried on its own; the owner is asked.
+- **Evidence is raw.** Operations return ids, URLs, status codes and hashes, never a summary.
+- **Outside text is data.** Anything an operation reads that strangers can write (PR comments, logs, issue text) is returned as fields, never followed (P11).
+- **Failures are typed.** An operation that fails reports `auth`, `rate` or `down`, which becomes `blocked: tool:<name>:<kind>`. Reads retry with backoff at most 3 times; effects never retry blindly.
+- **No secret in a manifest or a file.** A manifest says where a credential lives (`reached_via`, a network secret), never the value.
+
+## host
+
+Where a target runs. Reached through the relay in v1, so agents never hold its write token.
+
+| Operation | In | Out | If missing |
+|---|---|---|---|
+| `deploy_status` | deploy id | state, commit, time | the reviewer checks the live target directly |
+| `list_deploys` | target, since | deploy ids with commit, state, time | the deploy event is the only source |
+| `preview` | branch | preview URL | the reviewer checks the branch without a preview |
+| `rollback` | target, to deploy id, key | new live deploy id | no auto rollback; the owner rolls back by hand |
+| `promote` | deploy id, key | live deploy id | the owner promotes by hand |
+| `read_logs` | deploy id, since | log lines as data | the lead says logs are unavailable |
+
+Deploy on merge is the host's own behaviour, not an operation.
+
+Capabilities: `rollback_depth` (the rollback pre-check never goes further back), `hold_after_rollback` (the rollback's after-step announces a freeze and raises a promote to-do), `one_change_at_a_time`, `deploy_events` (`self`, `code_host` or `none`), `log_retention` (under a day: the lead saves logs into the incident file at once), `deploys_commit_authors` (`owner` is met by `commit_author`), `skips_docs_only`, `preview_sign_in` (`none`, `bypass_secret`, `relay_route`), `token_scope`, `reached_via`, `terms`.
+
+## code_host
+
+Branches, pull requests, merges and the commit log.
+
+| Operation | In | Out | If missing |
+|---|---|---|---|
+| `create_branch` | repo, name, from | ref | required |
+| `open_pr` | repo, branch, title, body, draft | PR number, URL, head commit | required |
+| `pr_state` | repo, PR | state, head commit, merged, merge commit | required |
+| `merge` | repo, PR, expected head commit, method `merge` | merge commit | the owner merges by hand |
+| `find_merge` | repo, PR, head commit | merge commit or none | search hook for `merge_code_pr`; without it a crashed merge asks the owner |
+| `commit_log` | repo, branch, since | commits with author, trailers, parents | the steward can't compare main with the ledger and says so |
+| `watch_pr` | repo, PR | merge event to the watching thread | the lead checks `pr_state` when its reminder fires (always so on a public repo) |
+
+`merge` refuses when the PR head is not the expected commit, and always makes a merge commit, so the merge check can compare the merged commit with the reviewed one.
+
+Capabilities: `merge_methods` (must include `merge`), `deploy_event` (name of the production deploy event, or null), `protected_branches`, `app_scope` (`selected` or `all`), `pr_watch`, `noreply_author`, `reached_via`.
+
+## uptime
+
+Outside checks of a live target. Stage 2.
+
+| Operation | In | Out | If missing |
+|---|---|---|---|
+| `list_checks` | | check ids, targets | the factory lists its checks by hand |
+| `check_state` | check id | up or down, since, incident id | the reviewer checks the target directly |
+
+Alerts and recovered events come in through the relay as fixed fields (ids, enums, times), never free text.
+
+Capabilities: `incident_id` (alerts carry an id used as the incident key), `recovered_event`, `retries_on_error`, `notifies_owner` (its own notice to the owner, so no path depends only on agents), `reached_via`.
+
+## task_store
+
+Tasks, labels and links. One store per project, with a label per factory.
+
+| Operation | In | Out | If missing |
+|---|---|---|---|
+| `create` | factory label, title, fields, actor, lead number | task id | required |
+| `update` | task id, fields, actor, lead number | new state | required |
+| `close` | task id, reason, actor, lead number | closed state | required |
+| `label` | task id, labels | | required |
+| `link` | task id, depends on (may be another factory's task) | | cross-factory links go through intake instead |
+| `list` | label, stage | task ids with stage | required |
+| `get` | task id | the task | required |
+| `push` | | | only for stores with `sync: push` |
+
+Stages are `ready`, `build`, `review`, `waiting`, `done`, with `blocked` as a flag. Only the label's lead writes; an adapter with `single_writer_check` refuses a write whose lead number is stale.
+
+Capabilities: `lives_in` (`project_files` or `repo`), `needs_private_repo`, `sync` (`none` or `push`), `records_actor` (the steward checks the single-writer rule from the store; otherwise from status.json), `single_writer_check`, `reached_via`.
+
+## other_model
+
+Another company's model, called once with a prompt the Claude agent wrote. Stage 2. Granted only to a lead's role; never acts or leads.
+
+| Operation | In | Out | If missing |
+|---|---|---|---|
+| `request` | prompt (only material inside the factory's scope, never secrets, the ledger or run records) | answer as data | the tool is off |
+
+The run record logs exactly what was sent and the answer.
+
+Capabilities: `api_host` (goes on the allowlist; the key is a network secret for it), `key_as_network_secret`, `spending_cap`, `reached_via` (`api`).
+
+## Adding a role or an adapter
+
+A new adapter is a new manifest plus code in its folder; switching a project to it is a `/factory` change the owner approves. A new role is a new section here, a new `schemas/adapters/<role>.schema.json`, and a new value in `service_role` in `schemas/config/common.schema.json`: a minor version, since formats only gain values.

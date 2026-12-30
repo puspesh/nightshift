@@ -1,0 +1,20 @@
+# The spec's first host adapter declaration, in the manifest shape (capabilities nested).
+adapter: vercel
+role: host
+version: "1.0"
+summary: Vercel, Hobby plan, reached only through the relay.
+operations: [deploy_status, list_deploys, preview, rollback, promote, read_logs]
+capabilities:
+  rollback_depth: 1
+  hold_after_rollback: true
+  one_change_at_a_time: true
+  deploy_events: code_host      # its own webhooks need a paid plan
+  log_retention: 1h
+  deploys_commit_authors: owner # Hobby, private repo: only the owner's commits deploy
+  skips_docs_only: true
+  preview_sign_in: bypass_secret
+  token_scope: project
+  reached_via: relay
+  terms: personal or non-commercial use only
+limits:
+  - Hobby plan terms allow personal or non-commercial use only.

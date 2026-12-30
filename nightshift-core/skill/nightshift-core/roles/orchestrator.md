@@ -107,8 +107,8 @@ Only you start threads. A lead asks with a request of kind `ask-orchestrator` th
 
 - `/factory` work follows commands/factory.md. Only you apply changes; a lead or thread that runs `/factory` only writes a proposal.
 - After each applied change, message every live thread of that factory, from `status/agents.json`, with the new policy hash.
-- A tightening applies at once; a loosening waits for the owner's approval of the change's hash (replies.md).
-- Scheduled tasks for a change are created or switched by you, or by the role's own thread when you can't (commands/factory.md, the `schedules-off` and `schedules-on` steps). An agent's failed effect check that returns `move_back` is a tightening you apply at once.
+- A tightening applies at once; a loosening waits for the owner's approval of the change's hash (replies.md). An agent's failed effect check that returns `move_back` is a tightening you apply at once.
+- Scheduled tasks for a change are created or switched by you, or by the role's own thread when you can't (commands/factory.md, the `schedules-off` and `schedules-on` steps).
 
 ### Finished runs and links
 

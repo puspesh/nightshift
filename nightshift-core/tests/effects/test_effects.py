@@ -34,7 +34,7 @@ def test_intent_with_approval_writes_event(project, fake_adapter):
     assert ev["key_fields"]["repo"] == "app"
     assert ev["approval"] == a and ev["approval_source"] == {"kind": "card", "id": "decision-1"}
     assert ev["hash"] == HASH_A and ev["executor"] == "lead"
-    assert ev["source"] == {"kind": "pr", "pr": 42, "commit": "9f8e7d6"}
+    assert ev["source"] == {"kind": "ledger", "id": a}
     assert ev["pre_check"] == ["reviewed-head"]
 
 
@@ -121,7 +121,7 @@ def test_never_auto_wins_over_actions(project):
     project.set_rules(make_rules(actions={"env_var_change": "auto"}))
     with pytest.raises(Refused, match="never auto"):
         project.run("orchestrator", "intent", "env_var_change", "--factory", "dev",
-                    "--key", "variable=API_URL,target=site", "--content-hash", HASH_A, "--auto", project.policy_hash)
+                    "--key", "variable=API_URL,target=site,request=dev-lead-20261230T090000Z-req1", "--content-hash", HASH_A, "--auto", project.policy_hash)
 
 
 def test_exactly_one_basis(project):
@@ -161,7 +161,7 @@ def test_done_flags_different_content(project, fake_adapter):
 def test_done_by_owner_path(project):
     a = project.approval()
     i = project.run("orchestrator", "intent", "env_var_change", "--factory", "dev",
-                    "--key", "variable=API_URL,target=site", "--content-hash", HASH_A, "--approval", a)["intent"]
+                    "--key", "variable=API_URL,target=site,request=dev-lead-20261230T090000Z-req1", "--content-hash", HASH_A, "--approval", a)["intent"]
     assert events(project, "intent")[0]["executor"] == "owner"
     with pytest.raises(Refused, match="done-by-owner"):
         project.run("orchestrator", "done", i, "--set", "note=x")
@@ -251,52 +251,84 @@ def test_crash_between_done_and_log_found_by_recover(project, fake_adapter):
     i = intent_merge(project, project.approval())["intent"]
     fake_adapter.merge(42, "9f8e7d6")  # acted, then crashed before `effect done`
     assert project.run("dev-lead", "open")["open"][0]["effect_id"] == i
-    out = project.run("dev-lead", "recover", i)
+    out = project.run("orchestrator", "recover", i)
     assert out["found"] is True
     done = events(project, "done")[0]
     assert done["recovered"] is True and done["evidence"]["object_id"] == "m" * 40
+    assert done["acted_by"] == "dev-lead" and done["role"] == "orchestrator"
     assert project.run("dev-lead", "open")["unchecked"][0]["effect_id"] == i
 
 
-def test_crash_then_retry_intent_finds_it_done(project, fake_adapter):
+def test_retry_on_open_key_exits_5_without_writing(project, fake_adapter):
     a = project.approval()
-    intent_merge(project, a)
+    first = intent_merge(project, a)["intent"]
     fake_adapter.merge(42, "9f8e7d6")
+    with pytest.raises(NeedsOwner, match="run `effect recover` first") as e:
+        intent_merge(project, a)
+    assert e.value.result == {"open_intent": first}
+    assert len(events(project)) == 2  # the approval and the first intent only
+
+
+def test_crash_then_recover_then_retry_is_refused_as_done(project, fake_adapter):
+    a = project.approval()
+    first = intent_merge(project, a)["intent"]
+    fake_adapter.merge(42, "9f8e7d6")
+    project.run("dev-lead", "recover", first)
     with pytest.raises(Refused, match="already done"):
         intent_merge(project, a)
-    assert len(events(project, "done")) == 1
-    assert len(events(project, "intent")) == 1
 
 
-def test_crash_before_acting_retry_replaces_intent(project, fake_adapter):
+def test_crash_before_acting_recover_writes_not_done(project, fake_adapter):
     a = project.approval()
     first = intent_merge(project, a)["intent"]
     assert project.run("dev-lead", "recover", first)["found"] is False
-    second = intent_merge(project, a)
-    assert second["replaces"] == first
-    assert [r["effect_id"] for r in project.run("dev-lead", "open")["open"]] == [second["intent"]]
-    with pytest.raises(Refused, match="replaced"):
+    nd = events(project, "not-done")[0]
+    assert nd["effect_id"] == first and nd["acted_by"] == "dev-lead"
+    second = intent_merge(project, a)["intent"]
+    assert [r["effect_id"] for r in project.run("dev-lead", "open")["open"]] == [second]
+    with pytest.raises(Refused, match="already has a result"):
         project.run("dev-lead", "done", first, "--set", "note=x")
+    with pytest.raises(Refused, match="never happened"):
+        project.run("reviewer", "check", first, "--result", "verified", "--set", "note=x")
 
 
 def test_crash_when_search_cant_tell_asks_owner(project, fake_adapter):
-    a = project.approval()
-    first = intent_merge(project, a)["intent"]
+    first = intent_merge(project, project.approval())["intent"]
     fake_adapter.set(searchable=False)
-    with pytest.raises(NeedsOwner):
+    with pytest.raises(NeedsOwner, match="service down"):
         project.run("dev-lead", "recover", first)
-    with pytest.raises(NeedsOwner, match="owner decides"):
-        intent_merge(project, a)
+    assert events(project, "not-done") == [] and events(project, "done") == []
 
 
-def test_crash_with_no_search_hook_asks_owner(project):
-    i = project.run("dev-lead", "intent", "publish_post", "--factory", "dev", "--key", "post=launch-1",
-                    "--content-hash", HASH_A, "--auto", project.policy_hash)["intent"]
+def _post_intent(project, post="launch-1"):
+    return project.run("dev-lead", "intent", "publish_post", "--factory", "dev", "--key", f"post={post}",
+                       "--content-hash", HASH_A, "--auto", project.policy_hash)["intent"]
+
+
+def test_no_search_hook_owner_says_not_done(project):
+    i = _post_intent(project)
     with pytest.raises(NeedsOwner, match="can't be searched"):
         project.run("dev-lead", "recover", i)
     with pytest.raises(NeedsOwner):
-        project.run("dev-lead", "intent", "publish_post", "--factory", "dev", "--key", "post=launch-1",
-                    "--content-hash", HASH_A, "--auto", project.policy_hash)
+        _post_intent(project)
+    with pytest.raises(Refused, match="only the orchestrator"):
+        project.run("dev-lead", "not-done", i, "--source", "message:msg-9")
+    with pytest.raises(UsageError, match="card or message"):
+        project.run("orchestrator", "not-done", i, "--source", "file:x.md")
+    with pytest.raises(UsageError):
+        project.run("orchestrator", "not-done", i)
+    out = project.run("orchestrator", "not-done", i, "--source", "message:msg-9")
+    nd = events(project, "not-done")[0]
+    assert nd["id"] == out["event"] and nd["source"] == {"kind": "message", "id": "msg-9"}
+    assert _post_intent(project)  # the key is free again
+
+
+def test_no_search_hook_owner_says_done(project):
+    i = _post_intent(project)
+    project.run("orchestrator", "done-by-owner", i, "--source", "message:msg-10",
+                "--set", "url=https://social.example.com/p/1")
+    with pytest.raises(Refused, match="already done"):
+        _post_intent(project)
 
 
 # ---------------------------------------------------------------- misc
@@ -338,3 +370,51 @@ def test_pending_check_becomes_overdue(project, fake_adapter):
                 "--set", "note=x")
     later = Ctx(project.root, "dev-lead", now=NOW + timedelta(hours=2))
     assert effects.cli(["open"], later)["due"][0]["overdue"] is True
+
+
+def test_failed_caller_checks_come_before_any_search_or_write(project, fake_adapter):
+    a = project.approval()
+    intent_merge(project, a)
+    fake_adapter.merge(42, "9f8e7d6")
+    with pytest.raises(Refused, match="may not carry out"):
+        project.run("coder-1", "intent", "merge_code_pr", "--factory", "dev", "--key", KEY,
+                    "--content-hash", HASH_A, "--auto", HASH_B)
+    assert events(project, "done") == []
+
+
+def test_chosen_adapter_missing_is_refused(project, monkeypatch, tmp_path):
+    from nslib import NotEnabled, effects
+    monkeypatch.setattr(effects, "ADAPTER_DIRS", [tmp_path / "nothing-here"])
+    with pytest.raises(NotEnabled, match="not installed"):
+        intent_merge(project, project.approval())
+    assert events(project, "intent") == []
+
+
+def test_verified_refused_when_content_differs(project, fake_adapter):
+    i = intent_merge(project, project.approval())["intent"]
+    project.run("dev-lead", "done", i, "--set", "content_hash=" + HASH_B)
+    assert events(project, "done")[0]["content_matches"] is False
+    with pytest.raises(Refused, match="not the content approved"):
+        project.run("reviewer", "check", i, "--result", "verified", "--set", "note=x")
+    project.run("reviewer", "check", i, "--result", "failed", "--set", "note=wrong content")
+
+
+def test_hashes_entry_must_name_the_effect(project, fake_adapter):
+    a = project.approval(hash=HASH_B, **{"for": "plan", "hashes": [{"effect": "publish_post", "hash": HASH_A}]})
+    with pytest.raises(Refused, match="does not cover"):
+        intent_merge(project, a)
+    a2 = project.approval(hash=HASH_B, **{"for": "plan", "hashes": [{"hash": HASH_A}]})
+    with pytest.raises(Refused, match="does not cover"):
+        intent_merge(project, a2)
+
+
+def test_same_variable_can_change_again_under_a_new_request(project):
+    def change(req, h):
+        a = project.approval(hash=h, request=req)
+        i = project.run("orchestrator", "intent", "env_var_change", "--factory", "dev",
+                        "--key", f"variable=API_URL,target=site,request={req}", "--content-hash", h,
+                        "--approval", a)["intent"]
+        project.run("orchestrator", "done-by-owner", i, "--source", "message:msg-1")
+        return i
+    change("dev-lead-20261230T090000Z-req1", HASH_A)
+    assert change("dev-lead-20261230T100000Z-req2", HASH_B)  # the undo or a later change: its own key

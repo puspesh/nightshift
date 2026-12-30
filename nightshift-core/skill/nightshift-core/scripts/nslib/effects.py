@@ -13,6 +13,12 @@ logged"; docs/cli.md, "effect"):
 3. A check by someone who didn't act: ``verified``, ``failed``,
    ``unverifiable``, or ``pending-check`` with ``next_check_at``.
 
+An intent that never got a result is closed instead by ``not-done``: the
+adapter's search is certain the effect never happened (``effect recover``),
+or the owner says so and the orchestrator records it citing the owner's card
+or message (``effect not-done``). A new intent with the same key may then go
+ahead; while an intent is open, a new one with its key exits 5.
+
 Everything here is read from the registry entry in the factory's effective
 rules (``nslib.effective``), never from the effect's name, so a new kind of
 work needs a registry entry, not code.
@@ -42,13 +48,20 @@ and ``intent`` the intent event's fields. Hooks raise ``OutsideFailure`` on a
 failed outside call. They never act; acting stays with the agent, between
 the intent and the done.
 
+Cost: each step reads the ledger through ``ledger.events``, so ``open``
+grows with the ledger squared. Fine at the core's size; pass one event list
+through if it ever shows.
+
 What the script can and can't confirm
 -------------------------------------
 The script can't read chat. "The approval's author is confirmed from its
 cited source" is checked here as far as files allow: the approval event was
 written by the orchestrator (the only writer of approvals), is approved by
 the owner, cites a source that can be opened again (a card or message id,
-or a PR with its commit), and isn't withdrawn or expired. Reading that
+or a PR with its commit), and isn't withdrawn or expired. What binds an
+approval to an effect is its hash: a single-hash approval covers whatever
+effect applies exactly that content; an approval with ``hashes`` covers each
+listed effect type only with its own hash. Reading that
 source by id is the orchestrator's step when it writes the approval, and the
 steward re-checks every cited source daily (T13). The intent copies the
 approval's source so either check can find it.
@@ -63,16 +76,18 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import NeedsOwner, NotFound, Refused, UsageError
+from . import NeedsOwner, NotEnabled, NotFound, Refused, UsageError
 from . import effective as _effective
 from . import ledger as _ledger
 from . import records as _records
 
 RESULT_KINDS = ("done", "done-by-owner")
+CLOSED_KINDS = RESULT_KINDS + ("not-done",)
 CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
 FINAL_CHECKS = ("verified", "failed", "unverifiable")
 APPROVAL_FOR = ("effect", "merge", "plan")
 SOURCE_KINDS_FOR_OWNER = ("card", "message", "pr")
+SOURCE_KINDS_FOR_ANSWER = ("card", "message")
 
 _HERE = Path(__file__).resolve()
 SKILL_DIR = _HERE.parents[2]  # skill/nightshift-core
@@ -205,7 +220,7 @@ def effect_state(root, effect_id: str) -> dict:
     """Everything the ledger holds for one effect: its intent, result and checks."""
     intent = _event_by_id(root, effect_id, "intent")
     steps = [e for e in _events(root, effect=effect_id) if e.get("id") != effect_id]
-    result = next((e for e in steps if e.get("kind") in RESULT_KINDS), None)
+    result = next((e for e in steps if e.get("kind") in CLOSED_KINDS), None)
     checks = [e for e in steps if e.get("kind") in CHECK_KINDS]
     return {
         "intent": intent,
@@ -213,11 +228,6 @@ def effect_state(root, effect_id: str) -> dict:
         "checks": checks,
         "last_check": checks[-1] if checks else None,
     }
-
-
-def _replaced(root) -> dict:
-    """Intent id -> id of the later intent that replaced it after a search found nothing."""
-    return {e["replaces"]: e["id"] for e in _events(root, kind="intent") if e.get("replaces")}
 
 
 def _role_kind(root, rules: dict, role: str) -> str | None:
@@ -270,7 +280,8 @@ def load_adapter(root, rules: dict, entry: dict):
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             return module
-    return None
+    looked = ", ".join(str(Path(b) / service_role / name / "adapter.py") for b in ADAPTER_DIRS)
+    raise NotEnabled(f"the {service_role} adapter {name!r} is chosen but not installed (looked in {looked})")
 
 
 def _search(root, rules: dict, entry: dict, intent: dict) -> dict:
@@ -325,7 +336,7 @@ def _approval_reasons(root, approval_id: str, factory, effect_type: str, content
     elif source.get("kind") != "pr" and not source.get("id"):
         reasons.append("the approval's source has no id")
     covered = approval.get("hash") == content_hash or any(
-        h.get("hash") == content_hash and h.get("effect") in (None, effect_type)
+        h.get("hash") == content_hash and h.get("effect") == effect_type
         for h in approval.get("hashes") or []
         if isinstance(h, dict)
     )
@@ -390,54 +401,41 @@ def intent(
             reasons.append(f"{effect_type} has no undo or can't be verified, so it is never auto")
         fields["auto_policy"] = auto
 
-    # An earlier intent with the same key: done already, or open (crash before the log).
-    replaces = None
-    replaced = _replaced(root)
-    for ev in _events(root, kind="intent", factory=factory):
-        if ev.get("effect_type") != effect_type or ev.get("effect_key") != effect_key:
-            continue
-        if ev["id"] in replaced:
-            continue
-        state = effect_state(root, ev["id"])
-        if state["result"] is not None:
-            raise Refused(f"this effect was already done ({ev['id']}); a new effect needs a new key")
-        found = _search(root, rules, entry, ev)
-        if found["found"] is True:
-            _write(
-                ctx,
-                "done",
-                factory=factory,
-                source={"kind": "ledger", "id": ev["id"]},
-                hash=ev["hash"],
-                fields={**_effect_fields(ev), "evidence": found["evidence"] or {"note": "found by search"},
-                        "recovered": True, "policy_hash": ev.get("policy_hash")},
-            )
-            raise Refused(f"the search found this effect already done (intent {ev['id']}); recorded it")
-        if found["found"] is None:
-            err = NeedsOwner(
-                f"intent {ev['id']} has no result and {found['why'] or 'the search could not tell'}; "
-                "the owner decides (run `effect recover` to try the search again)"
-            )
-            err.result = {"open_intent": ev["id"]}
-            raise err
-        replaces = ev["id"]
-        fields["replaces"] = replaces
-        fields["replaces_search"] = found["evidence"] or {"note": "search found nothing"}
-
-    if not reasons and executor is not None:
-        adapter = load_adapter(root, rules, entry)
-        hook = getattr(adapter, "effect_pre_check", None) if adapter else None
-        if hook is not None:
-            reasons += [f"adapter: {r}" for r in hook(effect_type, dict(key_fields), {
-                "effect_type": effect_type, "factory": factory, "hash": content_hash, **fields,
-            }) or []]
-
+    # The generic checks come first: nothing is searched or written for a caller that fails them.
     if reasons:
         err = Refused("pre-check failed: " + "; ".join(reasons))
         err.result = {"reasons": reasons}
         raise err
 
-    src = parse_source(source) if source else _default_source(key_fields, factory, fields)
+    # An earlier intent with the same key: done already, or open (a crash before the log).
+    for ev in _events(root, kind="intent", factory=factory):
+        if ev.get("effect_type") != effect_type or ev.get("effect_key") != effect_key:
+            continue
+        result = effect_state(root, ev["id"])["result"]
+        if result is None:
+            err = NeedsOwner(f"intent {ev['id']} with this key has no result; run `effect recover` first")
+            err.result = {"open_intent": ev["id"]}
+            raise err
+        if result["kind"] != "not-done":
+            raise Refused(f"this effect was already done ({ev['id']}); a new effect needs a new key")
+
+    adapter = load_adapter(root, rules, entry)
+    hook = getattr(adapter, "effect_pre_check", None) if adapter else None
+    if hook is not None:
+        reasons = [f"adapter: {r}" for r in hook(effect_type, dict(key_fields), {
+            "effect_type": effect_type, "factory": factory, "hash": content_hash, **fields,
+        }) or []]
+        if reasons:
+            err = Refused("pre-check failed: " + "; ".join(reasons))
+            err.result = {"reasons": reasons}
+            raise err
+
+    if source:
+        src = parse_source(source)
+    elif fields.get("approval"):
+        src = {"kind": "ledger", "id": fields["approval"]}
+    else:
+        src = {"kind": "file", "id": f"factories/{factory}/POLICY.md" if factory else "nightshift.yaml"}
     fields.update(
         {
             "effect_type": effect_type,
@@ -450,18 +448,7 @@ def intent(
     )
     # effect_id is the intent's own id: ledger.append fills it for an intent.
     event_id, path = _write(ctx, "intent", factory=factory, source=src, hash=content_hash, fields=fields)
-    return {"intent": event_id, "path": str(path), "policy_hash": policy_hash,
-            "effect_key": effect_key, "replaces": replaces}
-
-
-def _default_source(key_fields: dict, factory, fields: dict) -> dict:
-    """What the effect acts on, when the caller gives no --source."""
-    commit = next((str(v) for k, v in key_fields.items() if "commit" in k), None)
-    if isinstance(key_fields.get("pr"), int) and commit and re.fullmatch(r"[0-9a-f]{7,64}", commit):
-        return {"kind": "pr", "pr": key_fields["pr"], "commit": commit}
-    if fields.get("approval"):
-        return {"kind": "ledger", "id": fields["approval"]}
-    return {"kind": "file", "id": f"factories/{factory}/POLICY.md" if factory else "nightshift.yaml"}
+    return {"intent": event_id, "path": str(path), "policy_hash": policy_hash, "effect_key": effect_key}
 
 
 # --------------------------------------------------------------------------
@@ -472,9 +459,6 @@ def _open_intent(root, intent_id: str) -> dict:
     state = effect_state(root, intent_id)
     if state["result"] is not None:
         raise Refused(f"{intent_id} already has a result ({state['result']['id']})")
-    replaced = _replaced(root)
-    if intent_id in replaced:
-        raise Refused(f"{intent_id} was replaced by {replaced[intent_id]}")
     return state["intent"]
 
 
@@ -498,11 +482,13 @@ def done(ctx, intent_id: str, evidence: dict) -> dict:
         raise Refused("the owner carries out this effect; record it with done-by-owner")
     ev = _evidence(evidence)
     src = {"kind": "url", "url": ev["url"]} if ev.get("url") else {"kind": "ledger", "id": intent_id}
+    matches = ev.get("content_hash", it["hash"]) == it["hash"]
     event_id, path = _write(
         ctx, "done", factory=it.get("factory"), source=src, hash=ev.get("content_hash") or it["hash"],
-        fields={**_effect_fields(it), "evidence": ev, "policy_hash": it.get("policy_hash")},
+        fields={**_effect_fields(it), "evidence": ev, "content_matches": matches,
+                "policy_hash": it.get("policy_hash")},
     )
-    return {"event": event_id, "path": str(path), "content_matches": ev.get("content_hash", it["hash"]) == it["hash"]}
+    return {"event": event_id, "path": str(path), "content_matches": matches}
 
 
 def done_by_owner(ctx, intent_id: str, source: str, evidence: dict) -> dict:
@@ -515,8 +501,32 @@ def done_by_owner(ctx, intent_id: str, source: str, evidence: dict) -> dict:
     if src["kind"] not in SOURCE_KINDS_FOR_OWNER:
         raise UsageError("done-by-owner cites the owner's card, message or PR")
     ev = _evidence(evidence) if evidence else {"note": "done by the owner"}
+    matches = ev.get("content_hash", it["hash"]) == it["hash"]
     event_id, path = _write(
         ctx, "done-by-owner", factory=it.get("factory"), source=src, hash=ev.get("content_hash") or it["hash"],
+        fields={**_effect_fields(it), "evidence": ev, "content_matches": matches,
+                "policy_hash": it.get("policy_hash")},
+    )
+    return {"event": event_id, "path": str(path), "content_matches": matches}
+
+
+def not_done(ctx, intent_id: str, source: str, evidence: dict) -> dict:
+    """The owner says an open intent's effect never happened; the orchestrator records it.
+
+    For an effect that can't be searched for (by hand, through a connector),
+    this is the only way to close its intent, so a new intent with the same
+    key can go ahead. The orchestrator reads the owner's card or message by
+    id first, and cites it.
+    """
+    if _role(ctx) != "orchestrator":
+        raise Refused("only the orchestrator records not-done, citing the owner's card or message")
+    it = _open_intent(ctx.root, intent_id)
+    src = parse_source(source)
+    if src["kind"] not in SOURCE_KINDS_FOR_ANSWER:
+        raise UsageError("not-done cites the owner's card or message")
+    ev = _evidence(evidence) if evidence else {"note": "the owner says it never happened"}
+    event_id, path = _write(
+        ctx, "not-done", factory=it.get("factory"), source=src, hash=it["hash"],
         fields={**_effect_fields(it), "evidence": ev, "policy_hash": it.get("policy_hash")},
     )
     return {"event": event_id, "path": str(path)}
@@ -536,6 +546,8 @@ def check(ctx, intent_id: str, result: str, evidence: dict, next_check_at: str |
     it, res = state["intent"], state["result"]
     if res is None:
         raise Refused(f"{intent_id} has no done event yet; there is nothing to check")
+    if res["kind"] == "not-done":
+        raise Refused(f"{intent_id} never happened ({res['id']}); there is nothing to check")
     if state["last_check"] is not None and state["last_check"]["kind"] in FINAL_CHECKS:
         raise Refused(f"{intent_id} was already checked: {state['last_check']['kind']} ({state['last_check']['id']})")
     actors = {it.get("role")} | ({res.get("role")} if res.get("kind") == "done" else set())
@@ -557,6 +569,8 @@ def check(ctx, intent_id: str, result: str, evidence: dict, next_check_at: str |
     elif next_check_at:
         raise UsageError("--next-check-at goes only with pending-check")
     ev = fields["evidence"]
+    if result == "verified" and (res.get("content_matches") is False or res.get("hash") != it["hash"]):
+        raise Refused("the content applied is not the content approved, so it can't be verified")
     if source:
         src = parse_source(source)
     elif ev.get("url"):
@@ -578,8 +592,8 @@ def check(ctx, intent_id: str, result: str, evidence: dict, next_check_at: str |
 def suggest_check(root, intent_id: str) -> dict | None:
     """Ask the adapter's check hook for a suggested result. None if there is no hook."""
     state = effect_state(root, intent_id)
-    if state["result"] is None:
-        raise Refused(f"{intent_id} has no done event yet")
+    if state["result"] is None or state["result"]["kind"] == "not-done":
+        raise Refused(f"{intent_id} has no done event")
     it = state["intent"]
     rules, _ = _rules(root, it.get("factory"))
     entry = _entry(rules, it["effect_type"])
@@ -595,43 +609,49 @@ def suggest_check(root, intent_id: str) -> dict | None:
 
 
 def recover(ctx, intent_id: str) -> dict:
-    """An intent with no result: search for its key. Never retries the effect."""
+    """An intent with no result: search for its key. Never retries the effect.
+
+    Found: a ``done`` with ``recovered: true`` and ``acted_by`` the intent's
+    writer (the recovering role only records it). Certain it never happened:
+    a ``not-done``, so a new intent with the key may go ahead. Can't tell:
+    exit 5, and the owner decides (``effect not-done`` or ``done-by-owner``).
+    """
     root = ctx.root
+    _role(ctx)
     it = _open_intent(root, intent_id)
     rules, _ = _rules(root, it.get("factory"))
     entry = _entry(rules, it["effect_type"])
     found = _search(root, rules, entry, it)
-    if found["found"] is True:
-        event_id, path = _write(
-            ctx, "done", factory=it.get("factory"), source={"kind": "ledger", "id": intent_id}, hash=it["hash"],
-            fields={**_effect_fields(it), "evidence": found["evidence"] or {"note": "found by search"},
-                    "recovered": True, "policy_hash": it.get("policy_hash")},
-        )
-        return {"found": True, "event": event_id, "path": str(path)}
-    if found["found"] is False:
-        # Certain it never happened: the next `effect intent` with this key replaces this one.
-        return {"found": False, "event": None, "evidence": found["evidence"]}
-    err = NeedsOwner(f"can't tell whether {intent_id} happened: {found['why'] or 'the search was inconclusive'}")
-    err.result = {"found": None}
-    raise err
+    if found["found"] is None:
+        err = NeedsOwner(f"can't tell whether {intent_id} happened: {found['why'] or 'the search was inconclusive'}")
+        err.result = {"found": None}
+        raise err
+    kind = "done" if found["found"] else "not-done"
+    note = "found by search" if found["found"] else "search found nothing"
+    fields = {**_effect_fields(it), "evidence": found["evidence"] or {"note": note},
+              "recovered": True, "acted_by": it.get("role"), "policy_hash": it.get("policy_hash")}
+    if kind == "done":
+        fields["content_matches"] = True
+    event_id, path = _write(ctx, kind, factory=it.get("factory"), source={"kind": "ledger", "id": intent_id},
+                            hash=it["hash"], fields=fields)
+    return {"found": found["found"], "event": event_id, "path": str(path)}
 
 
 def open_effects(ctx, factory: str | None = None) -> dict:
     """Intents with no result, effects done but not checked, and pending checks with their next time."""
     root, now = ctx.root, _now(ctx)
-    replaced = _replaced(root)
     opened, unchecked, due = [], [], []
     filters = {"kind": "intent"}
     if factory:
         filters["factory"] = factory
     for it in _events(root, **filters):
-        if it["id"] in replaced:
-            continue
         state = effect_state(root, it["id"])
         row = {"effect_id": it["id"], "effect_type": it.get("effect_type"), "effect_key": it.get("effect_key"),
                "factory": it.get("factory"), "role": it.get("role"), "written_at": it.get("written_at")}
         if state["result"] is None:
             opened.append(row)
+        elif state["result"]["kind"] == "not-done":
+            continue
         elif state["last_check"] is None:
             unchecked.append(row)
         elif state["last_check"]["kind"] == "pending-check":
@@ -656,12 +676,12 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--approval")
     g.add_argument("--auto")
     i.add_argument("--source")
-    for name in ("done", "done-by-owner", "check"):
+    for name in ("done", "done-by-owner", "not-done", "check"):
         d = sub.add_parser(name, add_help=False)
         d.add_argument("intent_id")
         d.add_argument("--from", dest="from_path")
         d.add_argument("--set", dest="sets", action="append", default=[])
-        d.add_argument("--source", required=(name == "done-by-owner"))
+        d.add_argument("--source", required=name in ("done-by-owner", "not-done"))
         if name == "check":
             d.add_argument("--result", required=True)
             d.add_argument("--next-check-at")
@@ -687,7 +707,7 @@ def _parse(argv: list[str]):
     except SystemExit:
         raise UsageError(f"bad arguments: {' '.join(argv)}") from None
     if not args.sub:
-        raise UsageError("effect needs a subcommand: intent, done, done-by-owner, check, recover, open")
+        raise UsageError("effect needs a subcommand: intent, done, done-by-owner, not-done, check, recover, open")
     return args
 
 
@@ -707,6 +727,8 @@ def cli(argv: list[str], ctx) -> dict:
         return done(ctx, args.intent_id, _input(args))
     if args.sub == "done-by-owner":
         return done_by_owner(ctx, args.intent_id, args.source, _input(args))
+    if args.sub == "not-done":
+        return not_done(ctx, args.intent_id, args.source, _input(args))
     if args.sub == "check":
         return check(ctx, args.intent_id, args.result, _input(args), args.next_check_at, args.source)
     if args.sub == "recover":

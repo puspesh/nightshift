@@ -152,7 +152,7 @@ POST = {  # a content-style effect through a connector: no adapter, can't search
 }
 ENV = {
     "name": "env_var_change", "version": 1, "summary": "Change an env var.", "through": None,
-    "executor": {"who": ["owner"]}, "pre_check": [], "key": ["variable", "target"], "search": None,
+    "executor": {"who": ["owner"]}, "pre_check": [], "key": ["variable", "target", "request"], "search": None,
     "verified_when": [{"id": "next-deploy", "text": "next deploy has it"}], "verifiable": True,
     "undo": {"text": "restore"}, "checker": "lead", "release_kind": "none",
     "may_duplicate": False, "never_auto": True,

@@ -86,6 +86,7 @@ One file per event, never edited, moved or deleted. Every event has `id`, `kind`
 | `hand-off` | the orchestrator | the sending factory's report or run record | the intake file | `intake`, `to_factory` |
 | `intent` | the agent doing the effect, before the call | the PR and commit, or the file, being acted on | the content the effect will apply | `effect_type`, `effect_key`, `effect_id`, and either `approval` (the approval event's id) or `auto_policy` (the policy hash that lists the action as auto) |
 | `done`, `done-by-owner` | the agent doing the effect; the orchestrator for `done-by-owner`, citing the owner's message | the result, such as the merge commit or object | the content applied | the effect fields and `evidence` |
+| `not-done` | the orchestrator, citing the owner; or the agent whose search was certain (`effect recover`) | the owner's card or message, or the intent | the intent's content | the effect fields and `evidence`; closes an intent whose effect never happened, so a new intent with the same key may go ahead |
 | `verified`, `failed`, `unverifiable`, `pending-check` | the checking agent | what it read, such as the live URL or deploy | what it read | the effect fields, `checker`, `evidence`; `pending-check` also `next_check_at` |
 
 All steps of one effect share its `effect_id`, which is the id of its `intent` event. `source` always points to something that can be opened again: an approval cites the card's decision id, the owner's message id, or the PR number and merge commit.

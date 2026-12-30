@@ -128,25 +128,30 @@ Writer: orchestrator. Result: `role`.
 
 ### effect (T5)
 
-The steps every outside effect goes through, each a ledger event. Adapters add only their own pre-check, search and check hooks (docs/adapters.md).
+The steps every outside effect goes through, each a ledger event. Everything is read from the effect's entry in the factory's effective rules, never from its name. Adapters add only their own pre-check, search and check hooks (docs/adapters.md, "Effect hooks"). A chosen adapter that isn't installed exits 9; an effect with no adapter (by hand, a connector) skips the hooks.
 
-`effect intent <effect-type> --factory NAME --key KEY --content-hash H (--approval LEDGER_ID | --auto POLICY_HASH)`
-Runs the pre-check: the effect type exists in the registry and the factory's effective rules; the approval exists, is for this content hash, isn't expired or withdrawn, and its author is confirmed from its cited source; or the action is auto under the policy hash in force; and the adapter's own pre-check. Then writes the intent. Result: `intent`, `policy_hash`. Exit 3 if the pre-check fails (reasons listed), 5 if an earlier intent with the same key has no result (run `effect recover` first).
+`--key` is a JSON object or `name=value,name=value`. It must hold every field the entry's `key` lists; other fields (such as `repo`) are kept as context for the adapter. The intent stores them as `key_fields`, and `effect_key` is the key fields alone in registry order, `pr=42;head_commit=9f8e7d6`. A `SOURCE` is `card:<id>`, `message:<id>`, `ledger:<id>`, `file:<path>`, `url:<url>` or `pr:<number>@<commit>`.
+
+`effect intent <effect-type> --factory NAME --key KEY --content-hash H (--approval LEDGER_ID | --auto POLICY_HASH) [--source SOURCE]`
+Runs the pre-check: the effect type is in the effective registry; the caller's role kind is in the entry's `executor.who` (the orchestrator writes the intent for an owner-only step); the approval was written by the orchestrator, is approved by the owner, is `for` an effect, merge or plan in this factory, cites a card, message or PR, covers this content hash (directly, or in `hashes` under this effect type), and its request isn't expired or withdrawn; or the action is `auto` under the policy hash in force and the entry isn't `never_auto` and has an undo and a way to verify; then, if no earlier intent with the key is open or done, the adapter's own pre-check. The script can't read chat: confirming the approval's author by reading its source is the orchestrator's step when it writes the approval, re-checked daily by the steward. Then writes the intent, with `source` from `--source`, else the approval event, else the factory's POLICY.md. Result: `intent`, `policy_hash`, `effect_key`. Exit 3 if the pre-check fails (reasons listed) or the key was already done, 5 if an earlier intent with the same key has no result (run `effect recover` first). Nothing is searched or written before the caller's own checks pass.
 
 `effect done <intent-id> --from FILE | --set k=v ...`
-Writer: the role that wrote the intent. Records raw evidence: object id, URL, status code, content hash. Result: `event`.
+Writer: the role that wrote the intent; refused for an owner-only effect. Records raw evidence: object id, URL, status code, content hash, and `content_matches` (the evidence's content hash, if given, equals the intent's). Result: `event`, `content_matches`.
 
 `effect done-by-owner <intent-id> --source SOURCE [--set k=v ...]`
-For a step the owner does by hand. Writer: orchestrator, which first confirms the owner wrote the cited source. Result: `event`.
+For a step the owner does by hand. Writer: orchestrator, which first reads the owner's card, message or PR by id and cites it. Result: `event`, `content_matches`.
 
-`effect check <intent-id> --result verified|failed|unverifiable|pending-check [--next-check-at ISO] --from FILE | --set k=v ...`
-Writer: any role except the one that did the effect (exit 3). `pending-check` needs `--next-check-at`. Result: `event`, and on `failed`, `move_back: <action>` for the orchestrator to apply as a change.
+`effect not-done <intent-id> --source SOURCE [--set k=v ...]`
+The owner says an open intent's effect never happened. Writer: orchestrator, which first reads the owner's card or message by id and cites it (only `card:` or `message:`). Writes a `not-done` event that closes the intent, so a new intent with the same key may go ahead. Result: `event`.
+
+`effect check <intent-id> --result verified|failed|unverifiable|pending-check [--next-check-at ISO] [--source SOURCE] --from FILE | --set k=v ...`
+Writer: a role of the entry's `checker` kind that neither wrote the intent nor the `done` (exit 3). Refused before a result, after `not-done`, after a final check (`verified`, `failed`, `unverifiable`), and for `verified` when the content applied differs from the intent's. `pending-check` needs a future `--next-check-at`, stored in UTC. Result: `event`, and on `failed`, `move_back` (the action, when it is auto now, else null) and `urgency: now`, for the orchestrator to apply as a change.
 
 `effect recover <intent-id>`
-For an intent with no result: asks the adapter's search hook for the key. Found: writes the `done` event from what it found. Result: `found`, `event`. Exit 5 if the adapter can't search or the search is inconclusive; never retries the effect.
+For an intent with no result: asks the adapter's search hook for the key. Found: writes `done` from what it found, with `recovered: true` and `acted_by` (the intent's writer). Certain it never happened: writes `not-done`. Result: `found`, `event`. Exit 5 if the effect can't be searched for or the search can't tell; the owner then decides (`done-by-owner` or `not-done`). Never retries the effect.
 
 `effect open [--factory NAME]`
-Intents with no result, and pending checks with their next time. Result: `open`, `due`.
+Intents with no result, effects done but not yet checked, and pending checks with their next time. Result: `open`, `unchecked`, `due` (each with `overdue`).
 
 ### config and secrets (T6)
 

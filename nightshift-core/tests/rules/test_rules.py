@@ -1,0 +1,381 @@
+"""rule check and rule suspend (plan approval-rules v1, T2): acceptance checks 1 (change class), 2 and the
+suspend half of 4.
+
+Each test builds a small project: nightshift.yaml with the task files adapter, a factory of a made-up
+content type, agents.json with a lead and three reviewers on different models, a frozen plan
+``launch-post/v1`` with its request, the lead's run record naming the plan's reviews, and a rule AR-1
+that names every condition kind. A test changes one thing and runs ns.py as the orchestrator would.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+CORE = Path(__file__).resolve().parents[2]
+SCRIPTS = CORE / "skill" / "nightshift-core" / "scripts"
+for p in (SCRIPTS, CORE / "tests" / "validate"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+import ns  # noqa: E402
+from nslib import effective, hashing, ledger, records, rules  # noqa: E402
+
+NOW = "2026-12-30T10:00:00Z"
+FACTORY = "acme"
+SLUG = "launch-post"
+PLAN = f"{SLUG}/v1"
+REQUEST = "acme-lead-20261230T090000Z-r1q1"
+RUN = "acme-lead-20261230T080000Z-u1n1"
+INTAKE = "orchestrator-20261230T075000Z-i1n1"
+
+HEAD = "| id | title | kind | touches | depends | checks | size |\n|---|---|---|---|---|---|---|\n"
+ROWS = ["| T1 | Draft the post | build | posts/launch.md | | post reads well | S |",
+        "| T2 | Review the post | review | | T1 | reviewer passes | S |"]
+ENVELOPE = ("## Envelope\n\n| threads_at_once | threads_in_total | review_rounds | deadline |\n|---|---|---|---|\n"
+            "| 1 | 2 | 2 | 2d |\n")
+
+TYPE = {
+    "type": "contenttype", "version": "0.1.0", "skill_major": 0, "description": "A made-up type for tests.",
+    "services": {"required": ["task_store"], "optional": []}, "mode": "hands-on", "lifetime": "always-on",
+    "registry": "registry.yaml", "tools": {"tasks": {"role": "task_store"}},
+    "agents": {"acme-lead": {"kind": "lead", "lifetime": "persistent", "tools": ["tasks"]},
+               "reviewer": {"kind": "reviewer", "lifetime": "transitory", "max_at_once": 3, "tools": []}},
+    "actions": {}, "triggers": [{"kind": "request"}],
+}
+
+RULE = {"skill": "0.1.0", "written_at": NOW, "role": "orchestrator", "id": "AR-1", "short": "Small launch posts",
+        "covers": "Small plans for one launch post", "factories": [FACTORY],
+        "when": [{"kind": "max_size", "value": "S"}, {"kind": "touches_only", "value": ["posts/**"]},
+                 {"kind": "no_new_effect_types", "value": True}, {"kind": "inside_envelope", "value": True},
+                 {"kind": "trusted_input", "value": True}],
+        "reviewer": "fresh_different_model", "sample": 5, "expires": "2027-03-31", "status": "active"}
+
+ALL_NAMES = ["max_size", "touches_only", "no_new_effect_types", "inside_envelope", "trusted_input", "reviewer",
+             "plan_only", "no_product_decision", "no_policy_change"]
+
+
+def agent(role, kind, factory=None, model="opus", state="running"):
+    return {"role": role, "kind": kind, "factory": factory, "thread": "cmsg_01Example", "model": model,
+            "standing": kind in ("lead", "orchestrator"), "state": state, "last_seen": NOW, "lead_number": 1}
+
+
+def design(effects="No outside effect.", extra=""):
+    return (f"---\nplan: {SLUG}\nversion: 1\nfactory: {FACTORY}\nlead: acme-lead\n---\n\n# Launch post\n\n"
+            f"## Goal and why\n\nTell people.\n\n{extra}## Effects\n\n{effects}\n\n## Open decisions\n\nNone.\n")
+
+
+def work_plan(rows=ROWS, envelope=ENVELOPE):
+    return (f"---\nplan: {SLUG}\nversion: 1\n---\n\n# Work plan\n\n## Tasks\n\n" + HEAD + "\n".join(rows)
+            + "\n\n" + envelope)
+
+
+DECISIONS = ("# Decisions\n\n## D1: post length\n\n- size: minor\n- status: settled\n- decided_by: acme-lead\n")
+
+
+class Project:
+    def __init__(self, root: Path, capsys):
+        self.root, self.capsys = root, capsys
+        (root / "nightshift.yaml").write_text(records.dump_yaml({
+            "skill": "nightshift-core 0.1", "time_zone": "UTC", "services": {"task_store": "files"},
+            "threads_max": 6, "factories": [FACTORY]}))
+        tdir = root / "factories" / FACTORY / "type"
+        tdir.mkdir(parents=True)
+        (tdir / "type.yaml").write_text(records.dump_yaml(TYPE))
+        (tdir / "registry.yaml").write_text(records.dump_yaml({}))
+        (root / "factories" / FACTORY / "factory.yaml").write_text(records.dump_yaml({"factory": FACTORY}))
+        (root / "status").mkdir()
+        self.agents([agent("orchestrator", "orchestrator"), agent("acme-lead", "lead", FACTORY, "opus"),
+                     agent("reviewer-1", "reviewer", FACTORY, "sonnet"),
+                     agent("reviewer-2", "reviewer", FACTORY, "fable", state="archived"),
+                     agent("coder-1", "worker", FACTORY, "haiku")])
+        self.plan()
+        self.intake("trusted")
+        self.run_record(["plan review: reviewer-1 passed", "plan review: reviewer-2 passed"])
+        self.request()
+        self.rule()
+
+    def agents(self, rows):
+        (self.root / "status" / "agents.json").write_text(json.dumps({"skill": "0.1.0", "written_at": NOW,
+                                                                      "agents": rows}))
+
+    def plan(self, design_text=None, work_text=None, decisions=DECISIONS):
+        v1 = self.root / "factories" / FACTORY / "plans" / SLUG / "v1"
+        v1.mkdir(parents=True, exist_ok=True)
+        (v1 / "design.md").write_text(design_text if design_text is not None else design())
+        (v1 / "work-plan.md").write_text(work_text if work_text is not None else work_plan())
+        (v1 / "decisions.md").write_text(decisions)
+
+    def intake(self, trust):
+        d = self.root / "factories" / FACTORY / "intake"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{INTAKE}.md").write_text(records.join_front_matter(
+            {"skill": "0.1.0", "written_at": NOW, "id": INTAKE, "role": "orchestrator", "kind": "request",
+             "trust": trust}, "A made-up ask.\n"))
+
+    def run_record(self, notes, run=RUN, intake=INTAKE):
+        d = self.root / "factories" / FACTORY / "runs" / "2026-12"
+        d.mkdir(parents=True, exist_ok=True)
+        trigger = {"kind": "request", "at": NOW, **({"intake": intake} if intake else {})}
+        (d / f"{run}.md").write_text(records.join_front_matter(
+            {"skill": "0.1.0", "written_at": NOW, "id": run, "factory": FACTORY, "lead_number": 1,
+             "trigger": trigger, "plan": PLAN, "timeline": [{"at": NOW, "note": n} for n in notes]}))
+
+    def request(self, **extra):
+        d = self.root / "requests"
+        d.mkdir(exist_ok=True)
+        fields = {"skill": "0.1.0", "written_at": NOW, "id": REQUEST, "role": "acme-lead", "kind": "approval",
+                  "for": "plan", "factory": FACTORY, "plan": PLAN, "hashes": [], **extra}
+        (d / f"{REQUEST}.md").write_text(records.join_front_matter(fields, "## Details\n"))
+
+    def rule(self, **changes):
+        d = self.root / "rules"
+        d.mkdir(exist_ok=True)
+        (d / "AR-1.md").write_text(records.join_front_matter({**RULE, **changes}))
+
+    def run(self, *argv, role="orchestrator", now=NOW):
+        code = ns.main(["--root", str(self.root), "--role", role, "--now", now, *argv])
+        return code, json.loads(self.capsys.readouterr().out)
+
+    def check(self, **kw):
+        return self.run("rule", "check", "--rule", "AR-1", "--request", REQUEST, **kw)
+
+
+@pytest.fixture
+def project(ns_root, capsys):
+    return Project(ns_root, capsys)
+
+
+def results(out):
+    return {c["name"]: c["result"] for c in out["conditions"]}
+
+
+def failed_only(project, name):
+    code, out = project.check()
+    assert code == 1, out
+    res = results(out)
+    assert [n for n, r in res.items() if r == "fail"] == [name], out["conditions"]
+    assert name in out["error"]["message"] and out["passed"] is False
+    return {c["name"]: c for c in out["conditions"]}[name]["evidence"]
+
+
+# --------------------------------------------------------------------------
+# A plan that meets everything passes, with every condition and exclusion listed once
+
+def test_a_plan_meeting_every_condition_passes(project):
+    code, out = project.check()
+    assert code == 0, out
+    assert out["passed"] is True and out["rule"] == "AR-1" and out["request"] == REQUEST
+    assert [c["name"] for c in out["conditions"]] == ALL_NAMES
+    assert all(c["result"] == "pass" and c["evidence"] for c in out["conditions"])
+
+
+def test_exclusions_are_checked_when_when_omits_them(project):
+    project.rule(when=[{"kind": "max_size", "value": "M"}])
+    code, out = project.check()
+    assert code == 0, out
+    assert [c["name"] for c in out["conditions"]] == [
+        "max_size", "reviewer", "plan_only", "no_product_decision", "no_policy_change", "trusted_input",
+        "inside_envelope"]
+
+
+# --------------------------------------------------------------------------
+# Each condition kind fails in turn, named
+
+def test_max_size_fails(project):
+    project.plan(work_text=work_plan([ROWS[0], ROWS[1].replace("| S |", "| M |")]))
+    assert "T2 is M" in failed_only(project, "max_size")
+
+
+def test_touches_only_fails(project):
+    project.plan(work_text=work_plan([ROWS[0].replace("posts/launch.md", "pages/home.md"), ROWS[1]]))
+    assert "pages/home.md" in failed_only(project, "touches_only")
+
+
+def test_no_new_effect_types_fails(project):
+    known = sorted(effective.effective(project.root, FACTORY)[0].get("effects") or {})
+    effects = "The task changes `launch_rocket_now` once." + (f" It uses `{known[0]}`." if known else "")
+    project.plan(design_text=design(effects=effects))
+    assert "launch_rocket_now" in failed_only(project, "no_new_effect_types")
+
+
+def test_inside_envelope_fails_without_an_envelope_table(project):
+    project.plan(work_text=work_plan(envelope=""))
+    assert "no envelope table" in failed_only(project, "inside_envelope")
+
+
+def test_trusted_input_fails_on_an_untrusted_intake(project):
+    project.intake("untrusted")
+    assert "untrusted" in failed_only(project, "trusted_input")
+
+
+# --------------------------------------------------------------------------
+# The reviewer condition (D1, its source settled as D2)
+
+def test_reviewer_fails_without_a_fresh_reviewer(project):
+    project.run_record(["plan review: reviewer-1 passed"])
+    assert "no fresh reviewer" in failed_only(project, "reviewer")
+
+
+@pytest.mark.parametrize("same_as", ["opus", "sonnet"])  # the lead's model, then the plan reviewer's
+def test_reviewer_fails_when_the_fresh_reviewer_shares_a_model(project, same_as):
+    project.agents([agent("orchestrator", "orchestrator"), agent("acme-lead", "lead", FACTORY, "opus"),
+                    agent("reviewer-1", "reviewer", FACTORY, "sonnet"),
+                    agent("reviewer-2", "reviewer", FACTORY, same_as)])
+    assert "no fresh reviewer on another model" in failed_only(project, "reviewer")
+
+
+def test_reviewer_must_be_a_reviewer_kind(project):
+    project.run_record(["plan review: reviewer-1 passed", "plan review: coder-1 passed"])
+    assert "coder-1 is a worker, not a reviewer" in failed_only(project, "reviewer")
+
+
+def test_reviewer_fails_without_a_run_record_for_the_plan(project):
+    for p in (project.root / "factories" / FACTORY / "runs").rglob("*.md"):
+        p.unlink()
+    assert "no run record" in failed_only(project, "reviewer")
+
+
+def test_review_note_has_one_form():
+    assert rules.review_note("reviewer-1") == "plan review: reviewer-1 passed"
+    assert rules.REVIEW_RE.match(rules.review_note("reviewer-1"))["role"] == "reviewer-1"
+    assert not rules.REVIEW_RE.match("plan review by reviewer-1: ok")
+
+
+# --------------------------------------------------------------------------
+# Each fixed exclusion fails even when the rule's when omits it
+
+@pytest.fixture
+def minimal(project):
+    project.rule(when=[{"kind": "max_size", "value": "M"}])
+    return project
+
+
+@pytest.mark.parametrize("field,value,found", [("size", "major", "is major"), ("status", "open", "is open"),
+                                               ("decided_by", "owner", "decided by the owner")])
+def test_no_product_decision_fails(minimal, field, value, found):
+    minimal.plan(decisions=DECISIONS.replace({"size": "- size: minor", "status": "- status: settled",
+                                              "decided_by": "- decided_by: acme-lead"}[field], f"- {field}: {value}"))
+    assert found in failed_only(minimal, "no_product_decision")
+
+
+def test_an_open_decision_in_design_md_fails(minimal):
+    minimal.plan(design_text=design().replace("## Open decisions\n\nNone.", "## Open decisions\n\n- Which channel?"))
+    assert "open decisions" in failed_only(minimal, "no_product_decision")
+
+
+@pytest.mark.parametrize("touch", ["nightshift.yaml", "principles.md", "rules/AR-2.md",
+                                   f"factories/{FACTORY}/factory.yaml", "context/house-rules.md"])
+def test_no_policy_change_fails_on_a_policy_touch(minimal, touch):
+    ctx = minimal.root / "context"
+    ctx.mkdir(exist_ok=True)
+    (ctx / "house-rules.md").write_text("---\nkind: policy\n---\n\nRules agents follow.\n")
+    minimal.plan(work_text=work_plan([ROWS[0].replace("posts/launch.md", touch), ROWS[1]]))
+    assert touch in failed_only(minimal, "no_policy_change")
+
+
+def test_no_policy_change_fails_on_a_heading_that_changes_limits(minimal):
+    minimal.plan(design_text=design(extra="## Raise the review limits\n\nMore rounds.\n\n"))
+    assert "Raise the review limits" in failed_only(minimal, "no_policy_change")
+
+
+def test_the_when_exclusions_still_run_when_omitted(minimal):
+    minimal.intake("untrusted")
+    minimal.plan(work_text=work_plan(envelope=""))
+    code, out = minimal.check()
+    assert code == 1
+    res = results(out)
+    assert res["trusted_input"] == "fail" and res["inside_envelope"] == "fail"
+
+
+# --------------------------------------------------------------------------
+# Refusals (exit 3) and missing things (exit 4)
+
+@pytest.mark.parametrize("changes", [{"status": "suspended"}, {"status": "revoked"}, {"expires": "2026-12-29"},
+                                     {"factories": ["example-site"]}])
+def test_rule_not_in_force_or_not_covering_is_refused(project, changes):
+    project.rule(**changes)
+    code, out = project.check()
+    assert code == 3, out
+
+
+def test_the_last_day_still_counts(project):
+    project.rule(expires="2026-12-30", factories="all")
+    assert project.check()[0] == 0
+
+
+def test_a_request_not_for_a_plan_is_refused(project):
+    project.request(**{"for": "merge"})
+    assert project.check()[0] == 3
+
+
+def test_only_the_orchestrator_checks(project):
+    for role in ("acme-lead", "reviewer-1", "steward"):
+        assert project.check(role=role)[0] == 3
+
+
+def test_missing_rule_request_or_plan(project):
+    assert project.run("rule", "check", "--rule", "AR-9", "--request", REQUEST)[0] == 4
+    assert project.run("rule", "check", "--rule", "AR-1", "--request", "acme-lead-20261230T090000Z-zzzz")[0] == 4
+    project.request(plan=f"{SLUG}/v2")
+    assert project.check()[0] == 4
+    assert project.run("rule", "check", "--rule", "R-1", "--request", REQUEST)[0] == 2
+
+
+# --------------------------------------------------------------------------
+# rule suspend (the suspend half of check 4)
+
+def test_suspend_writes_the_event_and_later_checks_refuse(project):
+    code, out = project.run("rule", "suspend", "--rule", "AR-1", "--reason", "a plan under it failed check 2",
+                            "--source", "ledger:reviewer-1-20261230T095500Z-c1x7")
+    assert code == 0, out
+    assert out["rule"] == "AR-1" and out["status"] == "suspended"
+    fields, _ = records.read(project.root / "rules" / "AR-1.md")
+    assert fields["status"] == "suspended" and fields["covers"] == RULE["covers"]
+    (ev,) = ledger.events(project.root, kind="rule")
+    assert ev["id"] == out["event"] and ev["role"] == "orchestrator" and ev["factory"] is None
+    assert ev["rule"] == "AR-1" and ev["action"] == "suspended" and ev["reason"] == "a plan under it failed check 2"
+    assert ev["source"] == {"kind": "ledger", "id": "reviewer-1-20261230T095500Z-c1x7"}
+    assert ev["hash"] == hashing.digest_file(project.root / "rules" / "AR-1.md")
+    assert project.check()[0] == 3
+    again = project.run("rule", "suspend", "--rule", "AR-1", "--reason", "again", "--source", "message:cmsg_01X")
+    assert again[0] == 3  # only an active rule is suspended
+    assert len(ledger.events(project.root, kind="rule")) == 1
+
+
+def test_suspend_is_the_orchestrators_and_needs_a_rule(project):
+    args = ("rule", "suspend", "--rule", "AR-1", "--reason", "r", "--source", "message:cmsg_01X")
+    assert project.run(*args, role="acme-lead")[0] == 3
+    assert records.read(project.root / "rules" / "AR-1.md")[0]["status"] == "active"
+    assert project.run("rule", "suspend", "--rule", "AR-7", "--reason", "r", "--source", "message:cmsg_01X")[0] == 4
+    bad = project.run("rule", "suspend", "--rule", "AR-1", "--reason", "r", "--source", "nonsense")
+    assert bad[0] == 2 and records.read(project.root / "rules" / "AR-1.md")[0]["status"] == "active"
+
+
+# --------------------------------------------------------------------------
+# Check 1: any change under rules/ is the owner's
+
+def test_a_change_under_rules_is_the_owners(ns_root):
+    from nslib.classify import classify
+    from t6_project import good_spec, write_change, write_project
+    root = write_project(ns_root, good_spec())
+    cid = "orchestrator-20261230T100000Z-ru11"
+    write_change(root, cid, {"rules/AR-1.md": records.join_front_matter(RULE)}, factory=None,
+                 command="/factory rules add")
+    out = classify(root, cid)
+    assert out["class"] == "loosen" and "rules/" in out["class_rule"]
+    # Even a change that only lowers a rule's sample is the owner's: it is a rule.
+    (root / "rules").mkdir(exist_ok=True)
+    (root / "rules" / "AR-1.md").write_text(records.join_front_matter(RULE))
+    write_change(root, cid, {"rules/AR-1.md": records.join_front_matter({**RULE, "sample": 2})}, factory=None,
+                 command="/factory rules change")
+    assert classify(root, cid)["class"] == "loosen"
+
+
+def test_no_vendor_or_factory_name_in_the_module():
+    text = (SCRIPTS / "nslib" / "rules.py").read_text().lower()
+    for word in ("github", "vercel", "beads", "openai", "slack", "notion", "development", "content factory"):
+        assert word not in text, word

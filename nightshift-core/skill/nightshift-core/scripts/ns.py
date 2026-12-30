@@ -56,6 +56,8 @@ TABLE = {
     "plan freeze": "nslib.plans",
     "plan check": "nslib.plans",
     "factory end-check": "nslib.endcheck",
+    "rule check": "nslib.rules",
+    "rule suspend": "nslib.rules",
     "ask-model": "nslib.other_model",
     "flow": "stage2",
     "releases": "stage2",

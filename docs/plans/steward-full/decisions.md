@@ -11,3 +11,15 @@
 - decided_at: 2026-12-30T16:58:00Z
 - supersedes: none
 - source: spec, "The steward: the orchestrator's helper": "Proposes cleanups such as old branches and drafts. Puspesh approves deletions."
+
+## D2: proposal duplicates are matched by content, and taken work blocks while open
+
+- size: minor
+- status: settled
+- options: match on origin (with its line) and text hash; match on content (the origin without its line number, plus the text hash) and let a taken proposal block while its work is open
+- choice: content. A candidate's duplicate key is its kind, its origin without any line number (the repo and path; the check id; the goal id) and its text hash, the text trimmed of surrounding whitespace. An earlier proposal with the same key blocks a new one while it is open (no lead decision), forever once rejected, and, once taken, while a run record of the factory whose trigger names that intake item has no result, or no such run record exists yet. Once that run has a result, a candidate with the same key may be filed again.
+- why: matching the line number files a TODO again whenever lines above it move, and a taken proposal that stops blocking is filed again up to the weekly cap, which sends leads the same work twice. The run record is where the core already records that work on an intake item is open or closed, so no new field is needed.
+- decided_by: dev-lead
+- decided_at: 2026-12-30T18:42:00Z
+- supersedes: none
+- source: none

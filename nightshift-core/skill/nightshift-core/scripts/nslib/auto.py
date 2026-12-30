@@ -26,6 +26,7 @@ owner's approval of that change moves the action.
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from pathlib import Path
 
@@ -48,8 +49,42 @@ def settings(rules: dict) -> dict:
     return {k: int(got.get(k) or DEFAULT[k]) for k in DEFAULT}
 
 
+NONE = "(none)"  # how apply.py writes a value that isn't there
+
+
+def _diff_value(text: str):
+    """(value, rest) for one side of a diff line as apply.py writes it: JSON, or ``(none)``."""
+    if text.startswith(NONE):
+        return None, text[len(NONE):]
+    value, end = json.JSONDecoder().raw_decode(text)
+    return value, text[end:]
+
+
+def moved_off_auto(diff: str) -> list[tuple[str, str]]:
+    """(factory, action) pairs a change's diff moves from ``auto`` to ``approval`` or drops.
+
+    Reads the lines ``apply.diff_text`` writes, ``factories.<f>.actions.<a>: <before> -> <after>``,
+    each side a JSON value or ``(none)``; a missing action counts as ``approval`` (docs/config.md)."""
+    out = []
+    for line in str(diff or "").splitlines():
+        key, sep, rest = line.partition(": ")
+        parts = key.split(".")
+        if not sep or len(parts) != 4 or parts[0] != "factories" or parts[2] != "actions":
+            continue
+        try:
+            before, rest = _diff_value(rest)
+            if not rest.startswith(" -> "):
+                continue
+            after, rest = _diff_value(rest[4:])
+        except ValueError:
+            continue
+        if not rest.strip() and before == "auto" and after in ("approval", None):
+            out.append((parts[1], parts[3]))
+    return out
+
+
 def _demotions(root: Path, events: list) -> dict:
-    """(factory, action) -> [times]: applied changes whose diff moves the action off auto."""
+    """(factory, action) -> [times]: applied changes that move the action off auto."""
     out = {}
     for e in events:
         if e.get("kind") != "change" or not e.get("change"):
@@ -61,12 +96,8 @@ def _demotions(root: Path, events: list) -> dict:
             fields, _ = records.read(path)
         except NsError:
             continue
-        for line in str(fields.get("diff") or "").splitlines():
-            key, _, move = line.partition(": ")
-            parts = key.split(".")
-            if len(parts) == 4 and parts[0] == "factories" and parts[2] == "actions" \
-                    and move.strip() in ("auto -> approval", "auto -> (none)"):
-                out.setdefault((parts[1], parts[3]), []).append(_t(e.get("written_at")))
+        for pair in moved_off_auto(fields.get("diff")):
+            out.setdefault(pair, []).append(_t(e.get("written_at")))
     return out
 
 

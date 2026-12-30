@@ -192,26 +192,81 @@ def test_a_not_done_effect_never_happened_and_is_skipped(setup):
     assert auto.counts(ctx(root))[f"{FACTORY}:{ACTION}"] == 10
 
 
-def demote(root, when, line=f"factories.{FACTORY}.actions.{ACTION}: auto -> approval"):
+def demote(root, when, before, after):
+    """An applied change on record, its diff written by the core's own writer (apply._diff_lines)."""
+    from nslib import apply as apply_mod
     cid = "orchestrator-20261221T070000Z-dm01"
+    diff = "\n".join(apply_mod._diff_lines({"actions": before}, {"actions": after}, f"factories.{FACTORY}"))
     path = root / "factories" / FACTORY / "changes" / f"{cid}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"---\n{records.dump_yaml({'id': cid, 'factory': FACTORY, 'diff': line})}---\n")
+    path.write_text(f"---\n{records.dump_yaml({'id': cid, 'factory': FACTORY, 'diff': diff})}---\n")
     event(root, "change", factory=FACTORY, now=when, fields={"change": cid})
+    return diff
 
 
-@pytest.mark.parametrize("line,resets", [
-    (f"factories.{FACTORY}.actions.{ACTION}: auto -> approval", True),
-    (f"factories.{FACTORY}.actions.{ACTION}: auto -> (none)", True),
-    (f"factories.{FACTORY}.actions.{ACTION}: approval -> auto", False),
-    (f"factories.{FACTORY}.actions.env_var_change: auto -> approval", False),
+@pytest.mark.parametrize("before,after,resets", [
+    ({ACTION: "auto"}, {ACTION: "approval"}, True),
+    ({ACTION: "auto", "env_var_change": "approval"}, {"env_var_change": "approval"}, True),  # dropped
+    ({ACTION: "approval"}, {ACTION: "auto"}, False),
+    ({"env_var_change": "auto"}, {"env_var_change": "approval"}, False),
 ])
-def test_a_demotion_starts_the_streak_again(setup, line, resets):
+def test_a_demotion_starts_the_streak_again(setup, before, after, resets):
     root = setup()
     verified_row(root, 6, 15)
-    demote(root, at(19), line)
+    diff = demote(root, at(19), before, after)
+    assert '"auto"' in diff  # the values as the core writes them, quoted
     verified_row(root, 6, 20, start=60)
     assert auto.counts(ctx(root))[f"{FACTORY}:{ACTION}"] == (6 if resets else 12)
+
+
+def test_a_demotion_applied_by_the_core_resets_the_streak(tmp_path):
+    """The whole path: init, a factory with the action auto, then the action moved back to approval
+    by ``change propose`` and ``change apply``; the steward reads that real change."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apply"))
+    from apply_helpers import SOURCE, approve, block, drive, make_type, nightshift_yaml, ok, validate, write
+
+    from nslib import ledger
+
+    top = tmp_path / "project-files"
+    top.mkdir()
+    (top / "principles.md").write_text("# Principles\n\n| Id | Rule |\n|---|---|\n| P1 | Keep it simple. |\n")
+    root = top / "nightshift"
+    body = write(tmp_path / "init.md", {"short": "Set up nightshift"}, block("nightshift.yaml", nightshift_yaml()))
+    out = ok(root, "orchestrator", "init", "--from", body, now="2026-12-01T10:00:00Z")
+    assert validate(root, out["change"])[0] == 0
+    approve(root, out["change"], out["hash"])
+    drive(root, out["change"])
+
+    def change(text, command, when, loosen):
+        req = write(tmp_path / f"{when[:10]}.md", {"command": command, "short": command[:40]},
+                    block(f"factories/{FACTORY}/factory.yaml", text))
+        extra = {"type_from": str(make_type(tmp_path / "master" / "types" / "devtype")), "type_source": SOURCE} \
+            if command.startswith("/factory new") else {}
+        if extra:
+            req = write(tmp_path / f"{when[:10]}.md", {"command": command, "short": command[:40], **extra},
+                        block(f"factories/{FACTORY}/factory.yaml", text))
+        got = ok(root, "orchestrator", "change", "propose", "--factory", FACTORY, "--from", req, now=when)
+        assert validate(root, got["id"])[0] == 0, validate(root, got["id"])[1]
+        if loosen:
+            approve(root, got["id"], got["hash"], factory=None if extra else FACTORY)
+        drive(root, got["id"], factory=FACTORY)
+        return got
+
+    change(f"factory: {FACTORY}\nactions:\n  {ACTION}: auto\n", "/factory new devtype", "2026-12-02T10:00:00Z", True)
+    verified_row(root, 6, 10)
+    assert auto.counts(ctx(root))[f"{FACTORY}:{ACTION}"] == 6
+    demotion = change(f"factory: {FACTORY}\nactions:\n  {ACTION}: approval\n", f"/factory {FACTORY} update",
+                      "2026-12-19T10:00:00Z", False)
+    assert demotion["class"] == "tighten" and f'actions.{ACTION}: "auto" -> "approval"' in demotion["diff"]
+    assert any(e.get("change") == demotion["id"] for e in ledger.events(root, kind="change"))
+    applied = [e for e in ledger.events(root, kind="change") if e.get("change") == demotion["id"]]
+    assert len(applied) == 1  # applied by the core (the helper applies at its own clock, 30 Dec 10:00)
+    assert auto.counts(ctx(root))[f"{FACTORY}:{ACTION}"] == 0  # the runs before it no longer count
+    for n in range(4):
+        effect(root, 70 + n, "verified", f"2026-12-30T{11 + n}:00:00Z")
+    assert auto.counts(ctx(root, now="2026-12-31T07:00:00Z"))[f"{FACTORY}:{ACTION}"] == 4
 
 
 @pytest.mark.parametrize("how", ["withdrawn", "rejected", "rejected: not yet"])
@@ -259,3 +314,62 @@ def test_run_builds_the_audit(setup):
     out = run(root)
     assert out["audit"]["path"] == "AUDIT.md" and (root / "AUDIT.md").is_file()
     assert out["proposals"] == [] and out["auto_proposals"] == []
+
+
+# --------------------------------------------------------------------------
+# The other resets, on events written by the core's own effect and ledger commands
+# --------------------------------------------------------------------------
+
+def test_failed_undone_and_declined_runs_reset_on_real_effect_events(ns_root):
+    """Intents, dones and checks through ``effect`` (effects.cli), a decline through ``ledger.append``."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "effects"))
+    from effects_support import HASH_A, Ctx, Project
+
+    from nslib import effects, ledger
+    p = Project(ns_root)
+    clock = iter(records.parse_time("2026-12-20T00:00:00Z") + timedelta(minutes=10 * i) for i in range(1000))
+
+    def run(role, *argv):
+        return effects.cli(list(argv), Ctx(p.root, role, next(clock)))
+
+    def post(n, result="verified", undoes=None):
+        key = f"post=p{n}" + (f",undoes={undoes}" if undoes else "")
+        i = run("dev-lead", "intent", "publish_post", "--factory", "dev", "--key", key, "--content-hash", HASH_A,
+                "--auto", p.policy_hash)["intent"]
+        run("dev-lead", "done", i, "--set", f"url=https://social.example.com/p/{n}")
+        args = ["check", i, "--result", result, "--set", "note=read back"]
+        if result == "pending-check":
+            args += ["--next-check-at", "2026-12-31T07:00:00Z"]
+        run("reviewer", *args)
+        return i
+
+    def count():
+        return auto.counts(Ctx(p.root, "steward", records.parse_time("2026-12-30T07:00:00Z")))["dev:publish_post"]
+
+    first = [post(n) for n in range(3)]
+    assert count() == 3
+    post(10, "failed")
+    assert count() == 0
+    [post(n) for n in range(20, 23)]
+    post(30, "pending-check")
+    assert count() == 0
+    [post(n) for n in range(40, 44)]
+    assert count() == 4
+    post(50, undoes=first[0])  # undoing an effect from an earlier, already ended row changes nothing now
+    assert count() == 5
+    post(51, undoes=post(52))  # a real intent whose key carries undoes=<p52>: p52 ends the row
+    assert count() == 1  # only the undo itself, verified, counts
+    # A declined proposal: the steward's request, then the orchestrator's answer with the decline.
+    req = records.write_record(Ctx(p.root, "steward", next(clock)), "request", {
+        "short": "Propose auto: publish_post", "kind": "ask-orchestrator", "factory": "dev",
+        "topic": "propose auto: dev publish_post", "question": "propose auto: dev publish_post", "why": "test",
+        "urgency": "whenever", "deadline": None, "safe_default": "none", "blocks": []})["id"]
+    post(60)
+    ledger.append(Ctx(p.root, "orchestrator", next(clock)), "answer", factory="dev",
+                  source={"kind": "card", "id": "decision-2"}, hash=HASH_A,
+                  fields={"request": req, "answer": "rejected: not yet", "policy_hash": p.policy_hash})
+    assert count() == 0
+    post(61)
+    assert count() == 1

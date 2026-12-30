@@ -27,6 +27,16 @@ The core checks (docs/cli.md, "steward and index"):
   task store's own history when its adapter records the actor, else by
   comparing the store with each lead's status.json.
 
+One more check comes with announcements (plan announcements v2, "Who reads,
+when"), run with the core ones but kept out of ``CHECKS``, which lists the
+core six:
+
+- ``announcements``: an urgent announcement still unacked by a live thread
+  in its audience after its resend; a chain renewed more than twice; an
+  announcement for a factory nightshift.yaml no longer lists. It reads
+  through nslib.announce, so "active", "for" and the ack names mean what
+  ``announce`` means by them.
+
 Every check reads only through records, the ledger and the adapters, and
 names service roles, never providers, so it works the same for any factory.
 """
@@ -43,7 +53,8 @@ from types import SimpleNamespace
 
 from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hashing, ledger, records
 
-CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors")
+CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements")
+MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
 AUTO_WINDOW = timedelta(days=30)
 CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
@@ -510,6 +521,43 @@ def check_task_actors(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
+def check_announcements(ctx, ns, since):
+    """The three announcement findings, each on active announcements only."""
+    from . import NotFound, announce
+    anns = [a for a in announce.all_announcements(ctx.root, ctx.now) if a["state"] == "active"]
+    if not anns:
+        return {"result": "pass", "detail": "no active announcement"}, [], {}
+    factories = set(_factories(ctx, ns))
+    renewed = {a.get("renews") for a in anns}
+    flags = []
+    for ann in anns:
+        aid, factory = ann["id"], announce._factory_of(ann)
+        path = f"announcements/{aid}/announcement.md"
+        known = factory if factory in factories else None
+        resent = [e for e in ann["events"] if e.get("action") == "resent"]
+        if ann.get("urgency") == "urgent" and resent \
+                and ctx.now - records.parse_time(resent[-1]["written_at"]) >= announce.RESEND_AFTER:
+            acks = announce._acks(ctx.root, aid)
+            missing = [a for a in announce._live(ctx.root, ann) if announce.ack_name(a) not in acks]
+            if missing:
+                who = ", ".join(f"{a['role']} ({a['thread']})" for a in missing)
+                flags.append(_flag("announcements", f"urgent announcement {aid} still unacked after its resend",
+                                   f"{path}: resent {resent[-1]['written_at']}; not acked by {who}", known))
+        if ann.get("renews") and aid not in renewed:  # the newest in its chain only
+            try:
+                n = announce._renewals(ctx.root, ann["renews"])
+            except NotFound:
+                n = 1
+            if n > MAX_RENEWALS:
+                flags.append(_flag("announcements", f"announcement {aid} ends a chain renewed {n} times",
+                                   f"{path}: renews {ann['renews']}", known))
+        if factory and factory not in factories:
+            flags.append(_flag("announcements", f"announcement {aid} is for factory {factory}, "
+                               "which nightshift.yaml no longer lists", f"{path}: audience {ann['audience']}"))
+    detail = f"{len(anns)} active announcement(s) checked"
+    return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
+
+
 RUNNERS = {
     "commits": check_commits,
     "approvals": check_approvals,
@@ -517,6 +565,7 @@ RUNNERS = {
     "checkpoints": check_checkpoints,
     "schedules": check_schedules,
     "task-actors": check_task_actors,
+    "announcements": check_announcements,
 }
 
 

@@ -81,7 +81,7 @@ The one hash: sha256 of normalized bytes (UTF-8 text: BOM dropped, CRLF and CR t
 ### record (T4)
 
 `record write <kind> [--factory NAME] --from FILE [--set k=v ...]`
-Writes a new record from its template: makes the `id`, stamps the fields that docs/formats.md says every record has (such as `skill` and `written_at`) and the record's own writer field where it has one, filled from `--role`, checks required fields, writes it to its folder with the id in the file name, and refuses to overwrite. Kinds, folders and fields are in docs/formats.md: request, change, intake, run record, task file, checkpoint, steward report. A brief has no file (formats.md), so `record check-brief --from FILE` checks one without writing it, and role files are written by a type's author, not by this command. Result: `id`, `path`, `hash`. Exit 1 if required fields are missing (listed), 3 on overwrite or wrong writer.
+Writes a new record from its template: makes the `id`, stamps the fields that docs/formats.md says every record has (such as `skill` and `written_at`) and the writer's `role`, filled from `--role`, checks required fields, writes it to its folder with the id in the file name, and refuses to overwrite. Kinds, folders and fields are in docs/formats.md: request, change, intake, run record, task file, checkpoint, steward report. A brief has no file (formats.md), so `record check-brief --from FILE` checks one without writing it, and role files are written by a type's author, not by this command. Result: `id`, `path`, `hash`. Exit 1 if required fields are missing (listed), 3 on overwrite or wrong writer.
 
 A checkpoint (`agents/<role>/state.md`) is the one record that is rewritten in place: `record write checkpoint --lead-number N` replaces it only when N matches the role's lead number in `status/agents.json` (exit 3 otherwise) and the result is under 4 KB (exit 1 otherwise). Every long-running role has a lead number there, the orchestrator and the steward included; each starts at 1 and rises only through `agents raise-lead`. Roles that aren't long-running (workers, reviewers, validators) keep no checkpoint.
 
@@ -94,10 +94,10 @@ Finds a record by id. Result: `path`, `kind`, `fields` (front matter). Exit 4 if
 ### ledger (T4)
 
 `ledger append <kind> [--factory NAME] [--source SOURCE] [--hash H] [--from FILE] [--set k=v ...]`
-Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten. Kinds, the fields every event has and the fields each kind adds (such as `request` or `change`, given with `--set`) are in docs/formats.md; `by` is filled from `--role` and `policy_hash` from the policy in force. Writer rules are formats.md's "Written by" column: only the orchestrator writes `asked`, `approval`, `answer`, `withdrawn`, `expired`, `change` and `hand-off`. Effect events go through `effect` (below), and `asked` through `number give`, not this command. `--source` is the checkable source (card decision id, message id, or `pr:<number>@<merge sha>`). Result: `id`, `path`. Exit 3 on a wrong writer, 2 on an unknown kind or a missing field.
+Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten. Kinds, the fields every event has and the fields each kind adds (such as `request` or `change`, given with `--set`) are in docs/formats.md; `role` (the writer) is filled from `--role` and `policy_hash` from the policy in force. Writer rules are formats.md's "Written by" column: only the orchestrator writes `asked`, `approval`, `answer`, `withdrawn`, `expired`, `change` and `hand-off`. Effect events go through `effect` (below), and `asked` through `number give`, not this command. `--source` is the checkable source (card decision id, message id, or `pr:<number>@<merge sha>`). Result: `id`, `path`. Exit 3 on a wrong writer, 2 on an unknown kind or a missing field.
 
 `ledger list [--kind KIND] [--request ID] [--effect ID] [--factory NAME] [--since ISO]`
-Result: `events` (id, kind, by, factory, written_at, path), oldest first.
+Result: `events` (id, kind, role, factory, written_at, path), oldest first.
 
 ### number (T4)
 
@@ -199,35 +199,42 @@ Writer: steward. Runs every check, writes `steward/<date>.md` and `steward/lates
 `index build`
 Writer: steward. Regenerates `context/INDEX.md`. Result: `path`, `hash`.
 
-### tasks: the task store interface (T7)
+### tasks and code: adapter operations (T7, T8)
+
+docs/adapters.md (T3) owns each role's interface: its operations, their inputs and outputs, and the fallback when an adapter lacks one. This section only maps them to commands, so T7 and T8 build one thing. The rule: a subcommand is the operation's name with `-` for `_` (`open_pr` is `code open-pr`). An operation the adapter's manifest doesn't list exits 9, and the caller takes the fallback adapters.md states. Commands marked "on top" are not adapter operations: T7 builds `tasks from-plan` and T8 builds `code merge-check` and `code capabilities` using only the listed operations and the manifest, so they work the same with any adapter of that role.
+
+#### tasks (task store; T7 builds the task files adapter)
 
 All writes take `--lead-number N` and are refused (exit 3) unless the caller is the label's current lead with that number. Stages: `ready`, `build`, `review`, `waiting`, `done`, plus a separate blocked flag. Task fields are in docs/formats.md; the work-plan table is in docs/plan-tasks.md.
 
-| Command | Result |
-|---|---|
-| `tasks create --factory NAME --from FILE` | `id` |
-| `tasks from-plan --factory NAME --plan PATH --slug SLUG --version N` | `created`, `unchanged`, `superseded` (ids `<slug>/v<N>/T3`) |
-| `tasks update <id> [--stage STAGE] [--blocked REASON \| --unblock] [--set k=v ...]` | `id`, `stage` |
-| `tasks close <id> [--reason TEXT]` | `id` |
-| `tasks label <id> (--add L \| --remove L)` | `labels` |
-| `tasks link <id> --waits-on OTHER` | `links`; OTHER may be another factory's task id |
-| `tasks list [--factory NAME] [--stage STAGE] [--blocked]` | `tasks` |
-| `tasks show <id>` | `task`, `history` (actor, change, time) |
-
-### code: the code host interface (T8)
-
-Only these calls touch the code host. `merge` runs only under an effect intent. On a public repo, nothing watches PRs; a merge waiting on the owner is an R-numbered to-do.
-
-| Command | Result | Notes |
+| Command | adapters.md operation | Result |
 |---|---|---|
-| `code capabilities --repo OWNER/NAME` | the adapter's capability declaration | read-only |
-| `code branch --repo R --name B --from REF` | `ref`, `sha` | |
-| `code pr-open --repo R --head B --base BASE --title T --body-file F [--draft]` | `number`, `url` | |
-| `code pr-state --repo R --pr N` | `state` (open, closed, merged), `head_sha`, `merge_sha`, `draft` | read-only |
-| `code merge --repo R --pr N --intent ID` | `merge_sha` | merge commit only; exit 3 without an open intent for this PR's head sha |
-| `code merge-check --repo R --pr N --reviewed SHA` | `merged_head`, `matches` | exit 1 if the merged head isn't the reviewed commit |
-| `code log --repo R [--branch B] [--since ISO]` (default: the repo's default branch) | `commits` (sha, author, time, merge, trailers `Nightshift-Run`, `Nightshift-Role`) | read-only |
-| `code search --repo R --key KEY` | `found`, `evidence` | the search hook behind `effect recover` |
+| `tasks create --factory NAME --from FILE` | `create` | `id` |
+| `tasks update <id> [--stage STAGE] [--blocked REASON \| --unblock] [--set k=v ...]` | `update` | `id`, `stage` |
+| `tasks close <id> [--reason TEXT]` | `close` | `id` |
+| `tasks label <id> (--add L \| --remove L)` | `label` | `labels` |
+| `tasks link <id> --waits-on OTHER` | `link` | `links`; OTHER may be another factory's task id |
+| `tasks list [--factory NAME] [--stage STAGE] [--blocked]` | `list` | `tasks` |
+| `tasks get <id>` | `get` | `task`, `history` (actor, change, time) |
+| `tasks push` | `push` | `pushed`; only for stores with `sync: push` |
+| `tasks from-plan --factory NAME --plan PATH --slug SLUG --version N` | on top: `list`, `get`, `create`, `update`, `close` | `created`, `carried`, `paused`, `superseded` (ids `<slug>/v<N>/T3`, rules in docs/plan-tasks.md) |
+
+#### code (code host; T8 builds the GitHub adapter)
+
+Only these commands touch the code host. `merge` runs only under an effect intent. On a public repo, nothing watches PRs; a merge waiting on the owner is an R-numbered to-do.
+
+| Command | adapters.md operation | Result | Notes |
+|---|---|---|---|
+| `code create-branch --repo R --name B --from REF` | `create_branch` | `ref`, `sha` | |
+| `code open-pr --repo R --branch B --base BASE --title T --body-file F [--draft]` | `open_pr` | `number`, `url`, `head_sha` | |
+| `code pr-state --repo R --pr N` | `pr_state` | `state` (open, closed, merged), `head_sha`, `merged`, `merge_sha` | read-only |
+| `code merge --repo R --pr N --expected-head SHA --intent ID` | `merge` | `merge_sha` | merge commit only; exit 3 without an open intent for this PR at that head |
+| `code find-merge --repo R --pr N --head SHA` | `find_merge` | `found`, `merge_sha` | the search hook `effect recover` uses for `merge_code_pr` |
+| `code commit-log --repo R [--branch B] [--since ISO]` | `commit_log` | `commits` (sha, author, time, parents, trailers `Nightshift-Run`, `Nightshift-Role`) | read-only; default branch: the repo's default |
+| `code merge-check --repo R --pr N --reviewed SHA` | on top: `pr_state` | `merged_head`, `matches` | exit 1 if the merged head isn't the reviewed commit |
+| `code capabilities` | on top: the adapter's manifest | `operations`, `capabilities`, `setup`, `limits` | read-only |
+
+`watch_pr` has no command: watching is the lead thread's own subscription to the PR, not a script call. Where the adapter or the repo can't watch (always on a public repo), the lead calls `code pr-state` when its reminder fires, as adapters.md says.
 
 ### Stage 2 (exit 9 in the core)
 

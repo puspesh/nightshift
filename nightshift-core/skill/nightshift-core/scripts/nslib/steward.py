@@ -1055,6 +1055,23 @@ def auto_proposals(ctx) -> tuple[dict, list]:
     return ({f"{f}:{a}": s["runs"] for (f, a), s in found.items()}, auto.propose(ctx, rules_of, live))
 
 
+def work_proposals(ctx) -> tuple[list, list]:
+    """(proposals, flags): the week's work proposals as intake items (nslib.proposals).
+
+    The code host is reached only through the ``adapter`` seam; each factory's settings in force
+    come from ``rules``. An ended factory (rules unreadable) gets none."""
+    from . import proposals
+    ns = nightshift(ctx)
+    repos, _ = code_repos(ctx, ns)
+    known = {f: _rules_or_none(ctx, f) for f in _factories(ctx, ns)}
+
+    def call_of(factory):
+        return adapter(ctx, "code_host", factory)[1]
+
+    return proposals.run(ctx, ns, [f for f, r in known.items() if r is not None],
+                         lambda f: [r for r in repos if r["factory"] == f], call_of, lambda f: known.get(f))
+
+
 # --------------------------------------------------------------------------
 # steward run: the report, the requests and the index
 # --------------------------------------------------------------------------
@@ -1199,6 +1216,9 @@ def run(ctx, since=None, own=None) -> dict:
     from . import audit
     audit_out = audit.build(ctx)
     counts, proposed = auto_proposals(ctx)
+    filed, more = work_proposals(ctx)
+    raise_requests(ctx, more)
+    flags += more
     fields = {
         "run_at": records.now_iso(ctx),
         "since": since,
@@ -1206,7 +1226,7 @@ def run(ctx, since=None, own=None) -> dict:
         "flags": [{k: f[k] for k in ("check", "what", "factory", "request", "evidence") if k in f} for f in flags],
         "to_confirm": to_confirm,
         "confirmed": confirmed,
-        "proposals": [],
+        "proposals": filed,
         "counts_per_action": counts,
         "auto_proposals": proposed,
     }
@@ -1214,7 +1234,7 @@ def run(ctx, since=None, own=None) -> dict:
     from . import index
     idx = index.build(ctx)
     return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "index": idx["path"],
-            "audit": audit_out, "proposals": [], "auto_proposals": proposed}
+            "audit": audit_out, "proposals": filed, "auto_proposals": proposed}
 
 
 # --------------------------------------------------------------------------

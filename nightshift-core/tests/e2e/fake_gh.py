@@ -111,6 +111,8 @@ def serve(state, method: str, path: str, body):
     """(status, json) for one REST call."""
     url = urllib.parse.urlsplit(path)
     query = dict(urllib.parse.parse_qsl(url.query))
+    if method == "GET" and url.path == "search/code":
+        return 200, {"total_count": 0, "incomplete_results": False, "items": []}  # no file contents here: nothing matches
     m = re.match(r"^repos/([^/]+/[^/]+)(/.*)?$", url.path)
     if not m or m.group(1) not in state["repos"]:
         return 404, {"message": "Not Found", "status": "404"}

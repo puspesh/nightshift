@@ -4,6 +4,12 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Daily report and weekly review (plan daily-report v1)
+
+- `report daily` (S5): the steward writes one report a day to `reports/<date>.md` from records already written, and the orchestrator posts it as written. It has seven parts in order: Needs you (every open request, numbered, with its card or command, never cut); Done since the last report; At risk or blocked (including a merge with no matching approval); Bottleneck; Goals, off track first, judged by each goal's own target; Next; and a Health line with each factory's status age, the steward's last run and one Also line. Outside Needs you it keeps to 15 lines and counts what it cuts. A quiet day is one line, and a source that can't be read shows "unknown". A rerun the same day writes `<date>-2.md` and never overwrites (decision D2).
+- `report weekly`: `reviews/<yyyy-Www>.md` opens with every open "whenever" request, then each goal against its target with the lead's reason and fix, expired and parked work, and rules suspended or revoked plus steward findings repeated on 3 or more days. An empty week is one line.
+- `shown` in both lists the numbers put in front of the owner; the deadline step reads it in every report and review, reruns included. Records in docs/formats.md, "Daily report and weekly review"; commands in docs/cli.md, "report".
+
 ### Ending a factory and removing nightshift (plan factory-end v1)
 
 - `/factory <name> end` is a change like a pause (S3). The proposal records an end block on the card: every open task and the factory it goes to (or closed), the requests to withdraw, the pending checks the orchestrator takes over, the schedules and tool grants to switch off, outside to-dos for the owner, the docs to archive or hand to a role, and the announcements and agents to end. Applying it runs those steps in order, each safe to repeat (`change resume` finishes a stopped one), writes `final-report.md` and moves the folder to `archive/<name>-<date>/`. The validator refuses an end that leaves another factory's task waiting on what this one provides.

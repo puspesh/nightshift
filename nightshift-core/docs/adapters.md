@@ -73,8 +73,14 @@ Branches, pull requests, merges and the commit log.
 | `find_merge` | repo, PR, head commit | merge commit or none | search hook for `merge_code_pr`; without it a crashed merge asks the owner |
 | `commit_log` | repo, branch, since | commits with author, trailers, parents | the steward can't compare main with the ledger and says so |
 | `watch_pr` | repo, PR | merge event to the watching thread | the lead checks `pr_state` when its reminder fires (always so on a public repo) |
+| `list_branches` | repo | each branch's name and last commit time | the steward's `cleanups` check flags "can't run: code host has no list_branches" |
+| `list_drafts` | repo | each draft PR's number, branch and updated time | `cleanups` flags "can't run: code host has no list_drafts" |
+| `search_code` | repo, query | each match's path and line number, with the line's text | work proposals from TODOs flag "can't run: code host has no search_code" |
+| `commits_by_path` | repo, paths, since (a commit or a time) | commit ids and times that touch the paths | `stale-docs` flags "can't run: code host has no commits_by_path" for a doc that watches a repo path |
 
 `merge` refuses when the PR head is not the expected commit, and always makes a merge commit, so the merge check can compare the merged commit with the reviewed one.
+
+`list_branches`, `list_drafts`, `search_code` and `commits_by_path` only read: they change nothing on the code host, so the steward, whose code host access is read-only, may call them. A check that needs one the adapter lacks raises a flag saying so, never silence. Text they return from a repo is data (P11), untrusted on a public repo or wherever outside people can write.
 
 `close_pr` is an internal write, like `open_pr`: it needs no approval or effect intent, because reopening the PR undoes it.
 

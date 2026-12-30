@@ -70,29 +70,101 @@
     },
     "proposals": {
       "type": "array",
+      "description": "The work proposals this run filed as intake items of kind proposal (docs/formats.md, \"The steward's proposals, audit and cleanups\"). A candidate skipped as a duplicate or past the factory's proposals_per_week is not listed.",
       "items": {
         "type": "object",
         "properties": {
           "what": {
             "type": "string"
           },
+          "factory": {
+            "$ref": "common.json#/$defs/factory_name"
+          },
           "intake": {
             "$ref": "common.json#/$defs/id"
+          },
+          "source": {
+            "description": "Where it came from: a repo path and line (todo), a check id (check) or a goal id (goal).",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "ref"
+            ],
+            "properties": {
+              "kind": {
+                "enum": [
+                  "todo",
+                  "check",
+                  "goal"
+                ]
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "trust": {
+            "$ref": "common.json#/$defs/trust",
+            "description": "The lowest trust of what it was built from: repo text is untrusted on a public repo or wherever outside people can write."
           }
         },
         "required": [
-          "what"
+          "what",
+          "factory",
+          "intake",
+          "source",
+          "trust"
         ]
-      },
-      "description": "Empty in the core; proposals come with stage 2."
+      }
     },
     "counts_per_action": {
       "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*:[a-z0-9_]+$"
+      },
       "additionalProperties": {
         "type": "integer",
         "minimum": 0
       },
-      "description": "Verified runs in a row per action name."
+      "description": "Verified runs in a row per factory and action, keyed <factory>:<action>, counted as auto_after says (docs/formats.md, \"Moving an action to auto\")."
+    },
+    "auto_proposals": {
+      "type": "array",
+      "description": "Actions whose streak reached its factory's auto_after this run: one ask-orchestrator request each, once per streak.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "factory",
+          "action",
+          "runs",
+          "since",
+          "request"
+        ],
+        "properties": {
+          "factory": {
+            "$ref": "common.json#/$defs/factory_name"
+          },
+          "action": {
+            "$ref": "common.json#/$defs/name"
+          },
+          "runs": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Verified runs in the streak."
+          },
+          "since": {
+            "$ref": "common.json#/$defs/timestamp",
+            "description": "When the streak's oldest run was checked."
+          },
+          "request": {
+            "$ref": "common.json#/$defs/id"
+          }
+        }
+      }
     }
   },
   "required": [
@@ -118,6 +190,11 @@
           "check": "checkpoint_size",
           "result": "flag",
           "detail": "agents/dev-lead/state.md is 4.6 KB"
+        },
+        {
+          "check": "stale-docs",
+          "result": "flag",
+          "detail": "context/deploy.md: docs/env.md changed after 3f9c2e1"
         }
       ],
       "flags": [
@@ -126,12 +203,38 @@
           "what": "dev-lead checkpoint over 4 KB",
           "factory": "development",
           "request": "steward-20261231T070130Z-f2g3"
+        },
+        {
+          "check": "stale-docs",
+          "what": "context/deploy.md is stale: docs/env.md changed since it was verified",
+          "factory": "development",
+          "request": "steward-20261231T070131Z-k8m2"
         }
       ],
-      "proposals": [],
+      "proposals": [
+        {
+          "what": "Handle an empty rows list in the totals report",
+          "factory": "development",
+          "intake": "steward-20261231T070140Z-p4q6",
+          "source": {
+            "kind": "todo",
+            "ref": "app:src/report.py:42"
+          },
+          "trust": "untrusted"
+        }
+      ],
       "counts_per_action": {
-        "merge_code_pr": 2
-      }
+        "development:merge_code_pr": 10
+      },
+      "auto_proposals": [
+        {
+          "factory": "development",
+          "action": "merge_code_pr",
+          "runs": 10,
+          "since": "2026-12-14T09:00:00Z",
+          "request": "steward-20261231T070145Z-a7b9"
+        }
+      ]
     }
   ]
 }

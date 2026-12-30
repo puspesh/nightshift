@@ -166,6 +166,21 @@ def test_area_lead_writes_only_its_areas_tasks(tasks, project):
         tasks("update", T1, "--lead-number", "1", "--stage", "build", role="docs-lead")
 
 
+def test_several_leads_need_matching_areas(tasks, project):
+    # A task made with no area can't be written once the factory has two leads.
+    make(tasks)
+    write_agents(project, [agent("dev-lead", "lead", "development", 1, area="app"),
+                           agent("docs-lead", "lead", "development", 1, area="docs")])
+    for role in ("dev-lead", "docs-lead"):
+        with pytest.raises(Refused, match="area"):
+            tasks("update", T1, "--lead-number", "1", "--stage", "build", role=role)
+    # A lead entry without an area can't write at all while there are several leads.
+    write_agents(project, [agent("dev-lead", "lead", "development", 1),
+                           agent("docs-lead", "lead", "development", 1, area="docs")])
+    with pytest.raises(Refused, match="needs an area"):
+        make(tasks, T2)
+
+
 def test_manifest_matches_its_schema():
     manifest = records.parse_yaml((ADAPTER_DIR / "adapter.yaml").read_text())
     validate = pytest.importorskip("nslib.validate")

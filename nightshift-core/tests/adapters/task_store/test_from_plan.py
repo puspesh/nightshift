@@ -158,3 +158,15 @@ def test_crash_before_the_closes_is_finished_by_running_again(tasks, plan, monke
     assert out["superseded"] == ["pricing-page/v1/T4"] and not out["created"] and not out["carried"]
     assert ids(tasks, "done") == [f"pricing-page/v1/T{i}" for i in (1, 2, 3, 4)]
     assert from_plan(tasks, plan(v2, name="v2.md"), 2)["unchanged"] is True
+
+
+def test_kinds_added_by_the_factory_type(tasks, plan, project):
+    rows = V1 + ["| T5 | Draft the post | draft | posts/draft.md | | draft reads well | S |"]
+    with pytest.raises(CheckFailed):
+        from_plan(tasks, plan(rows), 1)
+    tdir = project / "factories" / "development" / "type"
+    tdir.mkdir()
+    (tdir / "type.yaml").write_text("type: example\ntask_kinds: [draft]\n")
+    (project / "factories" / "development" / "factory.yaml").write_text("factory: development\n")
+    assert "pricing-page/v1/T5" in from_plan(tasks, plan(rows), 1)["created"]
+    assert tasks("get", "pricing-page/v1/T5")["task"]["kind"] == "draft"

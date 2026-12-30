@@ -85,7 +85,7 @@ def read_table(text: str) -> list[dict]:
     raise UsageError("no task table under '## Tasks' with the header | " + " | ".join(HEADER) + " |")
 
 
-def check_table(rows: list[dict], globs_overlap) -> list[dict]:
+def check_table(rows: list[dict], globs_overlap, kinds=KINDS) -> list[dict]:
     """Every refusal in docs/plan-tasks.md, as findings {row, problem}."""
     findings = []
     ids = [r["id"] for r in rows]
@@ -107,7 +107,7 @@ def check_table(rows: list[dict], globs_overlap) -> list[dict]:
             if r["id"] in seen:
                 add(rid, "id repeated")
             seen.add(r["id"])
-        if r["kind"] and r["kind"] not in KINDS:
+        if r["kind"] and r["kind"] not in kinds:
             add(rid, f"unknown kind {r['kind']!r}")
         if r["size"] and r["size"] not in SIZES:
             add(rid, f"unknown size {r['size']!r}")
@@ -200,8 +200,11 @@ def _parent_row(row: str, rows: set) -> str | None:
 SAME = ("title", "kind", "size", "touches", "checks", "done_when", "depends", "waits_on")
 
 
-def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_number) -> dict:
-    """Create, carry, pause and supersede tasks for plan ``slug`` version ``version``."""
+def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_number, extra_kinds=()) -> dict:
+    """Create, carry, pause and supersede tasks for plan ``slug`` version ``version``.
+
+    ``extra_kinds`` are the factory type's ``task_kinds`` (docs/config.md).
+    """
     if not SLUG.match(slug or ""):
         raise UsageError(f"bad slug {slug!r}: lowercase letters, digits and single hyphens")
     if version < 1:
@@ -214,7 +217,7 @@ def from_plan(store, factory: str, plan: str, slug: str, version: int, lead_numb
         from nslib.validate import globs_overlap
     except ImportError:
         raise UsageError("the path overlap check (nslib.validate) isn't installed") from None
-    findings = check_table(rows, globs_overlap)
+    findings = check_table(rows, globs_overlap, KINDS + tuple(extra_kinds or ()))
     if findings:
         err = CheckFailed(f"{len(findings)} problem(s) in the task table; nothing created")
         err.result = {"findings": findings}

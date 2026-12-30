@@ -141,7 +141,7 @@ def test_every_definition_field_has_a_merge_rule():
 def test_factory_and_type_share_definition_fields():
     t = SCHEMAS[BASE + "schemas/config/factory-type.schema.json"]["properties"]
     f = SCHEMAS[BASE + "schemas/config/factory.schema.json"]["properties"]
-    type_only = {"type", "version", "description", "skill_major", "services", "plan_home",
+    type_only = {"type", "version", "description", "skill_major", "services", "plan_home", "task_kinds",
                  "principle_pack", "registry", "setup"}
     assert set(t) - type_only == set(f) - {"factory"}
 

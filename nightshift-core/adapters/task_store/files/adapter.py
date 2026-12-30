@@ -21,7 +21,16 @@ Single writer: every write needs ``--lead-number N`` and is refused
 (exit 3) unless the caller is the lead of the task's factory (and area)
 in status/agents.json, holding lead number N. Project files keep no
 history and the last write wins, so this rule is what keeps one writer
-per file. Done tasks are never changed.
+per file. When a factory has several leads (one per area), each lead
+needs an ``area`` in agents.json and writes only tasks of that area.
+Done tasks are never changed.
+
+Stage ``done`` means the task is closed, not that its work was finished:
+``closed_reason`` says which. Only ``closed_reason: done`` is finished
+work; ``carried to v<N>`` and ``superseded by v<N>`` (from from-plan) and
+any other reason are not, and anything that counts finished tasks
+(status, goals, the steward) reads ``closed_reason``, never the stage
+alone. ``tasks list`` returns it for that reason.
 
 ``tasks from-plan`` is built on top of the operations in ``from_plan.py``.
 """
@@ -131,8 +140,11 @@ class FileStore:
         held = agent.get("lead_number")
         if held is None or int(held) != int(lead_number):
             raise Refused(f"stale lead number: {role} gave {lead_number}, status/agents.json has {held}")
-        if task is not None and task.get("area") and agent.get("area") and task["area"] != agent["area"]:
-            raise Refused(f"task belongs to area {task['area']!r}; {role} leads area {agent['area']!r}")
+        leads = [a for a in records.load_agents(self.root) if a.get("kind") == "lead" and a.get("factory") == factory]
+        if len(leads) > 1 and not agent.get("area"):
+            raise Refused(f"{factory} has {len(leads)} leads; {role} needs an area in status/agents.json")
+        if task is not None and (task.get("area") or len(leads) > 1) and task.get("area") != agent.get("area"):
+            raise Refused(f"task belongs to area {task.get('area')!r}; {role} leads area {agent.get('area')!r}")
         return factory, agent
 
     # ---- writing ----------------------------------------------------------
@@ -200,7 +212,8 @@ class FileStore:
         change = f"created from {carried}" if carried else "created"
         fields["history"] = history + [self._entry(lead_number, change)]
         try:
-            out = records.write_record(self.ctx, "task", fields, body, factory=factory)
+            out = records.write_record(self.ctx, "task", fields, body, factory=factory,
+                                       lead_number=lead_number)
         except Refused as exc:
             if self.exists(factory, task_id):
                 raise Refused(f"task {task_id} already exists in {factory}") from None
@@ -326,6 +339,16 @@ class FileStore:
         return {"task": fields, "history": history, "body": body}
 
 
+def type_task_kinds(root, factory: str) -> list[str]:
+    """The task kinds the factory's type adds (``task_kinds`` in type.yaml), from its effective rules."""
+    from nslib import effective
+    try:
+        rules, _ = effective.effective(root, factory)
+    except NotFound:
+        return []  # no factory config yet: the base kinds only
+    return list(rules.get("task_kinds") or [])
+
+
 # --------------------------------------------------------------------------
 # CLI: tasks <subcommand> (docs/cli.md, "tasks")
 # --------------------------------------------------------------------------
@@ -427,6 +450,7 @@ def cli(argv, ctx) -> dict:
             p.add_argument("--version", type=int, required=True)
         a = _parse("tasks from-plan", rest, b)
         factory, _ = store.writer(a.factory, a.lead_number)
-        return _load_from_plan().from_plan(store, factory, a.plan, a.slug, a.version, a.lead_number)
+        return _load_from_plan().from_plan(store, factory, a.plan, a.slug, a.version, a.lead_number,
+                                           extra_kinds=type_task_kinds(ctx.root, factory))
 
     raise UsageError(f"unknown subcommand: tasks {sub}")

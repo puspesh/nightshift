@@ -14,4 +14,5 @@ capabilities:
 setup: []
 limits:
   - "Project files keep no history and the last write wins, so each task file has one writer: the lead of the task's factory (and area), holding the current lead number."
+  - "Stage done means closed, not finished: only closed_reason done is finished work; carried to vN and superseded by vN are not. Count finished tasks by closed_reason."
   - "Every change is kept in the task's own history field, which the steward reads to check the single-writer rule."

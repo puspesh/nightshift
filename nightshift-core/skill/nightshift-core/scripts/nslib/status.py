@@ -82,20 +82,25 @@ def _local_date(stamp, ns) -> str:
 # waiting.json
 # --------------------------------------------------------------------------
 
-def _requests(ctx):
+def _requests(ctx, findings):
+    """Every readable request; an unreadable one is a finding, and the rest still count."""
     out = {}
     d = Path(ctx.root) / "requests"
     if d.is_dir():
         for p in sorted(d.glob("*.md")):
             if p.name.startswith("."):
                 continue
-            fields, _ = records.read(p)
+            try:
+                fields, _ = records.read(p)
+            except records.BadRecord as exc:
+                findings.append({"part": "waiting", "what": records.rel(ctx, p), "problem": str(exc)})
+                continue
             out[fields.get("id") or p.stem] = fields
     return out
 
 
-def build_waiting(ctx, notes) -> dict:
-    reqs = _requests(ctx)
+def build_waiting(ctx, notes, findings) -> dict:
+    reqs = _requests(ctx, findings)
     closed = {e.get("request") for e in ledger.events(ctx.root, kind=CLOSING)}
     asked = {}
     for e in ledger.events(ctx.root, kind="asked"):
@@ -212,18 +217,20 @@ def _lead(eff, area=None):
 
 
 def build_schedules(ctx, notes, findings) -> dict:
+    """Schedules from config. ``change`` is the change that created each one: an
+    existing entry keeps its change; a new one gets its factory's latest change."""
     ns = _nightshift(ctx)
     prev = {(s.get("factory"), s.get("role"), s.get("when")): s
             for s in (records.read_json(_status_dir(ctx) / "schedules.json", {}) or {}).get("schedules", [])}
     out = []
 
     def add(factory, role, when, zone, on):
-        change = _last_change(ctx, factory)
         sid = f"{factory or 'project'}:{role}:{when}"
+        old = prev.get((factory, role, when), {})
+        change = old.get("change") or _last_change(ctx, factory)
         if change is None:
             findings.append({"part": "schedules", "what": sid, "problem": "no applied change explains it"})
             return
-        old = prev.get((factory, role, when), {})
         out.append({"id": sid, "kind": "schedule", "role": role, "factory": factory, "when": when,
                     "time_zone": zone, "on": on, "change": change,
                     "last_run_at": old.get("last_run_at")})
@@ -294,16 +301,30 @@ def _save_agents(ctx, agents):
     return records.write_json_if_changed(_status_dir(ctx) / "agents.json", {"agents": agents}, ctx)
 
 
-def agents_set(ctx, role, thread, model, factory=None, kind=None):
+SETTABLE_KINDS = ("lead", "worker", "reviewer", "steward", "validator")
+
+
+def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
     _orchestrator(ctx)
     ids.check_role(role)
+    if factory is not None:
+        records.check_name(factory, "factory")
+    if area is not None:
+        records.check_name(area, "area")
+    if kind is not None and kind not in SETTABLE_KINDS:
+        raise UsageError(f"--kind is one of {', '.join(SETTABLE_KINDS)}")
+    if role in records.NAMED_KINDS and kind not in (None, role):
+        raise UsageError(f"the {role} role is always kind {role}")
+    if kind in records.NAMED_KINDS and role != kind:
+        raise UsageError(f"only the role named {kind} is kind {kind}")
     if not re.match(r"^cmsg_[A-Za-z0-9]+$", thread or ""):
         raise UsageError(f"not a thread id: {thread!r}")
     agents = records.load_agents(ctx.root)
     entry = next((a for a in agents if a.get("role") == role), None)
-    kind = kind or (entry or {}).get("kind") or (role if role in records.GENERIC_KINDS else None)
-    if kind not in records.GENERIC_KINDS:
-        raise UsageError(f"give --kind for {role} (one of {', '.join(records.GENERIC_KINDS)})")
+    kind = (role if role in records.NAMED_KINDS else None) or kind or (entry or {}).get("kind") or (
+        role if role in SETTABLE_KINDS else None)
+    if kind not in records.GENERIC_KINDS or (kind in records.NAMED_KINDS and kind != role):
+        raise UsageError(f"give --kind for {role} (one of {', '.join(k for k in SETTABLE_KINDS if k != 'steward')})")
     now = records.now_iso(ctx)
     if entry is None:
         entry = {"role": role, "started_at": now}
@@ -313,6 +334,7 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None):
     entry.update({
         "kind": kind,
         "factory": factory if factory is not None else entry.get("factory"),
+        **({"area": area} if area is not None else {}),
         "thread": thread,
         "model": model,
         "standing": kind in records.LONG_RUNNING,
@@ -370,7 +392,7 @@ def rebuild(ctx, only=None):
         if part == "agents":
             findings += check_agents(records.load_agents(ctx.root))
             continue
-        data = {"waiting": lambda: build_waiting(ctx, notes),
+        data = {"waiting": lambda: build_waiting(ctx, notes, findings),
                 "schedules": lambda: build_schedules(ctx, notes, findings),
                 "tools": lambda: build_tools(ctx, notes)}[part]()
         (written if records.write_json_if_changed(path, data, ctx) else unchanged).append(records.rel(ctx, path))
@@ -412,10 +434,13 @@ def _read_text(path):
 def write_factory_status(ctx, factory, lead_number, fields, area=None):
     """A lead writes its own factory's (or area's) status file."""
     records.need_role(ctx)
+    records.check_name(factory, "factory")
+    if area is not None:
+        records.check_name(area, "area")
     agent = records.find_agent(ctx.root, ctx.role)
     if not agent or agent.get("kind") != "lead" or agent.get("factory") != factory:
         raise Refused(f"{ctx.role}: only the lead of factory {factory!r} writes its status")
-    if area and agent.get("area") not in (None, area):
+    if agent.get("area") != area:
         raise Refused(f"{ctx.role} leads area {agent.get('area')!r}, not {area!r}")
     if int(agent.get("lead_number") or 0) != int(lead_number):
         raise Refused(f"stale lead number {lead_number} for {ctx.role}: the current one is {agent.get('lead_number')}")
@@ -423,11 +448,7 @@ def write_factory_status(ctx, factory, lead_number, fields, area=None):
     data.update({"factory": factory, "lead_number": int(lead_number)})
     if area:
         data["area"] = area
-    missing = records.missing_fields("status", {"skill": "0.0.0", "written_at": "x", **data})
-    if missing:
-        err = CheckFailed(f"status misses required fields: {', '.join(missing)}")
-        err.result = {"missing": missing}
-        raise err
+    records._check_fields("status", "status", {"skill": "0.0.0", "written_at": "x", **data})
     name = f"status-{area}.json" if area else "status.json"
     path = Path(ctx.root) / "factories" / factory / name
     wrote = records.write_json_if_changed(path, data, ctx)
@@ -467,9 +488,10 @@ def agents_cli(argv, ctx) -> dict:
         p.add_argument("--thread", required=True)
         p.add_argument("--model", required=True)
         p.add_argument("--factory")
-        p.add_argument("--kind", choices=records.GENERIC_KINDS)
+        p.add_argument("--kind")
+        p.add_argument("--area")
         a = records._parse(p, rest)
-        return agents_set(ctx, a.role, a.thread, a.model, a.factory, a.kind)
+        return agents_set(ctx, a.role, a.thread, a.model, a.factory, a.kind, a.area)
     if sub == "raise-lead":
         p = records._parser("agents raise-lead")
         p.add_argument("role")

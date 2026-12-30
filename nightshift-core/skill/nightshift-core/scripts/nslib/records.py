@@ -427,13 +427,30 @@ def join_front_matter(fields: dict, body: str = "") -> str:
     return text
 
 
+class BadRecord(CheckFailed):
+    """A record file that can't be read: broken front matter, or not UTF-8 (exit 1).
+
+    Records may be written by hand, so this names the file instead of
+    looking like a usage error. ``result`` carries the path.
+    """
+
+
 def read(path) -> tuple[dict, str]:
-    """Read a record file: (front matter fields, body)."""
+    """Read a record file: (front matter fields, body). Raises BadRecord naming the file."""
     try:
         text = Path(path).read_text(encoding="utf-8")
     except FileNotFoundError:
         raise NotFound(f"no such file: {path}") from None
-    return split_front_matter(text)
+    except UnicodeDecodeError as exc:
+        err = BadRecord(f"{path}: not UTF-8 text ({exc.reason})")
+        err.result = {"path": str(path)}
+        raise err from None
+    try:
+        return split_front_matter(text)
+    except YamlError as exc:
+        err = BadRecord(f"{path}: {exc}")
+        err.result = {"path": str(path)}
+        raise err from None
 
 
 # --------------------------------------------------------------------------
@@ -463,6 +480,24 @@ def parse_time(value: str) -> datetime:
 
 def rel(ctx, path) -> str:
     return Path(path).resolve().relative_to(Path(ctx.root).resolve()).as_posix()
+
+
+FACTORY_RE = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")  # common.json factory_name
+NAME_RE = re.compile(r"^[a-z][a-z0-9_]*(-[a-z0-9_]+)*$")  # common.json name
+
+
+def check_name(value, what: str, pattern=None) -> str:
+    """A factory, area or other name that becomes part of a path: refuse anything else (exit 2)."""
+    pattern = pattern or (FACTORY_RE if what == "factory" else NAME_RE)
+    if not isinstance(value, str) or not pattern.match(value):
+        raise UsageError(f"{what} {value!r} is not a valid name")
+    return value
+
+
+def check_id(value, what: str = "id") -> str:
+    if not isinstance(value, str) or not ids.is_id(value):
+        raise UsageError(f"{what} {value!r} is not a nightshift id")
+    return value
 
 
 def need_role(ctx) -> str:
@@ -562,10 +597,20 @@ def find_agent(root, role):
     return None
 
 
+NAMED_KINDS = ("orchestrator", "steward")  # one per project: the role of that name, and only it
+
+
 def role_kind(root, role):
-    """A role's generic kind: from agents.json, else the role's name if it is a generic kind."""
+    """A role's generic kind.
+
+    The orchestrator and the steward are the roles of those names; any other
+    role's kind comes from agents.json (never orchestrator or steward), else
+    from its name if that is a generic kind.
+    """
+    if role in NAMED_KINDS:
+        return role
     a = find_agent(root, role)
-    if a and a.get("kind"):
+    if a and a.get("kind") and a["kind"] not in NAMED_KINDS:
         return a["kind"]
     return role if role in GENERIC_KINDS else None
 
@@ -611,19 +656,21 @@ def _matches(cond: dict, fields: dict) -> bool:
     return True
 
 
-def _resolve(node: dict, sch: dict, group: str) -> dict:
-    ref = node.get("$ref")
-    if not ref:
-        return node
-    file, _, frag = ref.partition("#")
-    target = schema(file[:-5], group) if file else sch
-    for part in [p for p in frag.split("/") if p]:
-        target = target[part]
-    return target
+def _resolve(node: dict, sch: dict, group: str):
+    """Follow $refs. Returns (node, the schema file it is in), so nested refs resolve there."""
+    while node.get("$ref"):
+        file, _, frag = node["$ref"].partition("#")
+        if file:
+            sch = schema(file[:-5], group)
+        target = sch
+        for part in [p for p in frag.split("/") if p]:
+            target = target[part]
+        node = target
+    return node, sch
 
 
 def _required(node: dict, sch: dict, group: str, fields: dict) -> list[str]:
-    node = _resolve(node, sch, group)
+    node, sch = _resolve(node, sch, group)
     need = list(node.get("required", []))
     for sub in node.get("allOf", []):
         need += _required(sub, sch, group, fields)
@@ -638,6 +685,41 @@ def _required(node: dict, sch: dict, group: str, fields: dict) -> list[str]:
             elif key == "oneOf" and sum(all(f in fields for f in o["required"]) for o in options) > 1:
                 need.append("only one of " + ", ".join("+".join(o["required"]) for o in options))
     return need
+
+
+def _allowed(node, sch, group):
+    """Values a top-level property allows, if the schema lists them (enum, const, or null)."""
+    node, sch = _resolve(node, sch, group)
+    if "enum" in node:
+        return list(node["enum"])
+    if "const" in node:
+        return [node["const"]]
+    if "anyOf" in node or "oneOf" in node:
+        out = []
+        for sub in node.get("anyOf", node.get("oneOf")):
+            sub, sub_sch = _resolve(sub, sch, group)
+            if sub.get("type") == "null":
+                out.append(None)
+                continue
+            vals = _allowed(sub, sub_sch, group)
+            if vals is None:
+                return None
+            out += vals
+        return out
+    return None
+
+
+def bad_values(name: str, fields: dict, group: str = "records") -> list[str]:
+    """Top-level fields whose value isn't one the schema lists (enum or const)."""
+    sch = schema(name, group)
+    out = []
+    for key, node in (sch.get("properties") or {}).items():
+        if key not in fields:
+            continue
+        allowed = _allowed(node, sch, group)
+        if allowed is not None and fields[key] not in allowed:
+            out.append(f"{key}={fields[key]!r} (allowed: {', '.join(map(str, allowed))})")
+    return out
 
 
 def missing_fields(name: str, fields: dict, group: str = "records") -> list[str]:
@@ -675,8 +757,21 @@ KINDS = {
     "checkpoint": ("checkpoint", None, False),
     "steward-report": ("steward-report", None, True),
 }
-ALIASES = {"run": "run-record", "run_record": "run-record", "task-file": "task",
-           "steward_report": "steward-report", "report": "steward-report"}
+
+
+LEAD_NUMBERED = ("run-record", "task")
+
+
+def check_lead_number(ctx, lead_number):
+    """Refuse (exit 3) unless ``lead_number`` is the caller's current one in agents.json."""
+    if lead_number is None:
+        raise UsageError("give --lead-number")
+    agent = find_agent(ctx.root, ctx.role)
+    current = (agent or {}).get("lead_number")
+    if current is None:
+        raise Refused(f"{ctx.role} has no lead number in status/agents.json")
+    if int(current) != int(lead_number):
+        raise Refused(f"stale lead number {lead_number} for {ctx.role}: the current one is {current}")
 
 
 def _writer_ok(kind, ctx, factory) -> str | None:
@@ -718,7 +813,6 @@ def record_path(kind, fields, ctx, factory) -> Path:
 
 
 def _norm_kind(kind: str) -> str:
-    kind = ALIASES.get(kind, kind)
     if kind not in KINDS:
         raise UsageError(f"unknown record kind {kind!r}; kinds: {', '.join(KINDS)}")
     return kind
@@ -747,10 +841,13 @@ def write_record(ctx, kind, fields, body="", factory=None, lead_number=None) -> 
     if needs_factory and not factory:
         raise UsageError(f"{kind} needs --factory")
     if factory is not None:
+        check_name(factory, "factory")
         fields = {**fields, "factory": factory}
     reason = _writer_ok(kind, ctx, factory)
     if reason:
         raise Refused(f"{ctx.role}: {reason}")
+    if kind in LEAD_NUMBERED:
+        check_lead_number(ctx, lead_number)
 
     if kind == "checkpoint":
         return _write_checkpoint(ctx, fields, body, lead_number)
@@ -761,12 +858,10 @@ def write_record(ctx, kind, fields, body="", factory=None, lead_number=None) -> 
         rid = fields.get("id")
         if not rid:
             raise UsageError(f"{kind} needs its id in the fields")
+    if kind == "task":
+        check_name(rid, "task id", re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*/v[0-9]+/T[0-9]+(\.[0-9]+)*$"))
     data = stamp(fields, ctx, rid)
-    missing = missing_fields(sch_name, data)
-    if missing:
-        err = CheckFailed(f"{kind} misses required fields: {', '.join(missing)}")
-        err.result = {"missing": missing}
-        raise err
+    _check_fields(kind, sch_name, data)
 
     for _ in range(ids.NEW_ID_TRIES):
         path = record_path(kind, data, ctx, factory)
@@ -791,22 +886,21 @@ def write_record(ctx, kind, fields, body="", factory=None, lead_number=None) -> 
     return result
 
 
-def _write_checkpoint(ctx, fields, body, lead_number) -> dict:
-    if lead_number is None:
-        raise UsageError("a checkpoint write needs --lead-number")
-    agent = find_agent(ctx.root, ctx.role)
-    if not agent or agent.get("lead_number") is None:
-        raise Refused(f"{ctx.role} has no lead number in status/agents.json")
-    if int(agent["lead_number"]) != int(lead_number):
-        raise Refused(
-            f"stale lead number {lead_number} for {ctx.role}: the current one is {agent['lead_number']}"
-        )
-    data = stamp({**fields, "lead_number": int(lead_number)}, ctx)
-    missing = missing_fields("checkpoint", data)
-    if missing:
-        err = CheckFailed(f"checkpoint misses required fields: {', '.join(missing)}")
-        err.result = {"missing": missing}
+def _check_fields(kind, sch_name, data):
+    missing = missing_fields(sch_name, data)
+    invalid = bad_values(sch_name, data)
+    if missing or invalid:
+        parts = ([f"misses required fields: {', '.join(missing)}"] if missing else []) + (
+            [f"has values the schema doesn't allow: {'; '.join(invalid)}"] if invalid else [])
+        err = CheckFailed(f"{kind} " + " and ".join(parts))
+        err.result = {"missing": missing, "invalid": invalid}
         raise err
+
+
+def _write_checkpoint(ctx, fields, body, lead_number) -> dict:
+    check_lead_number(ctx, lead_number)
+    data = stamp({**fields, "lead_number": int(lead_number)}, ctx)
+    _check_fields("checkpoint", "checkpoint", data)
     text = join_front_matter(data, body)
     size = len(text.encode("utf-8"))
     if size >= CHECKPOINT_MAX:
@@ -865,12 +959,14 @@ def check_record(ctx, path) -> list[dict]:
         return findings
     try:
         fields, _ = read(p)
-    except UsageError as exc:
-        add(None, f"front matter: {exc}")
+    except BadRecord as exc:
+        add(None, f"unreadable: {exc}")
         return findings
     sch = "ledger-event" if kind == "ledger-event" else KINDS[kind][0]
     for f in missing_fields(sch, fields):
         add(f, "missing")
+    for v in bad_values(sch, fields):
+        add(v.split("=", 1)[0], f"value not allowed: {v}")
     if "role" in fields and fields["role"] is not None and not ids.ROLE_RE.match(str(fields["role"])):
         add("role", "not a role name")
     if kind == "checkpoint":
@@ -896,7 +992,11 @@ def check_record(ctx, path) -> list[dict]:
 
 
 def find_by_id(root, rid: str):
-    """Path of the record with this id (or task id), or None."""
+    """Path of the record with this id (or task id), or None.
+
+    Walks every .md file under the root. Fine for the core; if the
+    project-files mount makes it slow, narrow it by the id's role and month.
+    """
     root = Path(root)
     names = {f"{rid}.md", f"{task_file_name(rid)}.md"}
     for p in sorted(root.rglob("*.md")):
@@ -911,19 +1011,25 @@ RUN_LISTS = ("timeline", "decisions", "ledger_events", "lessons", "other_model_c
 RUN_ONCE = ("result", "result_note")
 
 
-def append_run(ctx, run_id, fields) -> dict:
+def append_run(ctx, run_id, fields, lead_number=None) -> dict:
     """Add entries to an open run record. Never edits or removes an old entry."""
     need_role(ctx)
+    check_id(run_id, "run id")
     path = find_by_id(ctx.root, run_id)
     if path is None or kind_of(rel(ctx, path))[0] != "run-record":
         raise NotFound(f"no run record with id {run_id}")
     data, body = read(path)
     if not _lead_of(ctx.root, ctx.role, data.get("factory")):
         raise Refused(f"{ctx.role}: only the lead of factory {data.get('factory')!r} appends to its runs")
+    check_lead_number(ctx, lead_number)
     if data.get("result") is not None:
         raise Refused(f"run {run_id} is closed ({data['result']})")
     added = {}
     for key, value in fields.items():
+        if key in RUN_ONCE and key == "result":
+            invalid = bad_values("run-record", {"result": value})
+            if invalid:
+                raise UsageError(f"result: {invalid[0]}")
         if key in RUN_LISTS:
             items = value if isinstance(value, list) else [value]
             data[key] = list(data.get(key) or []) + items
@@ -983,11 +1089,12 @@ def cli(argv, ctx) -> dict:
         p.add_argument("id")
         p.add_argument("--from", dest="from_path")
         p.add_argument("--set", action="append", default=[])
+        p.add_argument("--lead-number", type=int)
         a = _parse(p, rest)
         if _norm_kind(a.kind) != "run-record":
             raise UsageError("only a run record is appended to")
         fields, _ = load_input(a.from_path, a.set)
-        return append_run(ctx, a.id, fields)
+        return append_run(ctx, a.id, fields, a.lead_number)
     if sub == "check":
         if not rest:
             raise UsageError("record check needs one or more paths")

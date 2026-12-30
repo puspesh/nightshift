@@ -15,7 +15,6 @@ Usage: ns.py [--root PATH] [--role ROLE] [--run ID] [--now ISO] <command> ...
 from __future__ import annotations
 
 import importlib
-import importlib.util
 import json
 import os
 import sys
@@ -103,57 +102,22 @@ def hash_cli(argv, ctx):
 # Adapters
 # --------------------------------------------------------------------------
 
-def adapter_dirs(role):
-    skill = SCRIPTS.parent
-    return [skill / "adapters" / role, skill.parents[1] / "adapters" / role]
-
-
-def _adapter_name(role, argv, ctx):
-    from nslib import records
-    name = None
+def run_adapter(role, command, argv, ctx):
+    from nslib import adapters
+    if not argv:
+        raise UsageError(f"{command} needs a subcommand")
+    factory = None
     if "--factory" in argv:
         i = argv.index("--factory")
         factory = argv[i + 1] if i + 1 < len(argv) else None
-        if factory:
-            try:
-                from nslib import effective
-                eff = effective.cli(["effective", "--factory", factory], ctx).get("effective") or {}
-                for tool in (eff.get("tools") or {}).values():
-                    if isinstance(tool, dict) and tool.get("role") == role and tool.get("adapter"):
-                        name = tool["adapter"]
-                        break
-            except ImportError:
-                pass
-    if name is None:
-        p = Path(ctx.root) / "nightshift.yaml"
-        ns = records.parse_yaml(p.read_text(encoding="utf-8")) if p.is_file() else {}
-        value = ((ns or {}).get("services") or {}).get(role)
-        name = value.get("adapter") if isinstance(value, dict) else value
-    if not name:
-        raise NotEnabled(f"no {role} adapter chosen in nightshift.yaml services")
-    return name
-
-
-def run_adapter(role, command, argv, ctx):
-    from nslib import records
-    if not argv:
-        raise UsageError(f"{command} needs a subcommand")
-    name = _adapter_name(role, argv, ctx)
-    folder = next((d / name for d in adapter_dirs(role) if (d / name / "adapter.py").is_file()), None)
-    if folder is None:
-        raise NotEnabled(f"{role} adapter {name!r} is not installed")
-    manifest = {}
-    if (folder / "adapter.yaml").is_file():
-        manifest = records.parse_yaml((folder / "adapter.yaml").read_text(encoding="utf-8")) or {}
+    name = adapters.name_for(ctx, role, factory)
+    folder = adapters.find(role, name)
+    man = adapters.manifest(folder)
     sub = argv[0]
-    if sub not in ON_TOP.get(command, set()):
-        op = sub.replace("-", "_")
-        if op not in (manifest.get("operations") or []):
-            raise NotEnabled(f"{name} has no {op} operation; use the fallback in docs/adapters.md")
-    spec = importlib.util.spec_from_file_location(f"ns_adapter_{role}_{name}", folder / "adapter.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    ctx.adapter = manifest
+    if sub not in ON_TOP.get(command, set()) and not adapters.has_operation(man, sub.replace("-", "_")):
+        raise NotEnabled(f"{name} has no {sub.replace('-', '_')} operation; use the fallback in docs/adapters.md")
+    module = adapters.load(folder)
+    ctx.adapter = man
     ctx.adapter_dir = folder
     return module.cli(argv, ctx)
 

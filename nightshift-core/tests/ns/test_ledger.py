@@ -9,7 +9,7 @@ import pytest
 from nslib import Refused, UsageError, hashing, ledger, records
 from nslib.records import join_front_matter, make_ctx, read
 
-from conftest import NOW, POLICY, agent, request_body, write_agents
+from ns_helpers import NOW, POLICY, agent, request_body, write_agents
 
 CORE = Path(__file__).resolve().parents[2]
 
@@ -21,7 +21,15 @@ def test_schema_examples_pass_the_required_check(path):
         assert records.missing_fields(path.stem, example) == []
 
 
+def make_request(ns_root, rid="dev-lead-20261230T100211Z-a7k2"):
+    p = ns_root / "requests" / f"{rid}.md"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(join_front_matter(request_body(id=rid)))
+    return rid
+
+
 def test_approval_by_orchestrator(run, ns_root):
+    make_request(ns_root)
     code, out = run("--role", "orchestrator", "ledger", "append", "approval", "--factory", "development",
                     "--source", "card:dec_example1", "--hash", "c" * 64,
                     "--set", "request=dev-lead-20261230T100211Z-a7k2", "--set", "for=effect",
@@ -64,6 +72,7 @@ def test_unknown_kind_and_missing_field(run):
 
 
 def test_default_hashes(run, ns_root):
+    make_request(ns_root)
     code, out = run("--role", "orchestrator", "ledger", "append", "answer", "--source", "message:m1",
                     "--set", "request=dev-lead-20261230T100211Z-a7k2", "--set", "answer=Use the blue one")
     assert code == 0, out
@@ -71,6 +80,34 @@ def test_default_hashes(run, ns_root):
     code, out = run("--role", "orchestrator", "ledger", "append", "withdrawn", "--source", "file:requests/x.md",
                     "--set", "request=dev-lead-20261230T100211Z-zzzz", "--set", "reason=gone")
     assert code == 4
+
+
+def test_approval_needs_a_real_request_and_an_owner_source(run, ns_root):
+    args = ["--role", "orchestrator", "ledger", "append", "approval", "--hash", "c" * 64,
+            "--set", "for=effect", "--set", "approved_by=owner"]
+    code, out = run(*args, "--source", "card:d1", "--set", "request=nope")
+    assert code == 2
+    code, out = run(*args, "--source", "card:d1", "--set", "request=dev-lead-20261230T100211Z-a7k2")
+    assert code == 4
+    make_request(ns_root)
+    code, out = run(*args, "--source", "file:x.md", "--set", "request=dev-lead-20261230T100211Z-a7k2")
+    assert code == 3
+    code, out = run(*args, "--source", "card:d1", "--set", "request=dev-lead-20261230T100211Z-a7k2",
+                    "--set", "for=sometimes")
+    assert code == 2 and "for=" in out["error"]["message"]
+    code, out = run(*args, "--source", "pr:4@abc1234", "--set", "request=dev-lead-20261230T100211Z-a7k2")
+    assert code == 0, out
+
+
+def test_bad_ledger_file_is_named(run, ns_root):
+    month = ns_root / "ledger" / "2026-12"
+    month.mkdir(parents=True)
+    (month / "x-20261230T100000Z-aaaa.md").write_text("---\nkind: answer\n  bad: indent\n---\n")
+    code, out = run("ledger", "list")
+    assert code == 1 and "x-20261230T100000Z-aaaa.md" in out["error"]["message"]
+    (month / "x-20261230T100000Z-aaaa.md").write_text("no front matter at all\n")
+    code, out = run("number", "rebuild")
+    assert code == 1 and "no kind" in out["error"]["message"]
 
 
 def test_library_append_for_effects(ns_root):
@@ -109,6 +146,7 @@ def test_policy_hash_unknown_without_effective(ns_root, monkeypatch):
 def test_list_filters_and_order(run, ns_root):
     for t, req in (("2026-12-30T09:00:00Z", "r-20261230T090000Z-aaaa"), ("2026-12-29T09:00:00Z", "r-20261229T090000Z-bbbb"),
                    ("2027-01-02T09:00:00Z", "r-20270102T090000Z-cccc")):
+        make_request(ns_root, req)
         code, out = run("--role", "orchestrator", "ledger", "append", "answer", "--source", "message:m",
                         "--set", f"request={req}", "--set", "answer=ok", now=t)
         assert code == 0, out

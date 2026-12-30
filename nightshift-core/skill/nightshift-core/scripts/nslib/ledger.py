@@ -20,12 +20,16 @@ from __future__ import annotations
 
 import argparse
 import re
+from datetime import timezone
 from pathlib import Path
 
 from . import NotEnabled, NotFound, Refused, UsageError, hashing, ids, records
 
 # Writer rules (docs/formats.md, "Written by"); the kinds themselves come from the schema.
 ORCHESTRATOR_ONLY = ("approval", "answer", "change", "hand-off", "withdrawn", "expired")
+# The owner's word is checkable only from where it was given (docs/formats.md).
+OWNER_SOURCES = {"approval": ("card", "message", "pr"), "answer": ("card", "message")}
+NEEDS_REQUEST = ("approval", "answer", "withdrawn", "expired")
 
 
 def kinds() -> list:
@@ -91,6 +95,8 @@ def append(ctx, kind, *, factory, source, hash, fields=None, body=""):
     if kind not in kinds():
         raise UsageError(f"unknown ledger kind {kind!r}")
     fields = dict(fields or {})
+    if factory is not None:
+        records.check_name(factory, "factory")
     src = parse_source(source) if source is not None else None
     if src is None:
         raise UsageError("a ledger event needs a source")
@@ -113,6 +119,9 @@ def append(ctx, kind, *, factory, source, hash, fields=None, body=""):
         missing = records.missing_fields("ledger-event", data)
         if missing:
             raise UsageError(f"{kind} event misses fields: {', '.join(missing)}")
+        invalid = records.bad_values("ledger-event", data)
+        if invalid:
+            raise UsageError(f"{kind} event has values the schema doesn't allow: {'; '.join(invalid)}")
         path = month_dir(ctx.root, ctx.now) / f"{eid}.md"
         try:
             ids.write_new(path, records.join_front_matter(data, body))
@@ -123,17 +132,27 @@ def append(ctx, kind, *, factory, source, hash, fields=None, body=""):
 
 
 def events(root, *, kind=None, factory=None, effect=None, request=None, since=None):
-    """All events, oldest first: front matter plus ``path`` (relative to root)."""
+    """All events, oldest first: front matter plus ``path`` (relative to root).
+
+    Reads every event file (months before ``since`` are skipped). A file that
+    can't be read, or has no ``kind``, stops the call with BadRecord naming it
+    (exit 1): numbers and effect states can't be trusted with an event missing.
+    """
     root = Path(root)
     base = root / "ledger"
     if not base.is_dir():
         return []
     since_t = records.parse_time(since) if isinstance(since, str) else since
+    first_month = since_t.astimezone(timezone.utc).strftime("%Y-%m") if since_t else None
     out = []
     for p in base.glob("*/*.md"):
-        if p.name.startswith("."):
+        if p.name.startswith(".") or (first_month and p.parent.name < first_month):
             continue
         fields, _ = records.read(p)
+        if not fields.get("kind"):
+            err = records.BadRecord(f"{p.relative_to(root).as_posix()}: ledger event with no kind")
+            err.result = {"path": p.relative_to(root).as_posix()}
+            raise err
         if kind is not None and fields.get("kind") not in ((kind,) if isinstance(kind, str) else kind):
             continue
         if factory is not None and fields.get("factory") != factory:
@@ -190,6 +209,14 @@ def cli(argv, ctx) -> dict:
             raise Refused(f"only the orchestrator writes {a.kind} events")
         fields, body = records.load_input(a.from_path, a.set)
         source = fields.pop("source", None) if a.source is None else a.source
+        if a.kind in NEEDS_REQUEST:
+            req = fields.get("request")
+            records.check_id(req, "request")
+            if not (Path(ctx.root) / "requests" / f"{req}.md").is_file():
+                raise NotFound(f"no request {req}")
+        if a.kind in OWNER_SOURCES and source is not None:
+            if parse_source(source)["kind"] not in OWNER_SOURCES[a.kind]:
+                raise Refused(f"an {a.kind} cites a {', '.join(OWNER_SOURCES[a.kind])}, where the owner gave it")
         h = a.hash or fields.pop("hash", None) or _default_hash(ctx, a.kind, fields)
         factory = a.factory if a.factory is not None else fields.pop("factory", None)
         eid, path = append(ctx, a.kind, factory=factory, source=source, hash=h, fields=fields, body=body)

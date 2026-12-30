@@ -7,7 +7,7 @@ import pytest
 from nslib import ledger
 from nslib.records import join_front_matter, make_ctx, read
 
-from conftest import NOW, agent, request_body, write_agents
+from ns_helpers import NOW, agent, request_body, write_agents
 
 
 def make_request(run, write_file, now=NOW, **over):
@@ -31,8 +31,9 @@ def test_waiting_rebuilt_from_requests_and_ledger(run, ns_root, write_file):
         code, out = run("--role", "orchestrator", "number", "give", "R", "--for", rid, "--hash", "b" * 64,
                         now="2026-12-30T10:05:00Z")
         assert code == 0, out
-    run("--role", "orchestrator", "ledger", "append", "answer", "--source", "message:m1",
-        "--set", f"request={answered}", "--set", "answer=yes")
+    code, out = run("--role", "orchestrator", "ledger", "append", "answer", "--source", "message:m1",
+                    "--set", f"request={answered}", "--set", "answer=yes")
+    assert code == 0, out
 
     code, out = run("--role", "orchestrator", "status", "rebuild", "--only", "waiting")
     assert code == 0, out
@@ -129,7 +130,13 @@ def test_schedules_and_tools_from_config(run, ns_root, effective_stub):
                   fields={"change": "orchestrator-20261230T091000Z-newf", "policy_hash": "a" * 64})
     code, out = run("--role", "orchestrator", "status", "rebuild", "--only", "schedules,tools")
     assert code == 0, out
+    # a later change doesn't rewrite which change created an existing schedule
+    ledger.append(ctx, "change", factory="development", source="file:changes/z.md", hash="c" * 64,
+                  fields={"change": "orchestrator-20261230T093000Z-late", "policy_hash": "a" * 64})
+    code, out = run("--role", "orchestrator", "status", "rebuild", "--only", "schedules")
+    assert out["unchanged"] == ["status/schedules.json"]
     sched = json.loads((ns_root / "status/schedules.json").read_text())["schedules"]
+    assert {s["change"] for s in sched[1:]} == {"orchestrator-20261230T091000Z-newf"}
     assert sched[0] == {"id": "project:steward:07:00", "kind": "schedule", "role": "steward", "factory": None,
                         "when": "07:00", "time_zone": "Asia/Singapore", "on": True,
                         "change": "orchestrator-20261230T090000Z-init", "last_run_at": None}
@@ -220,4 +227,58 @@ def test_lead_writes_its_status(run, ns_root, write_file):
     assert code == 1 and "reason" in out["missing"]
     code, out = run("--role", "dev-lead", "status", "write", "--factory", "development", "--area", "api",
                     "--lead-number", "2", "--from", path)
-    assert out["path"] == "factories/development/status-api.json"
+    assert code == 3  # dev-lead has no area
+    code, out = run("--role", "dev-lead", "status", "write", "--factory", "development", "--lead-number", "2",
+                    "--from", path, "--set", "state=sleepy")
+    assert code == 1 and out["invalid"]
+
+
+def test_area_leads_write_only_their_area(run, ns_root, write_file):
+    write_agents(ns_root, [agent("api-lead", "lead", "development", 1, area="api"),
+                           agent("web-lead", "lead", "development", 1, area="web")])
+    path = write_file("status.json", json.dumps(STATUS))
+    code, out = run("--role", "api-lead", "status", "write", "--factory", "development", "--area", "api",
+                    "--lead-number", "1", "--from", path)
+    assert code == 0 and out["path"] == "factories/development/status-api.json"
+    code, out = run("--role", "web-lead", "status", "write", "--factory", "development", "--area", "api",
+                    "--lead-number", "1", "--from", path)
+    assert code == 3
+    code, out = run("--role", "api-lead", "status", "write", "--factory", "development", "--area", "../../../x",
+                    "--lead-number", "1", "--from", path)
+    assert code == 2
+    assert not (ns_root / "factories" / "x.json").exists()
+
+
+def test_bad_request_is_a_finding_and_the_rest_is_built(run, ns_root, write_file):
+    rid = make_request(run, write_file)
+    run("--role", "orchestrator", "number", "give", "R", "--for", rid, "--hash", "b" * 64)
+    bad = ns_root / "requests" / "dev-lead-20261230T100000Z-bbbb.md"
+    bad.write_text("---\nid: x\n   broken: indent\n---\n")
+    code, out = run("--role", "orchestrator", "status", "rebuild", "--only", "waiting")
+    assert code == 1 and out["findings"][0]["what"] == "requests/dev-lead-20261230T100000Z-bbbb.md"
+    assert [i["request"] for i in waiting(ns_root)["items"]] == [rid]
+
+
+def test_kinds_orchestrator_and_steward_only_by_name(run, ns_root):
+    code, out = run("--role", "orchestrator", "agents", "set", "coder-9", "--thread", "cmsg_01C",
+                    "--model", "opus", "--kind", "orchestrator")
+    assert code == 2
+    code, out = run("--role", "orchestrator", "agents", "set", "coder-9", "--thread", "cmsg_01C",
+                    "--model", "opus", "--kind", "steward")
+    assert code == 2
+    code, out = run("--role", "orchestrator", "agents", "set", "steward", "--thread", "cmsg_01S",
+                    "--model", "opus", "--kind", "lead")
+    assert code == 2
+    # a hand-edited agents.json can't make a worker the orchestrator either
+    write_agents(ns_root, [agent("coder-9", "orchestrator", "development", 1)])
+    code, out = run("--role", "coder-9", "ledger", "append", "change", "--source", "file:c.md", "--hash", "c" * 64,
+                    "--set", "change=orchestrator-20261230T090000Z-aaaa")
+    assert code == 3
+
+
+def test_agents_area(run, ns_root):
+    code, out = run("--role", "orchestrator", "agents", "set", "api-lead", "--thread", "cmsg_01A", "--model", "opus",
+                    "--factory", "development", "--kind", "lead", "--area", "api")
+    assert code == 0
+    data = json.loads((ns_root / "status/agents.json").read_text())
+    assert data["agents"][0]["area"] == "api"

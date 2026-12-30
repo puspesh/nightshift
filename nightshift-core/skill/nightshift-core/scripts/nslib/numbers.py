@@ -69,6 +69,7 @@ def give(ctx, kind, for_id, hash, card=None):
     records.need_role(ctx)
     if records.role_kind(ctx.root, ctx.role) != "orchestrator":
         raise Refused("only the orchestrator gives out numbers")
+    records.check_id(for_id, "request")
     path = ctx.root / "requests" / f"{for_id}.md"
     if not path.is_file():
         raise NotFound(f"no request {for_id}")

@@ -9,7 +9,7 @@ import pytest
 
 import ns
 
-from conftest import SCRIPTS
+from ns_helpers import SCRIPTS
 
 NS = str(SCRIPTS / "ns.py")
 
@@ -94,7 +94,8 @@ def test_a_bug_is_internal(monkeypatch, capsys, tmp_path):
     assert out["error"]["code"] == "internal" and "ZeroDivisionError" in out["error"]["message"]
 
 
-def test_adapter_dispatch(monkeypatch, capsys, tmp_path):
+def test_adapter_dispatch(monkeypatch, capsys, tmp_path, effective_stub):
+    effective_stub["development"] = {"tools": {"tasks": {"role": "task_store"}}}
     root = tmp_path / "nightshift"
     root.mkdir()
     (root / "nightshift.yaml").write_text("services:\n  task_store: example\n  code_host: null\n")
@@ -103,7 +104,8 @@ def test_adapter_dispatch(monkeypatch, capsys, tmp_path):
     (adir / "adapter.yaml").write_text("adapter: example\nrole: task_store\noperations: [create, list]\n")
     (adir / "adapter.py").write_text(
         "def cli(argv, ctx):\n    return {'argv': argv, 'adapter': ctx.adapter['adapter']}\n")
-    monkeypatch.setattr(ns, "adapter_dirs", lambda role: [tmp_path / "adapters" / role])
+    from nslib import adapters
+    monkeypatch.setattr(adapters, "search_dirs", lambda role: [tmp_path / "adapters" / role])
 
     def run(*args):
         code = ns.main(["--root", str(root), *args])
@@ -117,3 +119,7 @@ def test_adapter_dispatch(monkeypatch, capsys, tmp_path):
     assert code == 9  # not an operation this adapter lists
     code, out = run("code", "pr-state", "--repo", "site", "--pr", "1")
     assert code == 9 and "no code_host adapter" in out["error"]["message"]
+    # a factory's tool can name its own adapter
+    effective_stub["website"] = {"tools": {"tasks": {"role": "task_store", "adapter": "other"}}}
+    code, out = run("tasks", "list", "--factory", "website")
+    assert code == 9 and "'other' is not installed" in out["error"]["message"]

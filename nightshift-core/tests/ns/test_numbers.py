@@ -5,7 +5,7 @@ import pytest
 from nslib import ledger, numbers
 from nslib.records import join_front_matter, make_ctx
 
-from conftest import request_body
+from ns_helpers import request_body
 
 
 def make_request(run, write_file, **over):

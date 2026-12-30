@@ -8,7 +8,7 @@ import pytest
 from nslib import ids, records
 from nslib.records import join_front_matter, read
 
-from conftest import NOW, agent, request_body, write_agents
+from ns_helpers import NOW, agent, request_body, write_agents
 
 
 def body_file(write_file, fields, name="in.md", body=""):
@@ -73,9 +73,13 @@ def test_task_id_from_fields_and_overwrite_refused(run, ns_root, write_file):
             "done_when": "tests pass"}
     path = body_file(write_file, task)
     code, out = run("--role", "dev-lead", "record", "write", "task", "--factory", "development", "--from", path)
+    assert code == 2  # no lead number
+    code, out = run("--role", "dev-lead", "record", "write", "task", "--factory", "development", "--from", path,
+                    "--lead-number", "1")
     assert code == 0, out
     assert out["path"] == "factories/development/tasks/pricing-toggle__v2__T3.1.md"
-    code, out = run("--role", "dev-lead", "record", "write", "task", "--factory", "development", "--from", path)
+    code, out = run("--role", "dev-lead", "record", "write", "task", "--factory", "development", "--from", path,
+                    "--lead-number", "1")
     assert code == 3
 
 
@@ -96,6 +100,8 @@ def test_writer_rules(run, ns_root, write_file, kind, role, factory, ok):
     args = ["--role", role, "record", "write", kind, "--from", body_file(write_file, {"short": "x"})]
     if factory:
         args += ["--factory", factory]
+    if kind == "run-record":
+        args += ["--lead-number", "1"]
     code, out = run(*args)
     if ok:
         assert code in (0, 1), out  # allowed: at most the fields are missing
@@ -186,11 +192,11 @@ RUN = {"policy_hash": "a" * 64, "trigger": {"kind": "request"}, "timeline": [{"a
 def test_run_record_append_only_grows(run, ns_root, write_file):
     write_agents(ns_root, [agent("dev-lead", "lead", "development", 1), agent("dev-lead-2", "lead", "website", 1)])
     code, out = run("--role", "dev-lead", "record", "write", "run-record", "--factory", "development",
-                    "--from", body_file(write_file, RUN))
+                    "--lead-number", "1", "--from", body_file(write_file, RUN))
     assert code == 0, out
     rid = out["id"]
     assert out["path"] == f"factories/development/runs/2026-12/{rid}.md"
-    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid,
+    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--lead-number", "1",
                     "--set", 'timeline={"at": "2026-12-30T11:00:00Z", "stage": "build"}',
                     "--set", 'decisions=["D1", "D2"]')
     assert code == 0, out
@@ -198,11 +204,50 @@ def test_run_record_append_only_grows(run, ns_root, write_file):
     fields, _ = read(ns_root / out["path"])
     assert [t["stage"] for t in fields["timeline"]] == ["plan", "build"]
     assert fields["decisions"] == ["D1", "D2"]
-    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--set", "policy_hash=x")
+    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--lead-number", "1", "--set", "policy_hash=x")
     assert code == 2
-    code, out = run("--role", "dev-lead-2", "record", "append", "run-record", rid, "--set", "decisions=[\"D3\"]")
+    code, out = run("--role", "dev-lead-2", "record", "append", "run-record", rid, "--lead-number", "1", "--set", "decisions=[\"D3\"]")
     assert code == 3
-    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--set", "result=done")
+    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--lead-number", "1", "--set", "result=done")
     assert code == 0
-    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--set", "decisions=[\"D4\"]")
+    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--lead-number", "1", "--set", "decisions=[\"D4\"]")
     assert code == 3 and "closed" in out["error"]["message"]
+
+
+def test_replaced_lead_cannot_touch_its_old_run(run, ns_root, write_file):
+    write_agents(ns_root, [agent("dev-lead", "lead", "development", 1)])
+    code, out = run("--role", "dev-lead", "record", "write", "run-record", "--factory", "development",
+                    "--lead-number", "1", "--from", body_file(write_file, RUN))
+    rid = out["id"]
+    write_agents(ns_root, [agent("dev-lead", "lead", "development", 2)])  # replaced
+    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--lead-number", "1",
+                    "--set", "result=done")
+    assert code == 3 and "stale lead number" in out["error"]["message"]
+    code, out = run("--role", "dev-lead", "record", "append", "run-record", rid, "--lead-number", "2",
+                    "--set", "result=banana")
+    assert code == 2
+
+
+@pytest.mark.parametrize("factory", ["../../escape", "Dev", "a/b", ".."])
+def test_names_that_become_paths_are_checked(run, ns_root, write_file, factory):
+    code, out = run("--role", "orchestrator", "record", "write", "intake", "--factory", factory,
+                    "--from", body_file(write_file, {"short": "x"}))
+    assert code == 2 and "not a valid name" in out["error"]["message"]
+    assert not any(ns_root.parent.rglob("intake"))
+
+
+def test_enum_values_checked_on_write(run, write_file):
+    code, out = run("--role", "dev-lead", "record", "write", "request",
+                    "--from", body_file(write_file, request_body()), "--set", "kind=banana")
+    assert code == 1 and out["invalid"][0].startswith("kind='banana'")
+    code, out = run("--role", "dev-lead", "record", "write", "request",
+                    "--from", body_file(write_file, request_body()), "--set", "urgency=whenever")
+    assert code == 0  # whenever is a real urgency
+
+
+def test_unreadable_record_named_in_check(run, ns_root):
+    bad = ns_root / "requests" / "dev-lead-20261230T100000Z-bbbb.md"
+    bad.parent.mkdir(parents=True)
+    bad.write_text("---\nid: x\n   broken: indent\nshort: y\n---\n")
+    code, out = run("record", "check", str(bad))
+    assert code == 1 and out["findings"][0]["problem"].startswith("unreadable")

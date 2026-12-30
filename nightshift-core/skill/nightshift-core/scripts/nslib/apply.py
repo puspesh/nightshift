@@ -438,8 +438,9 @@ def propose(ctx, factory: str | None, fields: dict, body: str, moves: dict | Non
                 raise UsageError(f"the command ends {m_end.group(1)}; give --factory {m_end.group(1)}")
             if factory not in listed:
                 raise NotFound(f"no factory {factory!r} in nightshift.yaml")
-            data["end"] = end_block(ctx, factory, fields.get("condition_met"), fields.get("docs_to"),
-                                    fields.get("tasks_to"))
+            if "condition_met" in fields:
+                raise UsageError("condition_met isn't given: the proposal runs factory end-check itself")
+            data["end"] = end_block(ctx, factory, fields.get("docs_to"), fields.get("tasks_to"))
             left = [n for n in listed if n != factory]
         else:
             if factory is not None:
@@ -567,7 +568,6 @@ def init(ctx, fields: dict, body: str) -> dict:
 # The end block is built here, when the change is proposed, and the card shows it:
 # applying acts on its lists and nothing else. Each step is safe to repeat.
 
-END_FORMS = ("date", "goal_met", "tasks_done")
 _DONE_STAGE = "done"
 
 
@@ -590,16 +590,10 @@ def _end_summary(end: dict) -> str:
             f"{len(end['agents'])} agent(s) ended; folder archived")
 
 
-def _condition(value) -> dict | None:
-    """The lead's reported end-check result, as the proposal passes it on (T3's factory end-check makes it)."""
-    if value is None:
-        return None
-    if not isinstance(value, dict) or set(value) != {"met", "ends_when", "evidence", "checked_at"}:
-        raise UsageError("condition_met is the factory end-check result: {met, ends_when, evidence, checked_at}")
-    if not isinstance(value["met"], bool) or value["ends_when"] not in END_FORMS or not value["evidence"]:
-        raise UsageError(f"condition_met needs met true or false, ends_when one of {', '.join(END_FORMS)} and evidence")
-    records.parse_time(value["checked_at"])
-    return dict(value)
+def _condition(ctx, factory: str) -> dict | None:
+    """factory end-check's result, run now, for a temporary factory; None for one that isn't."""
+    from . import endcheck
+    return endcheck.check(ctx, factory)["condition_met"]
 
 
 def _task_store(ctx, factory):
@@ -682,10 +676,11 @@ def _docs(root: Path, factory: str, roles: list[str], docs_to: dict | None) -> l
             {"path": p, "action": "archive", "to": None} for p in paths]
 
 
-def end_block(ctx, factory: str, condition_met=None, docs_to=None, tasks_to=None) -> dict:
+def end_block(ctx, factory: str, docs_to=None, tasks_to=None) -> dict:
     """Everything ending the factory touches, and where each item goes.
 
-    An open task goes to the factory whose open task links to it (waits on it), else it closes;
+    ``condition_met`` is factory end-check's result, run here, so the class rests on the check and not on
+    what the proposal says. An open task goes to the factory whose open task links to it (waits on it), else it closes;
     ``tasks_to`` ({task id: factory}, from the proposal) names a receiver for any other.
     """
     from . import announce, effects
@@ -708,7 +703,7 @@ def end_block(ctx, factory: str, condition_met=None, docs_to=None, tasks_to=None
             and (a.get("audience") == f"factory:{factory}" or a.get("audience") in {f"role:{r}" for r in agents})]
     return {
         "factory": factory,
-        "condition_met": _condition(condition_met),
+        "condition_met": _condition(ctx, factory),
         "tasks": [{"task": t["id"], "to": to.get(t["id"], "close")} for t in tasks],
         "requests": _open_requests(root, factory),
         "effects": [{"effect": e["effect_id"], "effect_type": e["effect_type"], "to": "orchestrator"}
@@ -733,7 +728,7 @@ def remove_block(ctx, factories: list[str], docs_to=None) -> dict:
             if t.get("request") or t.get("done"):
                 todos.append({"topic": t["topic"], "undo": f"Undo outside what this setup step did: {t['text']}"})
     steward = [a["role"] for a in records.load_agents(root) if a.get("role") == "steward"]
-    return {"ends": [end_block(ctx, f, None, docs_to) for f in factories],
+    return {"ends": [end_block(ctx, f, docs_to) for f in factories],
             "schedules": sorted(s["id"] for s in sched.get("schedules") or [] if s.get("on")),
             "agents": steward, "todos": todos}
 

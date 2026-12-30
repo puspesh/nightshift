@@ -23,9 +23,8 @@ referencing = pytest.importorskip("referencing")
 CORE = Path(__file__).resolve().parents[2]
 END_FIELDS = {"factory", "condition_met", "tasks", "requests", "effects", "schedules", "tools", "outside", "docs",
               "announcements", "agents"}
-MET = {"met": True, "ends_when": "date", "evidence": {"date": "2026-12-29", "today": "2026-12-30"},
-       "checked_at": "2026-12-30T09:59:00Z"}
 TEMPORARY = "factory: dev\nasks_per_day: 3\nlifetime: temporary\nends_when:\n  date: \"2026-12-29\"\n"
+NOT_YET = TEMPORARY.replace("2026-12-29", "2027-01-05")
 
 
 def change_schema():
@@ -75,9 +74,7 @@ def test_end_block_lists_everything_dev_holds(tmp_path, outside_adapter):
     assert {"path": "agents/lead/state.md", "action": "archive", "to": None} in end["docs"]
     assert len(end["announcements"]) == 1 and end["agents"] == ["lead"]
     # The change validates against change.json; the card's diff shows the end.
-    record = dict(fields)
-    assert not list(change_schema().iter_errors(json.loads(json.dumps(record)))), \
-        [e.message for e in change_schema().iter_errors(json.loads(json.dumps(record)))]
+    assert not [e.message for e in change_schema().iter_errors(json.loads(json.dumps(fields)))]
     assert "end dev: 1 task(s) handed over, 1 closed" in out["diff"] and "folder archived" in out["diff"]
     # It carries only nightshift.yaml, without dev.
     assert set(files) == {"nightshift.yaml"}
@@ -99,33 +96,37 @@ def test_end_refuses_files_a_wrong_factory_and_an_unknown_one(tmp_path):
 # ---- 2. the class -------------------------------------------------------------------------------------
 
 
-def test_an_end_needs_the_owners_approval(tmp_path):
-    root = build(tmp_path, dev_factory=TEMPORARY)
+def test_an_end_needs_the_owners_approval_until_ends_when_is_met(tmp_path):
+    root = build(tmp_path, dev_factory=NOT_YET)
     out = propose_end(root, tmp_path)[1]
-    assert out["class"] == "loosen"  # no end-check result
+    cond = end_block(root, out["id"])["condition_met"]
+    assert cond["met"] is False and cond["ends_when"] == "date"  # end-check ran at propose time
+    assert out["class"] == "loosen"
     assert validate(root, out["id"])[0] == 0
     code, err = run(root, "orchestrator", "change", "apply", out["id"])
     assert code == 3 and "approval" in err["error"]["message"]
-    not_met = dict(MET, met=False)
-    assert propose_end(root, tmp_path, condition_met=not_met)[1]["class"] == "loosen"
-    assert propose_end(root, tmp_path, condition_met=dict(MET, ends_when="tasks_done"))[1]["class"] == "loosen"
 
 
 def test_an_end_whose_ends_when_is_met_is_a_tightening(tmp_path):
     root = build(tmp_path, dev_factory=TEMPORARY)
-    out = propose_end(root, tmp_path, condition_met=MET)[1]
+    out = propose_end(root, tmp_path)[1]
     assert out["class"] == "tighten" and "ends_when is met" in out["class_rule"]
-    assert end_block(root, out["id"])["condition_met"] == MET
+    cond = end_block(root, out["id"])["condition_met"]
+    assert cond["met"] is True and cond["ends_when"] == "date" and cond["evidence"]
+    record = json.loads(json.dumps(read_change(root, out["id"])[0]))
+    assert not [e.message for e in change_schema().iter_errors(record)]
 
 
-def test_a_met_condition_in_an_always_on_factory_still_needs_approval(tmp_path):
+def test_an_always_on_factory_has_no_condition_and_needs_approval(tmp_path):
     root = build(tmp_path)
-    assert propose_end(root, tmp_path, condition_met=MET)[1]["class"] == "loosen"
+    out = propose_end(root, tmp_path)[1]
+    assert end_block(root, out["id"])["condition_met"] is None and out["class"] == "loosen"
 
 
-def test_condition_met_must_be_an_end_check_result(tmp_path):
-    root = build(tmp_path, dev_factory=TEMPORARY)
-    assert propose_end(root, tmp_path, condition_met={"met": True})[0] == 2
+def test_the_proposal_cannot_claim_the_condition(tmp_path):
+    root = build(tmp_path, dev_factory=NOT_YET)
+    claim = {"met": True, "ends_when": "date", "evidence": "said so", "checked_at": "2026-12-30T09:00:00Z"}
+    assert propose_end(root, tmp_path, condition_met=claim)[0] == 2
 
 
 # ---- 3. the validator ---------------------------------------------------------------------------------
@@ -244,7 +245,7 @@ def test_every_end_step_is_safe_to_repeat(tmp_path, outside_adapter):
 
 def test_a_temporary_factory_past_its_date_ends_at_once(tmp_path):
     root = build(tmp_path, dev_factory=TEMPORARY)
-    out = apply_end(root, tmp_path, condition_met=MET)
+    out = apply_end(root, tmp_path)
     assert out["class"] == "tighten"
     drive(root, out["id"], factory="dev")
     assert (root / "archive" / "dev-2026-12-30").is_dir()

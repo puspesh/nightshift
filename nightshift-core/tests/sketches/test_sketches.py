@@ -132,6 +132,14 @@ def test_scenario_6_hand_off_between_factories(project):
             "| T1 | Draft the launch post | build | drive:Content/launch/post.md; design:Content/launch/card "
             "| dev:release | text fits the brand doc; image is the approved card | S |\n"
             "| T2 | Check the launch post | review | | T1 | checker on another model passes | S |\n")
+    # A frozen card plan in a hands-on factory starts only with the owner's approval of its hashes.
+    S.write(plan.parent / "design.md", "---\nplan: launch-post\nversion: 1\nfactory: content\n---\n\n# Launch post\n")
+    from nslib import ledger, plans, records
+    hashes = plans.file_hashes(plan.parent)
+    ctx = records.make_ctx(project, role="orchestrator", now=records.parse_time(S.NOW))
+    ledger.append(ctx, "approval", factory="content", source="card:cmsg_01Example", hash=hashes[-1]["hash"],
+                  fields={"request": "content-lead-20261230T090000Z-req1", "for": "plan", "approved_by": "owner",
+                          "hashes": hashes})
     out = S.ok(project, "content-lead", "tasks", "from-plan", "--factory", "content", "--plan", plan,
                "--slug", "launch-post", "--version", "1", "--lead-number", "1")
     assert len(out["created"]) == 2

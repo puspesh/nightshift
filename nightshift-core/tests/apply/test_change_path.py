@@ -227,3 +227,43 @@ def test_project_setup_todos(files):
     todos = ok(root, "orchestrator", "setup", "todos")
     assert [t["topic"] for t in todos["todos"]] == ["setup:project:instructions"]
     assert todos["todos"][0]["request"]  # raised when init was applied
+
+
+def _trigger_change(root, files, triggers, tag):
+    text = records.dump_yaml({"factory": "dev", "triggers": triggers})
+    return propose(root, files, "dev", text, f"/factory dev triggers {tag}", tag)
+
+
+def test_switching_a_trigger_off_tightens_unless_it_is_an_alert(files):
+    root = init_project(files)
+    new_factory(root, files)
+    sched = {"kind": "schedule", "cron": "CRON_TZ=Europe/Lisbon 0 6 * * *", "does": "tidy"}
+    off = _trigger_change(root, files, [{"kind": "request"}, {**sched, "enabled": False}], "off")
+    assert off["class"] == "tighten" and off["class_rule"] == "a trigger or other entry switched off"
+    validate(root, off["id"])
+    drive(root, off["id"], factory="dev")
+    on = _trigger_change(root, files, [{"kind": "request"}, sched], "on")
+    assert on["class"] == "loosen"  # switching it back on adds work
+    alert = {"kind": "alert", "does": "triage"}
+    with_alert = _trigger_change(root, files, [{"kind": "request"}, {**sched, "enabled": False}, alert], "alert")
+    validate(root, with_alert["id"])
+    approve(root, with_alert["id"], with_alert["hash"], factory="dev")
+    drive(root, with_alert["id"], factory="dev")
+    alert_off = _trigger_change(root, files, [{"kind": "request"}, {**sched, "enabled": False},
+                                              {**alert, "enabled": False}], "alert-off")
+    assert alert_off["class"] == "loosen"  # an alert is a safety check
+
+
+def test_status_rebuild_keeps_a_paused_factory_off(files):
+    root = init_project(files)
+    new_factory(root, files)
+    on = [s for s in records.read_json(root / "status/schedules.json")["schedules"] if s["factory"] == "dev"]
+    assert on and all(s["on"] for s in on)
+    req = write(files.parent / "pause2.md", {"command": "/factory dev pause"})
+    p = ok(root, "orchestrator", "change", "propose", "--factory", "dev", "--from", req)
+    validate(root, p["id"])
+    drive(root, p["id"], factory="dev")
+    ok(root, "orchestrator", "status", "rebuild", "--only", "schedules")
+    sched = records.read_json(root / "status/schedules.json")["schedules"]
+    assert all(not s["on"] for s in sched if s["factory"] == "dev")
+    assert all(s["on"] for s in sched if s["role"] == "steward")

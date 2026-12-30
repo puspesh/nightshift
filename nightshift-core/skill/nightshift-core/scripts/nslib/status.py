@@ -235,6 +235,8 @@ def build_schedules(ctx, notes, findings) -> dict:
                     "time_zone": zone, "on": on, "change": change,
                     "last_run_at": old.get("last_run_at")})
 
+    from . import apply  # a paused factory's schedules stay off until its resume is applied
+    paused = apply.paused(ctx.root)
     if ns.get("steward"):
         add(None, "steward", str(ns["steward"]), ns.get("time_zone"), True)
     for f in ns.get("factories") or []:
@@ -250,7 +252,7 @@ def build_schedules(ctx, notes, findings) -> dict:
             if role is None:
                 findings.append({"part": "schedules", "what": f"{f}:{t['cron']}", "problem": "no lead to wake"})
                 continue
-            add(f, role, when, zone, t.get("enabled", True) is not False)
+            add(f, role, when, zone, t.get("enabled", True) is not False and f not in paused)
     return {"schedules": out}
 
 

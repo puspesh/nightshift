@@ -325,6 +325,8 @@ def plan_steps(root: Path, cid: str, fields: dict, files: dict) -> list[dict]:
     new = _new_factories(root, names) if files else []
     init = is_init(fields)
     steps = [("ledger", "ns", "ledger event with the approved files")]
+    if fields.get("pause") or fields.get("resume"):
+        steps.append(("status", "ns", "rebuild status/schedules.json (a paused factory's schedules are off)"))
     if fields.get("pause"):
         p = fields["pause"]
         steps += [("stop-runs", "orchestrator",

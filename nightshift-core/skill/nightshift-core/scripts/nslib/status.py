@@ -122,6 +122,8 @@ def build_waiting(ctx, notes, findings) -> dict:
             "since": ev.get("written_at"),
             "unblocks": list(req.get("blocks") or []),
         })
+        if req["kind"] == "approval" and _held_by_freeze(ctx, req):
+            item["held_by_freeze"] = True
         if ev.get("card"):
             item["card"] = ev["card"]
         until = req.get("expires_at") or req.get("useful_until")
@@ -159,6 +161,43 @@ def build_waiting(ctx, notes, findings) -> dict:
 
     return {"items": items, "plan_prs": plan_prs, "pending_checks": pending,
             "queued": _queued(ctx, reqs, open_ids, asked, items, notes)}
+
+
+def _held_by_freeze(ctx, req) -> bool:
+    """Whether a freeze holds an effect the approval is for, in its factory, for a role that will
+    write that effect's intent.
+
+    The effect types are the request's ``effect_type`` and ``hashes[].effect``; a request with
+    neither (such as one ``for`` a merge) takes the registry entries whose ``executor.operation``
+    is what it is for. The writers are the roles the entry's ``executor.who`` names: the
+    orchestrator for an owner step, else the live agents of that kind in the factory.
+    """
+    from . import effective, effects  # here, not at the top: effects reads announcements, which import this module
+    factory = req.get("factory")
+    try:
+        registry = (effective.effective(ctx.root, factory)[0].get("effects") or {}) if factory else {}
+    except NsError:
+        registry = {}
+    types = [req.get("effect_type")] + [h.get("effect") for h in req.get("hashes") or [] if isinstance(h, dict)]
+    types = [t for t in dict.fromkeys(types) if t]
+    if not types:
+        types = [name for name, e in registry.items()
+                 if isinstance(e, dict) and (e.get("executor") or {}).get("operation") == req.get("for")]
+    agents = records.load_agents(ctx.root)
+    for t in types:
+        who = ((registry.get(t) or {}).get("executor") or {}).get("who")
+        if who is None:
+            writers = [req.get("role")]
+        else:
+            writers = [a.get("role") for a in agents
+                       if (a.get("kind") in who and a.get("factory") == factory)
+                       or ("owner" in who and a.get("kind") == "orchestrator")]
+            if "owner" in who and not any(a.get("kind") == "orchestrator" for a in agents):
+                writers.append("orchestrator")
+        # With no writer known, all and factory audiences still hold it.
+        if any(effects.freeze_holding(ctx.root, ctx.now, t, factory, r) for r in dict.fromkeys(writers or [None])):
+            return True
+    return False
 
 
 def _queued(ctx, reqs, open_ids, asked, items, notes):

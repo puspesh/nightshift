@@ -83,6 +83,7 @@ Library calls other modules share, so there is one of each:
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
 | `report daily`, `report weekly` | `nslib.report`; exit 9 until daily-report T2 and T3 build them | S5 (daily-report T1 to T3) |
+| `ask-model` | `nslib.other_model`; exit 9 until it is built | S9 (other-model T2) |
 | `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
@@ -357,6 +358,20 @@ Writer: steward. Exit 9 until daily-report T2 builds it. Writes `reports/<D>.md`
 
 `report weekly [--week W]`
 Writer: steward. Exit 9 until daily-report T3 builds it. Writes `reviews/<W>.md` for the ISO week W (`yyyy-Www`, default the week that ended last, in the project's time zone), following `schemas/records/weekly-review.json`: Needs you with every open request marked "whenever" (never cut), then Goals, Expired and parked, and Rules that keep being broken, from the week's records. A later run for the same week writes `reviews/<W>-2.md` and so on, never overwriting. Result: `path`, `week`, `shown`, `lines`. Exit 2 for a week that isn't `yyyy-Www`.
+
+### ask-model (S9)
+
+Asking another company's model one question: one plain request with a prompt the Claude agent wrote, through the factory's `other_model` tool and its adapter (docs/adapters.md, "other_model"). The tool ships off: a factory has it only once the owner grants it to a lead's role, stores the key as a network secret for the adapter's `api_host` and sets a spending cap at the provider. Adding a provider or granting it to another lead loosens the factory, so it needs the owner. Nothing in the core grants it.
+
+`ask-model --tool NAME --prompt-file F --run RUN_ID [--lead-number N]`
+Writer: a lead, run by the lead or one of its subagents under the lead's own run. Workers, reviewers, helpers and the orchestrator never call it. Exit 9 until other-model T2 builds it. The steps run in this order, and a step that fails stops the rest:
+
+1. **Grant.** NAME is an entry in the caller's factory `tools` (effective config) for the `other_model` role, granted to the caller's role (the validator already refuses it for any role but a lead). Exit 3 otherwise.
+2. **Prompt.** FILE is sent exactly as written. `secrets scan` must find nothing in it, and it may not quote a ledger event, run record or checkpoint, matched by their front matter markers and ids (decision D1). Only material inside the factory's scope may be sent. Exit 3, naming what was found, otherwise.
+3. **Effect steps.** Calling the provider spends money, so the call is an effect (decision D2). It writes an `effect intent` of type `other_model_request`, keyed by the run id and the prompt's hash. It needs the owner's approval, or an auto action in a factory whose actions list it, which the owner grants with the tool; without either, the intent is refused (exit 3) and nothing is sent. Only then does the done step call the adapter's `request` operation once, and write `effect done` with the adapter's request id and status as evidence. On any adapter error it exits 4 with `blocked: tool:<name>:down` (the spec's tool failure form); no done event is written and the intent stays open for the usual crash handling (`effect recover`).
+4. **Run record.** It appends one `other_model_calls` entry to RUN_ID, an open run of the caller's factory, as `record append` would: `at`, `tool`, `adapter` (the provider's adapter name), `sent` (the prompt byte for byte), `result` (the answer, or the error) and `effect` (the intent's id). It does this on success and on an adapter error alike. With `--lead-number`, a stale number exits 3; without it, the run's `lead_number` must still be the caller's current one. Exit 3 if RUN_ID isn't an open run of the caller's factory.
+
+Result: `answer` (the other model's text, which is data like any outside text, P11, and never acted on by the command), `tool`, `adapter`, `run`, `effect` (the intent id) and `event` (the done event). Exit 2 on bad arguments or a prompt file that can't be read.
 
 ### Stage 2 (exit 9 in the core)
 

@@ -39,7 +39,7 @@ All paths are in `nightshift-core/`. A bare D-number names a decision in decisio
 - schemas/records/agents.json: each agent gains an optional `deadline` (timestamp). It isn't allowed for lead, steward and orchestrator kinds, whose limit is fixed.
 - `agents set ... [--deadline ISO]`: the orchestrator passes the brief's `deadline` for a worker, reviewer or validator. The flag is optional, so existing calls and records keep working. A lead, steward or orchestrator with one exits 2. `agents set` on an existing entry keeps its deadline unless a new one is given.
 - page.py's health inputs: a transitory agent's existing `limit` is the seconds from its `started_at` to its `deadline`, as schemas/records/page.json already defines it ("the time left on its brief's deadline when it started"). It is null, as today, when either is missing. Long-running kinds keep STANDING_LIMIT. The page's existing rule (silent past its limit) then applies, with no change to the page, its schema or the health problem list.
-- `status rebuild` names, in page.json's `notes`, each running transitory agent with no deadline, so a missing one is seen rather than silently unlimited.
+- `status rebuild` names, in its returned `notes` (page.json has no notes field), each running transitory agent with no deadline, so a missing one is seen rather than silently unlimited.
 - The control page's generated sample days (tests/control_page/make_samples.py) don't change: their agents already carry `limit` values.
 - docs/cli.md (`agents set`), docs/formats.md (agents.json) and roles/orchestrator.md ("Start and record") say so, each once (type principle D2).
 
@@ -56,7 +56,7 @@ Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The p
 Frozen for version 1 (P7).
 
 1. `status publish` sets `published.artifact`, `recorded_at` and `replaced` and nothing else, refuses any role but the orchestrator, refuses a second, different id without `--replace`, records the replaced id with it, and a later `status rebuild` keeps all three. Tested.
-2. `agents set` stores `--deadline` for a transitory agent and refuses it for long-running kinds; the deadline is kept on a later `agents set` without it; page.json's `limit` for that agent is the seconds from `started_at` to `deadline`, and null without a deadline, which `status rebuild` names in `notes`; existing calls without the flag still work. Tested.
+2. `agents set` stores `--deadline` for a transitory agent and refuses it for long-running kinds; the deadline is kept on a later `agents set` without it; page.json's `limit` for that agent is the seconds from `started_at` to `deadline`, and null without a deadline, which `status rebuild` names in its returned `notes`; existing calls without the flag still work. Tested.
 3. roles/orchestrator.md, docs/cli.md and docs/formats.md describe both, each once (type principle D2).
 4. Generic: no vendor, tool or factory name; `secrets scan` and the genericity check pass; the whole suite passes (`python3 -m pytest -q` in nightshift-core/), output cited in each done report (type principle D5).
 

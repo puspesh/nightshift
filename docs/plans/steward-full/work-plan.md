@@ -19,7 +19,8 @@ Paths are from the repo root. Each task is one branch and one PR into `nightshif
 | T5 | File work proposals | build | nightshift-core/skill/nightshift-core/scripts/nslib/proposals.py; nightshift-core/skill/nightshift-core/scripts/nslib/steward.py; nightshift-core/tests/steward/test_proposals.py | T4; T9 | acceptance check 5 has passing tests; suite passes | M |
 | T6 | Add the cleanups check and the weekly review sections | build | nightshift-core/skill/nightshift-core/scripts/nslib/report.py; nightshift-core/skill/nightshift-core/scripts/nslib/steward.py; nightshift-core/tests/report/test_weekly_steward.py; nightshift-core/tests/steward/test_cleanups.py | T5 | acceptance check 6 has passing tests; suite passes | S |
 | T7 | Write the steward's duties into the roles | doc | nightshift-core/skill/nightshift-core/roles/steward.md; nightshift-core/skill/nightshift-core/roles/orchestrator.md; nightshift-core/skill/nightshift-core/roles/lead.md | T2; T5; T6 | acceptance check 7; role tests pass | S |
-| T8 | Cover a steward day end to end and write the CHANGELOG entry | check | nightshift-core/tests/e2e/test_e2e_steward_full.py; nightshift-core/skill/nightshift-core/CHANGELOG.md | T7 | acceptance check 8; one CHANGELOG entry under Unreleased; whole suite passes on the merged base branch | S |
+| T10 | Match proposal duplicates by content and block taken work | build | nightshift-core/skill/nightshift-core/scripts/nslib/proposals.py; nightshift-core/docs/formats.md; nightshift-core/tests/steward/test_proposal_duplicates.py | T5 | the duplicate part of acceptance check 5 as D2 sets it has passing tests; suite passes | S |
+| T8 | Cover a steward day end to end and write the CHANGELOG entry | check | nightshift-core/tests/e2e/test_e2e_steward_full.py; nightshift-core/skill/nightshift-core/CHANGELOG.md | T7; T10 | acceptance check 8; one CHANGELOG entry under Unreleased; whole suite passes on the merged base branch | S |
 
 ## Graph
 
@@ -30,7 +31,8 @@ Paths are from the repo root. Each task is one branch and one PR into `nightshif
 - Wave 5: T5 (steward.py).
 - Wave 6: T6 (steward.py and report.py, after S10 T4 on report.py).
 - Wave 7: T7.
-- Wave 8: T8, the integration step.
+- T10 (proposals.py and formats.md only), after T5, in parallel with T6 and T7: no shared file.
+- Wave 8: T8, the integration step, after T7 and T10.
 
 ## Envelope
 

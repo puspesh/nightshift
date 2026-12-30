@@ -1,0 +1,21 @@
+{
+  "skill": null,
+  "written_at": null,
+  "role": null,
+  "run": null,
+  "factory": null,
+  "area": null,
+  "lead_number": null,
+  "state": null,
+  "reason": null,
+  "current_task": null,
+  "taken": [],
+  "plans": [],
+  "tasks": [],
+  "last_runs": [],
+  "goals": [],
+  "pending_checks": [],
+  "open_requests": [],
+  "readings": [],
+  "agents": []
+}

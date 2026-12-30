@@ -808,7 +808,14 @@ def record_path(kind, fields, ctx, factory) -> Path:
     if kind == "checkpoint":
         return root / "agents" / ctx.role / "state.md"
     if kind == "steward-report":
-        return root / "steward" / f"{ctx.now.astimezone(timezone.utc).date().isoformat()}.md"
+        # The day's first report is <date>.md; later runs that day are <date>-2.md, -3.md, ...
+        day = ctx.now.astimezone(timezone.utc).date().isoformat()
+        n = 1
+        while True:
+            p = root / "steward" / (f"{day}.md" if n == 1 else f"{day}-{n}.md")
+            if not p.exists():
+                return p
+            n += 1
     raise UsageError(f"unknown record kind {kind!r}")
 
 
@@ -872,9 +879,8 @@ def write_record(ctx, kind, fields, body="", factory=None, lead_number=None) -> 
         except FileExistsError:
             if not gen_id:
                 raise Refused(f"refusing to overwrite {rel(ctx, path)}") from None
-            if kind == "steward-report":
-                raise Refused(f"refusing to overwrite {rel(ctx, path)}") from None
-            data["id"] = ids.new_id(ctx.role, now=ctx.now)
+            if kind != "steward-report":  # a report takes the next free -N name instead
+                data["id"] = ids.new_id(ctx.role, now=ctx.now)
     else:
         raise Refused(f"no free id for {ctx.role}")
     result = {"id": data["id"], "path": rel(ctx, path), "hash": hashing.digest(text)}
@@ -923,7 +929,7 @@ _PATTERNS = [
     (re.compile(r"^factories/[^/]+/runs/\d{4}-\d{2}/(?P<id>[^/]+)\.md$"), "run-record"),
     (re.compile(r"^factories/[^/]+/tasks/(?P<id>[^/]+)\.md$"), "task"),
     (re.compile(r"^agents/(?P<role>[^/]+)/state\.md$"), "checkpoint"),
-    (re.compile(r"^steward/\d{4}-\d{2}-\d{2}\.md$"), "steward-report"),
+    (re.compile(r"^steward/\d{4}-\d{2}-\d{2}(-[2-9]|-[1-9]\d+)?\.md$"), "steward-report"),
     (re.compile(r"^ledger/\d{4}-\d{2}/(?P<id>[^/]+)\.md$"), "ledger-event"),
 ]
 

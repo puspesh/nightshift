@@ -251,3 +251,20 @@ def test_unreadable_record_named_in_check(run, ns_root):
     bad.write_text("---\nid: x\n   broken: indent\nshort: y\n---\n")
     code, out = run("record", "check", str(bad))
     assert code == 1 and out["findings"][0]["problem"].startswith("unreadable")
+
+
+REPORT = {"run_at": NOW, "checks": [], "flags": [], "proposals": [], "counts_per_action": {}}
+
+
+def test_steward_reports_numbered_within_a_day(run, ns_root, write_file):
+    paths = []
+    for t in (NOW, "2026-12-30T11:00:00Z", "2026-12-30T12:00:00Z"):
+        code, out = run("--role", "steward", "record", "write", "steward-report",
+                        "--from", body_file(write_file, REPORT), now=t)
+        assert code == 0, out
+        paths.append(out["path"])
+    assert paths == ["steward/2026-12-30.md", "steward/2026-12-30-2.md", "steward/2026-12-30-3.md"]
+    latest = json.loads((ns_root / "steward/latest.json").read_text())
+    assert latest["written_at"] == "2026-12-30T12:00:00Z"
+    code, out = run("record", "check", *[str(ns_root / p) for p in paths])
+    assert code == 0, out

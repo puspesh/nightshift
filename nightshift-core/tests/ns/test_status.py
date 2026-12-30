@@ -282,3 +282,20 @@ def test_agents_area(run, ns_root):
     assert code == 0
     data = json.loads((ns_root / "status/agents.json").read_text())
     assert data["agents"][0]["area"] == "api"
+
+
+def test_tool_result_recorded_and_kept_by_rebuild(run, ns_root, effective_stub):
+    (ns_root / "nightshift.yaml").write_text("services:\n  code_host: example-host\n")
+    run("--role", "orchestrator", "status", "rebuild", "--only", "tools")
+    code, out = run("--role", "orchestrator", "status", "tool-result", "code_host", "--ok")
+    assert code == 0 and out["written"]
+    code, out = run("--role", "orchestrator", "status", "tool-result", "code_host", "--error",
+                    "rate: 403 from the code host", now="2026-12-30T11:00:00Z")
+    assert code == 0
+    run("--role", "orchestrator", "status", "rebuild", "--only", "tools", now="2026-12-30T12:00:00Z")
+    tool = json.loads((ns_root / "status/tools.json").read_text())["tools"][0]
+    assert tool == {"name": "code_host", "role": "code_host", "last_success_at": NOW,
+                    "last_error_at": "2026-12-30T11:00:00Z", "last_error": "rate: 403 from the code host"}
+    assert run("--role", "orchestrator", "status", "tool-result", "nope", "--ok")[0] == 4
+    assert run("--role", "dev-lead", "status", "tool-result", "code_host", "--ok")[0] == 3
+    assert run("--role", "orchestrator", "status", "tool-result", "code_host")[0] == 2

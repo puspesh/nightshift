@@ -374,6 +374,26 @@ def agents_remove(ctx, role):
     return {"role": role}
 
 
+def tool_result(ctx, name, ok, error=None):
+    """Record one use of a tool: success, or the error kind and a short reason."""
+    _orchestrator(ctx)
+    path = _status_dir(ctx) / "tools.json"
+    data = records.read_json(path, {"tools": []}) or {"tools": []}
+    entry = next((t for t in data.get("tools", []) if t.get("name") == name), None)
+    if entry is None:
+        raise NotFound(f"no tool {name!r} in status/tools.json; rebuild it after the change that added it")
+    now = records.now_iso(ctx)
+    if ok:
+        entry["last_success_at"] = now
+    else:
+        text = " ".join(str(error or "").split())[:200]
+        if not text:
+            raise UsageError("--error needs a short reason")
+        entry["last_error_at"], entry["last_error"] = now, text
+    wrote = records.write_json_if_changed(path, {"tools": data["tools"]}, ctx)
+    return {"name": name, "written": wrote}
+
+
 # --------------------------------------------------------------------------
 # status rebuild and status write
 # --------------------------------------------------------------------------
@@ -457,7 +477,7 @@ def write_factory_status(ctx, factory, lead_number, fields, area=None):
 
 def cli(argv, ctx) -> dict:
     if not argv:
-        raise UsageError("status needs a subcommand: rebuild, write")
+        raise UsageError("status needs a subcommand: rebuild, write, tool-result")
     sub, rest = argv[0], argv[1:]
     if sub == "rebuild":
         p = records._parser("status rebuild")
@@ -465,6 +485,14 @@ def cli(argv, ctx) -> dict:
         a = records._parse(p, rest)
         only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
         return rebuild(ctx, only)
+    if sub == "tool-result":
+        p = records._parser("status tool-result")
+        p.add_argument("name")
+        g = p.add_mutually_exclusive_group(required=True)
+        g.add_argument("--ok", action="store_true")
+        g.add_argument("--error")
+        a = records._parse(p, rest)
+        return tool_result(ctx, a.name, a.ok, a.error)
     if sub == "write":
         p = records._parser("status write")
         p.add_argument("--factory", required=True)

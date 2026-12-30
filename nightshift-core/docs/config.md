@@ -29,6 +29,7 @@ The **effective definition** of a factory is its pinned type with factory.yaml c
 | `steward` | yes | The steward's daily run (HH:MM). Must come before `daily_report`. |
 | `factories` | yes | The project's factory names. |
 | `repos` | no | Short names of the project's own repos. |
+| `repo_settings` | no | Per repo in `repos`: `address` (its address in the code host's own form, such as owner/name) and `visibility` (`public` or `private`), both required. Every factory that works in the repo reads them. On a `public` repo nothing watches PRs (a merge waiting on the owner is an R-numbered to-do the lead checks with `code pr-state`), and everything pushed is visible to anyone. |
 | `services` | no | The adapter behind each service role: `host`, `code_host`, `uptime`, `task_store`, `other_model`. A string is the adapter name, `null` is "not chosen yet", an object adds options such as `home` (the repo that holds a git-backed task store). Keys are roles, never providers. |
 | `commit_author` | when a code host is used | Name and the code host's noreply address. Never a private email. Agent commits add `Nightshift-Run` and `Nightshift-Role` trailers. |
 | `request_expiry` | no | How long a request or card to the owner stays open. Default `7d`. |
@@ -63,6 +64,8 @@ Some points worth stating here:
 - `scope`, and each area's `scope`, is a map from a **place** to path patterns in it. A place is a repo name from nightshift.yaml `repos`, or a tool name from `tools` (a Drive folder tree, a calendar, a design space), so a factory with no repo states its scope the same way: `drive: ["Content/**"]`. Paths are glob patterns in that place's own path form. Two scopes overlap only where they share a place, after a tool place is resolved to its connector or service role, and a pattern in each can match the same path. The validator checks overlap between areas inside a factory and across factories, and that each area's scope lies inside the factory's.
 
 - `tools` entries name either a service `role` (reached through the adapter that nightshift.yaml names, unless `adapter` is set) or an account `connector`. Credentials are named by kind (`secret: network`), never stored. A role gets a tool by name, or one relay route as `tool:route`.
+- A tool's `options` are settings its adapter reads, named in that adapter's section of docs/adapters.md (for a code host, `base_branch`: the branch each repo's PRs go into). They keep role-specific settings out of the shared definition, so a factory with no code host never carries a branch. Any change to them needs the owner.
+- The validator checks for `repo_settings` (every key is in `repos`, every repo in a code-host factory's scope has an entry) and for `options` (names the adapter declares, `base_branch` keys are repos in the factory's scope) are a follow-up for validate.py; until then they are checked only by the schema.
 - `actions` names effect types from the registry, each `auto` or `approval`. Anything not listed needs approval.
 - `triggers` kinds are `request`, `hand-off`, `schedule`, `alert`, `deploy`. A schedule's `cron` must start with `CRON_TZ=<zone>`. A trigger declared but switched off has `enabled: false` (not `off`: YAML reads `on` and `off` as booleans).
 - A trigger or an intake entry may name its `area`, whose lead it wakes; with one area it stays unset.

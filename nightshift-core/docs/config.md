@@ -23,7 +23,7 @@ The **effective definition** of a factory is its pinned type with factory.yaml c
 |---|---|---|
 | `skill` | yes | Core skill name and version, e.g. `nightshift-core 0.1`. The orchestrator checks the major version on every wake. |
 | `time_zone` | yes | IANA zone. Every clock time and schedule uses it. |
-| `models` | yes | `default` for any agent that names none; `reviewer` is what `different-from-worker` means. |
+| `models` | yes | `default` for any agent that names none; `reviewer` is what `different-from-worker` means; `known` lists every model name agents may use (default `[opus, sonnet, haiku, fable]`, the one place the core names a vendor's models). The validator refuses any other name, and `default` and `reviewer` must be in it. |
 | `threads_max` | yes | Transitory threads at once for the whole project. Standing threads (one lead per area, the steward) are not counted. |
 | `incident_slots` | yes | Of `threads_max`, how many stay free for incidents. |
 | `steward` | yes | The steward's daily run (HH:MM). Must come before `daily_report`. |
@@ -84,6 +84,8 @@ How factory.yaml combines with the type, and which way is a tightening, is writt
 
 For maps (`scope`, `tools`, `agents`, `actions`), `x-keys` says what adding or removing a key means: `shrink` (removing tightens, adding loosens), `fixed` (both loosen: removing a reviewer weakens checks), or `order` (a missing key counts as its `x-missing` value; for actions that is `approval`, so removing an action or listing it as approval tightens, and adding an auto action loosens).
 
+nightshift.yaml carries the same annotations, so a change to project settings is judged the same way: `threads_max` and `triage.at_once` are `down`, `repos` and `models.known` are `shrink`, `models` and `triage` are `merge`, and every other field is `replace` (any change needs the owner).
+
 A change that mixes directions is a loosening. These annotations are the field-level part of the spec's fixed tighten list (lower limits, fewer auto actions or tools, an extra check). Changes that are not a field diff (a pause, an edit to principles.md or a policy doc, a new executor or undo for an effect) are classified by the change classifier's own list. Anything unlisted is a loosening.
 
 ## Type lock
@@ -110,7 +112,7 @@ Config files use the YAML subset that docs/formats.md defines for records; that 
 
 ## For validator authors
 
-The schemas use a small subset of JSON Schema 2020-12 so that a stdlib validator can check them: `type`, `properties`, `required`, `additionalProperties`, `propertyNames`, `items`, `minItems`, `maxItems`, `uniqueItems`, `contains`, `enum`, `const`, `pattern`, `minimum`, `maximum`, `minLength`, `oneOf`, `anyOf`, and `$ref` to a `$defs` entry in the same file or in another file by relative path. Time stamps and record ids use patterns, not `format`. Each `$id` mirrors its path under `https://schemas.nightshift.invalid/` (a domain that never resolves), so a relative `$ref` is the file path. `x-merge`, `x-order`, `x-keys`, `x-missing` and `default` are annotations a validator ignores.
+The schemas use a small subset of JSON Schema 2020-12 so that a stdlib validator can check them: `type`, `properties`, `required`, `additionalProperties`, `propertyNames`, `items`, `minItems`, `maxItems`, `uniqueItems`, `contains`, `enum`, `const`, `pattern`, `minimum`, `maximum`, `minLength`, `maxLength`, `minProperties`, `maxProperties`, `oneOf`, `anyOf`, and `$ref` to a `$defs` entry in the same file or in another file by relative path. Time stamps and record ids use patterns, not `format`. Each `$id` mirrors its path under `https://schemas.nightshift.invalid/` (a domain that never resolves), so a relative `$ref` is the file path. `x-merge`, `x-order`, `x-keys`, `x-missing` and `default` are annotations a validator ignores.
 
 Config is strict (`additionalProperties: false`) so a typo fails. Within a major version, fields are only ever added.
 

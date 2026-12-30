@@ -91,6 +91,22 @@ One file per event, never edited, moved or deleted. Every event has `id`, `kind`
 
 All steps of one effect share its `effect_id`, which is the id of its `intent` event. `source` always points to something that can be opened again: an approval cites the card's decision id, the owner's message id, or the PR number and merge commit.
 
+## Files carried by a change
+
+A change file proposes files, and a `change` ledger event keeps its copy of the approved files, in the same form: the body holds one fenced block per file, with the file's path relative to `nightshift/` after `path=`. The text inside the fence is the whole file.
+
+````markdown
+```yaml path=factories/website/factory.yaml
+factory: website
+asks_per_day: 3
+```
+````
+
+- One block per file, each path at most once, never absolute and never with `..`.
+- A block whose content has a line of three backticks can't be carried; such a file is refused.
+- A change that carries a factory's `type/type.yaml` carries its whole type (`/factory new`, `update type`) and replaces the pinned copy. Any other `type/` file is laid on top of the pinned copy.
+- `nslib.effective.files_from_body` and `files_to_body` read and write this form; the validator and the classifier read a change through them, and `config check-hash` reads the ledger's approved copies the same way.
+
 ## Checking a record
 
 Every schema carries at least one filled example under `examples` (the ledger event has three, adding an auto-policy intent and a check that cites a live page; the brief has two, adding a lead brief). To check the schemas and their examples, with the `jsonschema` package (a development dependency, not one `ns.py` needs):

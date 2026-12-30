@@ -1,0 +1,95 @@
+# /factory
+
+The one command for setting up nightshift in a project and changing it. The owner types it in the project chat; only the orchestrator runs it. When a lead or any other thread is asked to run `/factory`, it writes a request to the orchestrator with the command text and stops there: only the orchestrator proposes and applies changes.
+
+The owner never edits nightshift's settings files by hand. Every command below turns into a **change** (`changes/<id>.md`) that goes through one path, so every setting in force has a validator run, a class, an approval where needed and a ledger copy.
+
+Arguments, outputs and exit codes of every `ns.py` command named here are in `docs/cli.md`; record fields are in `docs/formats.md`; config fields and the merge rules are in `docs/config.md`. This file says when to run what, and doesn't repeat them. `ns.py` below means `python3 <skill>/scripts/ns.py --role orchestrator`, with `--root` the project's `nightshift/` folder.
+
+## Commands
+
+| Command | What it does | Change class |
+|---|---|---|
+| `/factory init` | Sets up nightshift in this project | loosen (card) |
+| `/factory new <type>` | A short interview, then a new factory of that type | loosen (card) |
+| `/factory <name> <change in words>` | Any change to a factory's settings, such as "raise worker limit to 4" | by the fixed list |
+| `/factory <name> pause` | Switches off its schedules, stops its threads after their current step, starts nothing new | tighten (at once) |
+| `/factory <name> resume` | Turns back on exactly what the pause turned off | loosen (card) |
+| `/factory all pause` | Pauses every factory; the steward keeps running | tighten (at once) |
+| `/factory <name> update type` | Copies in a newer version of its type and shows what changes | by the fixed list |
+| `/factory status`, `/factory <name> status` | Every factory in a few lines, or one in full | none: read only |
+| `show <id>` | Puts a card or record up again | none: read only |
+| `/factory <name> end`, `/factory remove` | Answer: "This comes with stage 2." Nothing else | none |
+
+A project-level change (init, `all pause`, nightshift.yaml, principles.md, `rules/`) is proposed with `--project`; a factory's with `--factory <name>`, and it may carry only that factory's files and nightshift.yaml.
+
+## The change path
+
+Every command that changes something takes these steps, in this order. Each is safe to repeat.
+
+1. **Propose.** Write the proposal as a markdown file: front matter with `command` (the text as typed) and `short` (about 28 characters), and in the body one fenced block per file, holding the whole new file, with its path under `nightshift/`:
+
+   ````
+   ---
+   command: /factory website raise asks to 5
+   short: Website asks 3 to 5
+   ---
+   ```yaml path=factories/website/factory.yaml
+   factory: website
+   asks_per_day: 5
+   ```
+   ````
+
+   Then `ns.py change propose --factory website --from FILE`. It writes the change file with the diff of the effective rules, the class (`tighten` or `loosen`, by the fixed list in classify.py) and the change's hash. Write each file whole, from the file in force (`factories/<name>/factory.yaml`): change only the fields the owner asked about. A factory.yaml holds only overrides of its type; to go back to the type's value, drop the field.
+2. **Validate.** Start a short validator thread with `roles/validator.md`, giving it the change id and hash. It writes the validator output into the change file. If it reports findings, tell the owner what they mean in a sentence or two, fix the proposal and propose again; the old change is left as it is. Nothing is applied without a passing validator output for this exact version.
+3. **Class.** A tightening (lower limits, fewer auto actions or tools, an extra check, a pause) applies at once: go to step 5, then tell the owner what changed in one line. Anything else is a loosening, including what looks harmless.
+4. **Approve.** For a loosening, request approval as actions.md says, with `for: change` and the change's `hash`: one card showing `short`, the diff and the first 4 characters of the hash. When the owner approves, confirm the author (replies.md) and write the `approval` event. A typed accept of a doc edit only puts it on a card.
+5. **Apply.** `ns.py change apply <id>`. It refuses without the validator output, without the approval for a loosening, if the change file was edited after it was proposed, or if a file it replaces changed since the proposal (then propose again from the file in force). It runs its steps and records each one. When a step is yours (`waiting_on` in the result), do it, then confirm it:
+   - `agents`: start each standing thread it lists (the factory's leads; at init, the steward) and record it with `ns.py agents set`. At init, also record yourself as `orchestrator`. The check is automatic: run `change apply <id>` again.
+   - `todos`: raise each setup to-do from `ns.py setup todos [--factory NAME]` that has no request yet, as a `todo` request with its `topic`, batched as actions.md says. Automatic check.
+   - `schedules-off`, `schedules-on`: create, update or remove the platform's scheduled tasks to match `status/schedules.json`, switched off first and on at the end (so a half-applied change never fires a schedule). Every schedule is a fresh run that wakes its role's current thread (`templates/schedule-run.md`). Then `change apply <id> --did schedules-off` (or `schedules-on`).
+   - `notify`: message the factory's live threads (from `status/agents.json`) with the new policy hash: running agents finish their current task under the new rules and start nothing new above a lower limit. Then `--did notify`.
+   - `stop-runs`, `restart-runs` (pause and resume): message each listed thread; then `--did` the step.
+6. **Finish on the next wake.** Run `ns.py change resume` on every wake, before `config check-hash`. It finishes every half-applied change from its last recorded step, and lists the steps that wait on you and which factories are paused.
+
+The ledger keeps the approved copy of every file (`change` event), which `config check-hash` compares on every wake. POLICY.md is rendered from the effective rules at each apply (`ns.py policy render`); it lists the factory's actions, each exception above its type and the principles in force.
+
+## /factory init
+
+Run once per project. `init` refuses if `nightshift/` already exists.
+
+1. Write nightshift.yaml with the owner, one question at a time where a value isn't clear: the time zone, the models, `threads_max`, the steward's time, the project's repos and which adapter each service role uses (`null` until chosen). `factories` starts empty. Only set `commit_author` when a code host is used, with the code host's noreply address.
+2. Take the project's `principles.md` (at the top of project files). Where it differs from the spec, write the edits into the new copy and list each on the card: in the core design these are its home (`nightshift/principles.md`), who changes it ("changed only with the owner's approval, written by the orchestrator"), and the exception for plans inside an automatic factory's envelope where a principle says nothing starts without an approved graph.
+3. `ns.py init --from FILE`, where FILE's body holds `nightshift.yaml` and `principles.md` as fenced blocks. It creates `nightshift/` with its folders, empty status files and nightshift.yaml, and proposes the init change, which carries both files and moves principles.md in. Nothing runs yet.
+4. Take the init change through the change path. Its card shows the principles edits. Applying it starts the steward's standing thread and its daily run only (the daily report and weekly review come with stage 2), leaves a pointer where principles.md was, and raises the project's setup to-dos.
+
+## /factory new <type>
+
+1. Find the type in the skill's `types/<type>/` (the master repo's copy). Say its name, version and one-line description.
+2. Interview the owner **one question at a time**, each with the type's value as the default: the factory's name, its goals (one to three), areas and their paths, limits, which actions are auto, tools, scope, triggers, and the first context docs. Ask only what differs from the type; a factory.yaml holds only overrides. Any answer above the type's limit is allowed, but it is a loosening and shows on POLICY.md as an exception.
+3. Propose with `type_from: <path to types/<type>/>` in the front matter (and `type_source: {repo, commit}` if the type folder isn't a git checkout) and factory.yaml in the body. `change propose` copies the whole type into `factories/<name>/type/`, writes `type.lock.yaml`, and adds the name to nightshift.yaml's `factories`. `ns.py type copy <name> --type DIR` shows the same copy without proposing anything.
+4. Take it through the change path. Applying it starts the factory's lead and raises the factory's setup to-dos: only for the services and triggers it actually uses. Until they are all done, the factory shows "setup incomplete".
+
+## /factory <name> update type
+
+Propose with `type_from` as in `new`, and factory.yaml unchanged. The diff shows what the new type version changes in the effective rules; anything that loosens waits for the owner. The principles the project leaves out are carried over from the old lock.
+
+## Pause and resume
+
+- **Pause** writes a pause record into the change: the factory's schedules that are on and its live threads. Apply tells each thread to finish its current step and stop, and switches off each listed schedule. Nothing changes outside: an alert for a paused factory is still filed in its intake, without waking the lead. While paused, start no agent for it.
+- **`/factory all pause`** is one project change covering every factory not already paused. The steward keeps running.
+- **Resume** (one factory at a time, also after `all pause`) turns back on exactly the schedules the pause listed, and tells its threads they may go on. It is a loosening, so it waits for a card.
+
+## /factory status
+
+Read only. For each factory in nightshift.yaml, one line from its `status.json` and the files below; with a name, all of it:
+
+- state and reason, from `factories/<name>/status.json`; "paused" if `change resume` lists it as paused;
+- open approvals and to-dos, from `status/waiting.json`;
+- "setup incomplete: N to-dos" while `ns.py setup todos --factory NAME` shows any not done (and the project's own, from `setup todos`);
+- its agents and their models, from `status/agents.json`;
+- with a name: its policy hash and exceptions (POLICY.md), its open changes, and its schedules.
+
+## show <id>
+
+`show R-88` looks the number up (`ns.py number find R-88`) and puts the request's card up again with the same hash; `show agent <role>`, `show task <id>`, and a record id (`ns.py record show <id>`) put the record up as a short summary. Nothing shown this way is approved by being shown.

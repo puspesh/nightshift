@@ -93,7 +93,7 @@
       "pattern": "^[A-Za-z0-9_./-]+\\.md$"
     },
     "registry": {
-      "description": "File inside the type that tightens core effect registry entries (registry/effect.schema.json#/$defs/override).",
+      "description": "File inside the type holding its effect registry (registry/effect.schema.json#/$defs/type_registry): tightenings of core entries and full entries for the type's own effect types.",
       "type": "string",
       "pattern": "^[A-Za-z0-9_./-]+\\.ya?ml$"
     },

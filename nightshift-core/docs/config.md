@@ -64,6 +64,7 @@ Some points worth stating here:
 - `tools` entries name either a service `role` (reached through the adapter that nightshift.yaml names, unless `adapter` is set) or an account `connector`. Credentials are named by kind (`secret: network`), never stored. A role gets a tool by name, or one relay route as `tool:route`.
 - `actions` names effect types from the registry, each `auto` or `approval`. Anything not listed needs approval.
 - `triggers` kinds are `request`, `hand-off`, `schedule`, `alert`, `deploy`. A schedule's `cron` must start with `CRON_TZ=<zone>`. A trigger declared but switched off has `enabled: false` (not `off`: YAML reads `on` and `off` as booleans).
+- A trigger or an intake entry may name its `area`, whose lead it wakes; with one area it stays unset.
 - `intake.from` uses `owner`, `orchestrator`, `factory:<name>` or `source:<service role>`, never a person's name.
 - `targets` are what checks read outside (a site, a preview, a profile). The type names them; the factory gives addresses. Each goes on the network allowlist.
 - `incident.rollback_window` is one effect's setting kept in the shared definition for now; stage 2 moves it into per-effect settings.
@@ -95,7 +96,7 @@ A change that mixes directions is a loosening. These annotations are the field-l
 
 `release_kind` is an open name (`deploy`, `rollback`, `post`, `email`, `store`, or `none`), so a new kind of work needs no schema change. Whether one run of an effect is a release is read from its done evidence, not from the entry: a merge whose evidence holds a deploy is a deploy release; a merge into a repo that doesn't deploy has none.
 
-The approval-author check, the policy hash and the content hash run for every effect, so entries don't list them. An entry that may ever be auto must have an undo and a way to verify. A type's `registry.yaml` may only tighten core entries: add `pre_check` or `verified_when` checks, or set `never_auto: true` (`$defs/override`). Adding an effect type is a new file here plus its adapter operations.
+The approval-author check, the policy hash and the content hash run for every effect, so entries don't list them. An entry that may ever be auto must have an undo and a way to verify. A type's registry file (`$defs/type_registry`) holds two things. Under a core name, it may only tighten that entry: add `pre_check` or `verified_when` checks, or set `never_auto: true`. Under a name the core doesn't have, it holds a full entry, so a type brings its own kinds of work (a content type's `publish_post`) without the core registry growing. A name is defined once: a full entry may not reuse a core name, and the validator refuses a duplicate. `after` lists what follows a done effect (such as a freeze announcement and a to-do after a rollback).
 
 ## Setup to-dos
 
@@ -103,9 +104,7 @@ The approval-author check, the policy hash and the content hash run for every ef
 
 ## YAML subset
 
-Config files use the same YAML subset as record front matter (docs/formats.md), so ns.py has one stdlib parser: `key: value` lines, scalars, flow lists of scalars `[a, b]`, block lists, and nested maps indented by two spaces, including list items that are maps. No flow maps (`{a: 1}`), anchors, tags or multi-line strings. Quote a string that contains `:` or `#`, or starts with `[`, `{`, `-`, `*` or a digit (so durations are written `"4h"` and versions `"0.1.0"`).
-
-Config needs one thing beyond the record subset: **comments**. A line starting with `#`, or ` #` after a value, is a comment and is ignored. Config is read by people, so the reason for a value belongs next to it. A test (`test_yaml_stays_in_the_subset`) keeps every fixture and registry entry inside this subset.
+Config files use the YAML subset that docs/formats.md defines for records; that is the one definition, so ns.py has one stdlib parser. The fixtures and registry entries here are written stricter (block maps only, durations and versions quoted), and `test_yaml_stays_in_the_subset` keeps them so.
 
 ## For validator authors
 

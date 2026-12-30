@@ -417,6 +417,10 @@
           "enabled": {
             "description": "false = declared but switched off, e.g. a deploy trigger with no relay. Default true. (Not named on/off: YAML reads those as booleans.)",
             "type": "boolean"
+          },
+          "area": {
+            "description": "Which area's lead it is for. Unset when the factory has one area.",
+            "$ref": "common.schema.json#/$defs/name"
           }
         }
       }
@@ -461,6 +465,10 @@
           },
           "primary": {
             "type": "boolean"
+          },
+          "area": {
+            "description": "Which area's lead it is for. Unset when the factory has one area.",
+            "$ref": "common.schema.json#/$defs/name"
           }
         }
       }

@@ -1,7 +1,32 @@
-# A type's registry.yaml: only tightens core entries.
+# A type's registry file: tightens a core entry and adds one effect type of its own.
 merge_code_pr:
   pre_check:
     - id: docs-in-same-pr
       text: Docs the change makes stale are updated in the same PR.
 env_var_change:
   never_auto: true
+publish_post:
+  name: publish_post
+  version: 1
+  summary: Publish an approved post.
+  through:
+    connector: social
+  executor:
+    who: [owner]
+  pre_check:
+    - id: package-approved
+      text: The ready-to-post package is approved and its time is still useful.
+  key: [post_id]
+  search: null
+  verified_when:
+    - id: live-signed-out
+      text: The post is live when read signed out.
+  undo:
+    text: Delete the post.
+  checker: reviewer
+  release_kind: post
+  may_duplicate: true
+  never_auto: false
+  after:
+    - id: log-link
+      text: Add the live link to the run record.

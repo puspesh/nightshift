@@ -39,7 +39,7 @@ BY_NAME = {
     "factory-type": BASE + "schemas/config/factory-type.schema.json",
     "type-lock": BASE + "schemas/config/type-lock.schema.json",
     "effect": BASE + "registry/effect.schema.json",
-    "registry-override": BASE + "registry/effect.schema.json#/$defs/override",
+    "registry-override": BASE + "registry/effect.schema.json#/$defs/type_registry",
     "host": BASE + "schemas/adapters/host.schema.json",
     "code_host": BASE + "schemas/adapters/code-host.schema.json",
     "uptime": BASE + "schemas/adapters/uptime.schema.json",

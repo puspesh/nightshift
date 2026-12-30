@@ -184,35 +184,50 @@
     },
     "notes": {
       "type": "string"
+    },
+    "after": {
+      "description": "Steps that follow once it is done, in words, such as an announcement or a to-do. Run by the executor and logged in its run record.",
+      "type": "array",
+      "items": {
+        "$ref": "../schemas/config/common.schema.json#/$defs/check"
+      }
     }
   },
   "$defs": {
-    "override": {
-      "description": "A type's registry.yaml: effect name -> fields that tighten the core entry. Only pre_check and verified_when (added checks) and never_auto (true) may appear.",
+    "type_registry": {
+      "description": "A type's registry file: effect name -> either a tightening of a core entry, or a full entry (this schema) for an effect type the core doesn't have. A name is defined once: a full entry may not reuse a core name, and a tightening must name a core entry (both checked by the validator, which knows the core names).",
       "type": "object",
       "propertyNames": {
         "$ref": "../schemas/config/common.schema.json#/$defs/name"
       },
       "additionalProperties": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "pre_check": {
-            "type": "array",
-            "items": {
-              "$ref": "../schemas/config/common.schema.json#/$defs/check"
-            }
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "pre_check": {
+                "type": "array",
+                "items": {
+                  "$ref": "../schemas/config/common.schema.json#/$defs/check"
+                }
+              },
+              "verified_when": {
+                "type": "array",
+                "items": {
+                  "$ref": "../schemas/config/common.schema.json#/$defs/check"
+                }
+              },
+              "never_auto": {
+                "const": true
+              }
+            },
+            "description": "Tightens a core entry: added checks, or never_auto true."
           },
-          "verified_when": {
-            "type": "array",
-            "items": {
-              "$ref": "../schemas/config/common.schema.json#/$defs/check"
-            }
-          },
-          "never_auto": {
-            "const": true
+          {
+            "$ref": "#"
           }
-        }
+        ]
       }
     }
   }

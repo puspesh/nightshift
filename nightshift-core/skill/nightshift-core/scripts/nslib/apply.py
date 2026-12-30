@@ -108,7 +108,7 @@ def change_hash(fields: dict, files: dict[str, str]) -> str:
         "pause": fields.get("pause"),
         "resume": fields.get("resume"),
     }
-    for key in ("end", "remove"):  # only when present, so the hashes of earlier changes stay as they were
+    for key in ("end", "remove", "schedules_on"):  # only when present, so earlier changes' hashes stay as they were
         if fields.get(key) is not None:
             data[key] = fields[key]
     return hashing.digest(_canon(data))
@@ -347,36 +347,41 @@ def _schedule_keys(rules: dict | None, project: bool) -> list[str]:
 STEWARD_SCHEDULES = ("steward", "daily_report", "weekly_review")
 
 
-def schedules_switched_on(root: Path, cid: str, fields: dict, files: dict) -> list[str]:
-    """The steward schedule keys this change switches on (decision D1 of core-follow-ups-2).
+def schedules_switched_on(root: Path, fields: dict, files: dict) -> list[str]:
+    """The steward schedule keys a change switches on (decision D1 of core-follow-ups-2), worked out
+    by ``change propose`` from the change's own files.
 
     Init switches on every key its nightshift.yaml sets, since the owner approved init's card. Any
     other change switches on a key only when its nightshift.yaml sets it to a time the project's
-    nightshift.yaml didn't have before. A time already in the config is never switched on by itself.
+    nightshift.yaml doesn't have. A time already in the config is never switched on by itself. The
+    base check at apply makes sure nightshift.yaml is still the one this was worked out from.
     """
     if "nightshift.yaml" not in files:
         return []
     before = {} if is_init(fields) else (eff.read_yaml_if(root / "nightshift.yaml") or {})
-    with eff.overlay(root, cid) as after_root:
-        after = eff.read_yaml_if(after_root / "nightshift.yaml") or {}
+    after = records.parse_yaml(files["nightshift.yaml"]) or {}
     return [k for k in STEWARD_SCHEDULES if after.get(k) and str(after[k]) != str(before.get(k) or "")]
 
 
 def switched_on(root) -> dict[str, str]:
     """Steward schedule key -> the applied change that switched it on, as the config now stands.
 
-    Changes count in ledger order, and an init starts over. A /factory remove doesn't clear the keys:
+    Changes count in ledger order, and an init starts over. A change counts only when its file still
+    hashes to the hash its ledger event carries (``schedules_on`` is inside the hash), so a value
+    written into a change file by hand never switches a schedule on. A /factory remove doesn't clear the keys:
     its schedules stay listed, switched off, as with any remove (``removed``). A rolled-back change
     counts for nothing. ``status rebuild`` and the steward's schedules check both read this.
     """
     on: dict[str, str] = {}
     for ev in ledger.events(Path(root), kind="change"):
         try:
-            fields, _, _, _ = eff.read_change(root, ev.get("change"))
+            fields, _, files, _ = eff.read_change(root, ev.get("change"))
         except NotFound:
             continue
         if is_init(fields):
             on = {}
+        if change_hash(fields, files) != ev.get("hash"):
+            continue
         if fields.get("status") == "rolled-back":
             continue
         for k in fields.get("schedules_on") or []:
@@ -532,6 +537,9 @@ def propose(ctx, factory: str | None, fields: dict, body: str, moves: dict | Non
                              "with path=<path under nightshift/>")
         if moves:
             data["moves"] = moves
+        # Worked out here, never taken from the request, and inside the hash: the owner's approval
+        # covers the schedules the change switches on, and an edit to the field breaks the hash.
+        data["schedules_on"] = schedules_switched_on(root, data, files)
     data["base"] = _base(root, files, factory)
     data["hash"] = change_hash(data, files)
     data.update({"diff": "(computed below)", "class": "loosen", "class_rule": "unlisted", "status": "proposed",
@@ -1073,8 +1081,6 @@ def _ns_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict | Non
             ledger.append(ctx, "change", factory=factory, source=f"file:{rel}", hash=fields["hash"],
                           fields=extra, body=eff.files_to_body(files) if files else "")
     elif do == "files":
-        if "schedules_on" not in fields:  # set once, before the files change, so a repeat keeps it
-            fields["schedules_on"] = schedules_switched_on(root, cid, fields, files)
         _apply_files(root, fields, files)
     elif do == "moves":
         _apply_moves(root, fields, cid)

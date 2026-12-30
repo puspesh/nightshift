@@ -1,6 +1,6 @@
 ---
 # Template: change. Fields: schemas/records/change.json. Rules: commands/factory.md (the change path).
-# Write with: ns.py change propose --from FILE. Only steps[].done_at, status, validator, approval and schedules_on are filled in later, by ns.py.
+# Write with: ns.py change propose --from FILE. Only steps[].done_at, status, validator and approval are filled in later, by ns.py.
 id: null  # required; stamped by ns.py
 skill: null  # required; stamped by ns.py
 written_at: null  # required; stamped by ns.py
@@ -17,7 +17,7 @@ hash: null  # required
 validator: null  # required once approved; {passed: ..., run: ..., output: ...}
 status: null  # required; proposed | approved | applying | active | rolled-back | rejected | expired
 steps: []  # required; each {step: ..., done_at: null}, each safe to repeat
-schedules_on: null  # written by the apply's files step: the steward schedule keys (steward, daily_report, weekly_review) this change switched on
+schedules_on: null  # set by ns.py change propose from the change's files, in the hash: the steward schedule keys (steward, daily_report, weekly_review) this change switches on
 approval: null  # required once an approved loosening: the approval event id
 end: null  # for /factory <name> end: the end block (docs/formats.md, "Ending a factory")
 remove: null  # for /factory remove: the remove block (docs/formats.md, "Ending a factory")

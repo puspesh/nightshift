@@ -212,7 +212,7 @@
           "weekly_review"
         ]
       },
-      "description": "Written by the apply's files step: the steward schedule keys this change switched on. Init: every key its nightshift.yaml sets; any other change: a key its nightshift.yaml sets to a time the project's nightshift.yaml didn't have. status rebuild lists the daily report and weekly review only once an applied change switched them on (after a /factory remove they stay listed, switched off; a later init starts over); a time in the config alone never adds one."
+      "description": "Worked out by change propose from the change's own files, never taken from the request, and part of the change's hash, so the approval covers it and an edit breaks the hash: the steward schedule keys this change switches on. Init: every key its nightshift.yaml sets; any other change: a key its nightshift.yaml sets to a time the project's nightshift.yaml doesn't have. Absent on an end, remove, pause or resume. status rebuild lists the daily report and weekly review only once an applied change whose file still matches its ledger event's hash switched them on (after a /factory remove they stay listed, switched off; a later init starts over); a time in the config alone never adds one."
     },
     "approval": {
       "$ref": "common.json#/$defs/id"

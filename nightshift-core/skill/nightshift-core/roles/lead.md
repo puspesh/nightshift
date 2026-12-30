@@ -80,7 +80,8 @@ Run it on every wake, in this order, and skip a step whose input hasn't changed 
 - **When it may start without approval:** only in an `automatic` factory, and only when the plan fits the envelope and touches no guardrail. A `hands-on` factory always asks, and a plan beyond the envelope always goes to the owner.
 - **How it is approved** follows `approved_by`:
   - `merge`: the plan sits in a change for the owner to merge (holding only files under the plan home's path). File it as a request of kind `todo` with `for: plan` (actions.md, "When the owner does the step"). The merged commit is the frozen version.
-  - `card`: copy the plan into `v<N>/` when you request approval, and never edit that copy. Request approval with `for: plan` and the hashes of `v<N>/design.md` and `v<N>/work-plan.md`.
+  - `card`: freeze the plan with `plan freeze --factory F --slug S --lead-number N`. It copies design.md, work-plan.md and decisions.md into `v<N>/` (N is the plan's `version`), checks the task table, and prints the hashes of `v<N>/design.md` and `v<N>/work-plan.md`. Never edit `v<N>/`; a change is a new version, frozen again. Request approval with `for: plan`, `plan: <slug>/v<N>` and the printed `hashes` as they are. The orchestrator checks them again before it records the owner's answer (replies.md, "Recording a reply"). Its tasks come from `v<N>/work-plan.md`.
+  - A `card` plan that may start without approval (above) is frozen the same way, with no request: the frozen copy and your logged start decision are its record.
 - At `approvals_waiting_max`, start no new plan that ends in an approval (actions.md, "Caps").
 - Once the plan is approved, or may start, create its tasks with `tasks from-plan`. Never type tasks in by hand, and keep status out of the plan files.
 - Splits and new versions follow `docs/plan-tasks.md` (shipped with the skill). Changing scope, acceptance checks or envelope is a new version that needs approval again (P7).

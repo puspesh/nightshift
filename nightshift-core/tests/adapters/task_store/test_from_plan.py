@@ -168,5 +168,54 @@ def test_kinds_added_by_the_factory_type(tasks, plan, project):
     tdir.mkdir()
     (tdir / "type.yaml").write_text("type: example\ntask_kinds: [draft]\n")
     (project / "factories" / "development" / "factory.yaml").write_text("factory: development\n")
+    wdir = project / "factories" / "website" / "type"  # T3 depends on website:pricing-live
+    wdir.mkdir()
+    (wdir / "type.yaml").write_text("type: example\nprovides: [pricing-live]\n")
+    (project / "factories" / "website" / "factory.yaml").write_text("factory: website\n")
     assert "pricing-page/v1/T5" in from_plan(tasks, plan(rows), 1)["created"]
     assert tasks("get", "pricing-page/v1/T5")["task"]["kind"] == "draft"
+
+
+def _configure(project, scope, provides=None):
+    """Give development (and website) a type with a scope, so from-plan checks against the rules."""
+    for f, extra in (("development", f"scope: {scope}\n"), ("website", f"provides: {provides or []}\n")):
+        tdir = project / "factories" / f / "type"
+        tdir.mkdir(exist_ok=True)
+        (tdir / "type.yaml").write_text("type: example\n" + extra)
+        (project / "factories" / f / "factory.yaml").write_text(f"factory: {f}\n")
+
+
+def test_touches_must_be_inside_the_scope(tasks, plan, project):
+    _configure(project, "{app: [\"site/**\", \"posts/**\"]}", ["pricing-live"])
+    rows = V1[:3] + ["| T5 | Stray | build | infra/main.tf | | plan ok | S |"]
+    with pytest.raises(CheckFailed) as e:
+        from_plan(tasks, plan(rows), 1)
+    assert e.value.result["findings"] == [{"row": "T5", "problem": "touch 'infra/main.tf' is outside the area's scope"}]
+    assert from_plan(tasks, plan(V1[:3]), 1)["created"]  # one place: bare paths are in it
+
+
+def test_touches_name_their_place_when_the_scope_has_several(tasks, plan, project):
+    _configure(project, "{app: [\"site/**\"], blog: [\"posts/**\", \"site/**\"]}", ["pricing-live"])
+    with pytest.raises(CheckFailed) as e:
+        from_plan(tasks, plan(V1[:3]), 1)
+    assert {f["problem"].split(" (")[0] for f in e.value.result["findings"]} == {
+        "touch 'site/pricing/**' must name its place", "touch 'posts/launch.md' must name its place"}
+    rows = [V1[0].replace("site/pricing/**", "app:site/pricing/**"), V1[1],
+            V1[2].replace("posts/launch.md", "blog:posts/launch.md"),
+            "| T6 | Same path, other place | build | blog:site/pricing/x.md | | ok | S |"]
+    out = from_plan(tasks, plan(rows), 1)  # T6 doesn't clash with T1: another place
+    assert "pricing-page/v1/T6" in out["created"]
+    assert tasks("get", "pricing-page/v1/T1")["task"]["touches"] == ["app:site/pricing/**"]
+
+
+def test_depends_on_a_name_the_other_factory_does_not_provide(tasks, plan, project):
+    _configure(project, "{app: [\"**\"]}", ["something-else"])
+    with pytest.raises(CheckFailed) as e:
+        from_plan(tasks, plan(V1[:3]), 1)
+    assert e.value.result["findings"] == [
+        {"row": "T3", "problem": "depends on website:pricing-live: website doesn't provide 'pricing-live'"}]
+    rows = [V1[0], V1[1], V1[2].replace("website:pricing-live", "shop:pricing-live")]
+    with pytest.raises(CheckFailed) as e:
+        from_plan(tasks, plan(rows), 1)
+    assert e.value.result["findings"][0]["problem"] == "depends on shop:pricing-live: no factory 'shop'"
+    assert ids(tasks) == []  # nothing was created

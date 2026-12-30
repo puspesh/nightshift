@@ -349,6 +349,28 @@ def type_task_kinds(root, factory: str) -> list[str]:
     return list(rules.get("task_kinds") or [])
 
 
+def plan_limits(root, factory: str, area: str | None):
+    """(scope, provides) for tasks from-plan: the lead's area scope (else the factory's),
+    and a lookup of another factory's provides (None when there is no such factory).
+    (None, None) when the factory has no config yet."""
+    from nslib import effective
+    try:
+        rules, _ = effective.effective(root, factory)
+    except NotFound:
+        return None, None
+    areas = [x for x in rules.get("areas") or [] if isinstance(x, dict)]
+    mine = next((x for x in areas if x.get("name") == area), None) or (areas[0] if len(areas) == 1 else None)
+    scope = (mine or {}).get("scope") or rules.get("scope")
+
+    def provides(other):
+        try:
+            return list(effective.effective(root, other)[0].get("provides") or [])
+        except NotFound:
+            return None
+
+    return (scope if isinstance(scope, dict) else None), provides
+
+
 # --------------------------------------------------------------------------
 # CLI: tasks <subcommand> (docs/cli.md, "tasks")
 # --------------------------------------------------------------------------
@@ -449,8 +471,10 @@ def cli(argv, ctx) -> dict:
             p.add_argument("--slug", required=True)
             p.add_argument("--version", type=int, required=True)
         a = _parse("tasks from-plan", rest, b)
-        factory, _ = store.writer(a.factory, a.lead_number)
+        factory, agent = store.writer(a.factory, a.lead_number)
+        scope, provides = plan_limits(ctx.root, factory, agent.get("area"))
         return _load_from_plan().from_plan(store, factory, a.plan, a.slug, a.version, a.lead_number,
-                                           extra_kinds=type_task_kinds(ctx.root, factory))
+                                           extra_kinds=type_task_kinds(ctx.root, factory),
+                                           scope=scope, provides=provides)
 
     raise UsageError(f"unknown subcommand: tasks {sub}")

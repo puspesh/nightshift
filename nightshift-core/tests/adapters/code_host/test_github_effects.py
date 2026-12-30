@@ -74,3 +74,28 @@ def test_recover_certain_not_merged_writes_not_done(gh, project):
     i = intent(project)["intent"]
     assert project.run("dev-lead", "recover", i)["found"] is False
     assert ledger.events(project.root, kind="not-done")
+
+
+# An auto effect keyed by a PR and its head, done through the code host, that
+# is not a merge: its intent must never let `code merge` run.
+LABEL = {
+    "name": "label_pr", "version": 1, "summary": "Label a pull request.", "through": {"role": "code_host"},
+    "executor": {"who": ["lead", "worker"]}, "pre_check": [], "key": ["pr", "head_commit"], "search": None,
+    "verified_when": [{"id": "labelled", "text": "the label is on the PR"}], "verifiable": True,
+    "undo": {"text": "remove the label"}, "checker": "reviewer", "release_kind": "none",
+    "may_duplicate": True, "never_auto": False,
+}
+
+
+def test_merge_refused_under_another_effects_intent(gh, mod, project):
+    from effects_support import POST, TYPE
+    tdir = project.root / "factories" / "dev" / "type"
+    (tdir / "registry.yaml").write_text(records.dump_yaml({"publish_post": POST, "label_pr": LABEL}))
+    (tdir / "type.yaml").write_text(records.dump_yaml(
+        {**TYPE, "actions": {**TYPE["actions"], "label_pr": "auto"}}))
+    fake = gh({("GET", PR): (200, "pr_open"), ("PUT", f"{PR}/merge"): (200, "merge_ok")})
+    i = project.run("coder-1", "intent", "label_pr", "--factory", "dev", "--key", KEY,
+                    "--content-hash", HASH_A, "--auto", project.policy_hash)["intent"]
+    with pytest.raises(nslib.Refused, match="isn't a merge through the code host"):
+        mod.cli(["merge", "--repo", REPO, "--pr", "42", "--expected-head", H, "--intent", i], project.ctx("coder-1"))
+    assert not any(c[0] == "PUT" for c in fake.calls)

@@ -293,6 +293,19 @@ def merge_check(repo: str, pr, reviewed: str) -> dict:
 # --------------------------------------------------------------------------
 
 PR_KEY = ("repo", "pr", "head_commit")
+SETTLE_SECONDS = 300
+NOW = None  # tests may fix the clock: a callable returning an aware datetime
+
+
+def _recent(written_at) -> bool:
+    """Was the intent written under SETTLE_SECONDS ago? Unknown time counts as recent."""
+    from datetime import datetime, timezone
+    try:
+        when = datetime.fromisoformat(str(written_at).replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    now = NOW() if NOW else datetime.now(timezone.utc)
+    return (now - when).total_seconds() < SETTLE_SECONDS
 
 
 def _pr_key(key: dict) -> tuple[str, int, str] | None:
@@ -335,6 +348,10 @@ def effect_search(operation: str, key: dict, intent: dict) -> dict:
     if repo is None:
         return {"found": None, "why": "key has no pr and head_commit"}
     out = find_merge(repo, pr, head)
+    if out["found"] is False and out["evidence"]["state"] == "open" and _recent(intent.get("written_at")):
+        # A merge call that failed moments ago may still land; don't call it certain yet.
+        return {"found": None, "evidence": out["evidence"],
+                "why": f"PR is open but the intent is under {SETTLE_SECONDS}s old; recover again later"}
     return {"found": out["found"], "evidence": out["evidence"]}
 
 
@@ -372,6 +389,19 @@ def _parser(sub: str) -> _Parser:
     return p
 
 
+def _entry_for(ctx, intent: dict) -> dict:
+    """The intent's registry entry in its factory's effective rules (read, never by name)."""
+    try:
+        from nslib import effective
+    except ImportError:
+        raise NotEnabled("effective rules (nslib.effective) are not built yet")
+    rules = effective.effective(ctx.root, intent.get("factory"))[0] or {}
+    entry = (rules.get("effects") or {}).get(intent.get("effect_type"))
+    if not isinstance(entry, dict):
+        raise Refused(f"effect type {intent.get('effect_type')!r} is not in the factory's registry")
+    return entry
+
+
 def _open_intent(ctx, intent_id: str, repo: str, pr: int, head: str) -> dict:
     """The open intent the merge runs under, or Refused."""
     try:
@@ -385,6 +415,11 @@ def _open_intent(ctx, intent_id: str, repo: str, pr: int, head: str) -> dict:
     intent = state.get("intent") or {}
     if intent.get("kind") != "intent":
         raise Refused(f"{intent_id} is not an intent")
+    entry = _entry_for(ctx, intent)
+    if (entry.get("through") or {}).get("role") != "code_host" or \
+            (entry.get("executor") or {}).get("operation") != "merge":
+        raise Refused(f"intent {intent_id} is for {intent.get('effect_type')!r}, "
+                      "whose registry entry isn't a merge through the code host")
     if state.get("result") is not None:
         raise Refused(f"intent {intent_id} already has a result ({state['result'].get('kind')})")
     if intent.get("role") != ctx.role:

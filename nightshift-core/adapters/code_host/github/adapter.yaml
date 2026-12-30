@@ -24,4 +24,5 @@ limits:
   - REST rate limits apply to the thread's token; reads retry at most 3 times with backoff, merges never retry.
   - Only REST calls (gh api); GraphQL is not used.
   - "watch_pr is the lead thread's own PR subscription, not a script call; on a public repo nothing watches and the lead calls pr_state when its reminder fires."
+  - A PR still open within 5 minutes of its merge intent is reported as unknown, not as never merged, since a merge call that failed may still land.
   - Branch protection depends on the repo's plan, so it is declared unavailable and never relied on.

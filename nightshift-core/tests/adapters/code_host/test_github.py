@@ -97,12 +97,25 @@ def effects_stub(monkeypatch):
     m.effect_state = effect_state
     monkeypatch.setitem(sys.modules, "nslib.effects", m)
     monkeypatch.setattr(nslib, "effects", m, raising=False)
+    # And the factory's effective registry, so merge reads the intent's entry.
+    e = types.ModuleType("nslib.effective")
+    e.effective = lambda root, factory=None: ({"effects": REGISTRY}, "e" * 64)
+    monkeypatch.setitem(sys.modules, "nslib.effective", e)
+    monkeypatch.setattr(nslib, "effective", e, raising=False)
     return states
 
 
-def intent(role="development-lead", result=None, **key):
+REGISTRY = {
+    "merge_code_pr": {"through": {"role": "code_host"}, "executor": {"who": ["lead"], "operation": "merge"}},
+    "label_pr": {"through": {"role": "code_host"}, "executor": {"who": ["lead", "worker"]}},
+    "deploy": {"through": {"role": "host"}, "executor": {"who": ["lead"], "operation": "merge"}},
+}
+
+
+def intent(role="development-lead", result=None, effect_type="merge_code_pr", **key):
     k = {"repo": REPO, "pr": "42", "head_commit": H, **key}
-    return {"intent": {"kind": "intent", "role": role, "key_fields": k}, "result": result, "checks": []}
+    return {"intent": {"kind": "intent", "role": role, "effect_type": effect_type, "factory": "development",
+                       "key_fields": k}, "result": result, "checks": []}
 
 
 # --------------------------------------------------------------------------
@@ -332,6 +345,9 @@ def test_merge_under_open_intent(gh, mod, ctx, effects_stub):
     (intent(pr="41"), "is for"),
     (intent(head_commit=X), "is for"),
     (intent(repo="acme/other"), "is for"),
+    (intent(effect_type="label_pr"), "isn't a merge through the code host"),
+    (intent(effect_type="deploy"), "isn't a merge through the code host"),
+    (intent(effect_type="unknown_effect"), "not in the factory's registry"),
 ])
 def test_merge_refused_without_matching_open_intent(gh, mod, ctx, effects_stub, state, why):
     if state is not None:
@@ -410,11 +426,23 @@ def test_pre_check_ignores_keys_it_does_not_own(gh, mod):
     assert fake.calls == []
 
 
+OLD = {"written_at": "2026-12-30T09:00:00Z"}
+
+
 def test_search_hook(gh, mod):
     gh({("GET", PR): [(200, "pr_merged"), (200, "pr_open")]})
-    found = mod.effect_search("find_merge", dict(KEY), {})
+    found = mod.effect_search("find_merge", dict(KEY), OLD)
     assert found["found"] is True and found["evidence"]["merge_sha"] == M
-    assert mod.effect_search("find_merge", dict(KEY), {})["found"] is False
+    assert mod.effect_search("find_merge", dict(KEY), OLD)["found"] is False
+
+
+def test_search_hook_open_pr_soon_after_intent_cannot_tell(gh, mod, monkeypatch):
+    from datetime import datetime, timezone
+    monkeypatch.setattr(mod, "NOW", lambda: datetime(2026, 12, 30, 9, 2, tzinfo=timezone.utc))
+    gh({("GET", PR): (200, "pr_open")})
+    assert mod.effect_search("find_merge", dict(KEY), OLD)["found"] is None
+    monkeypatch.setattr(mod, "NOW", lambda: datetime(2026, 12, 30, 9, 6, tzinfo=timezone.utc))
+    assert mod.effect_search("find_merge", dict(KEY), OLD)["found"] is False
 
 
 def test_search_hook_cannot_tell(gh, mod):

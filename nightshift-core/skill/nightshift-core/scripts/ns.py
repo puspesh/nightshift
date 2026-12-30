@@ -55,6 +55,7 @@ TABLE = {
     "announce": "nslib.announce",
     "plan freeze": "nslib.plans",
     "plan check": "nslib.plans",
+    "factory end-check": "nslib.endcheck",
     "flow": "stage2",
     "releases": "stage2",
     "report": "stage2",

@@ -120,6 +120,9 @@ def test_cli_lists_the_contract():
     assert "\n`flow`\n" in cli and "\n`releases`\n" in cli
     section = cli.split("### flow and releases (S2)", 1)[1].split("\n### ", 1)[0]
     assert "exit 9 until" in section and "numbered" in section
+    for command in ("flow", "releases"):  # status/ has one writer, the orchestrator
+        text = section.split(f"\n`{command}`\n", 1)[1].split("\n\n", 1)[0]
+        assert text.startswith("Writer: orchestrator") and "Exit 3 for another role" in text, command
     stage2 = cli.split("### Stage 2 (exit 9 in the core)", 1)[1].split("\n### ", 1)[0]
     assert "`flow`" not in stage2 and "`releases`" not in stage2
     formats = (ROOT / "docs" / "formats.md").read_text()

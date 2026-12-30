@@ -47,3 +47,39 @@
 - decided_at: 2026-12-30T13:20:00Z
 - supersedes: none
 - source: none
+
+## D5: Ack files are one per thread, as the spec says
+
+- size: minor
+- status: settled
+- options: role and lead number (D1); thread id
+- choice: `acks/<thread>.md`, the thread id from status/agents.json; the one role with no thread id uses its role name
+- why: the drift check found D1's reason false: workers and reviewers have no lead number and coders share the role `coder`, so two coders would write one file. The spec names one file per thread.
+- decided_by: dev-lead
+- decided_at: 2026-12-30T14:10:00Z
+- supersedes: D1
+- source: reviews/drift-check-2026-12-30.md, finding A1
+
+## D6: A freeze holds only the effect types it names
+
+- size: minor
+- status: settled
+- options: exempt effects with an `incident` key field (D3); exempt nothing, hold only named types
+- choice: hold exactly the named types, with no exemption logic and nothing read from extra key fields
+- why: the spec's rule is "a freeze never blocks an incident rollback unless it says so by name". With explicit types only, a rollback is held exactly when named. D3 exempted every incident effect and could be stepped around with an extra key field.
+- decided_by: dev-lead
+- decided_at: 2026-12-30T14:10:00Z
+- supersedes: D3
+- source: reviews/drift-check-2026-12-30.md, finding A2
+
+## D7: The CHANGELOG entry is written once, by the integration task
+
+- size: minor
+- status: settled
+- options: each task adds a line; the integration task writes one entry
+- choice: T6 writes one entry under Unreleased
+- why: CHANGELOG.md records what a release brings, not each PR, and one writer keeps the parallel tasks off a shared file. Docs that a PR makes stale (cli.md, actions.md, roles) still change in that PR.
+- decided_by: dev-lead
+- decided_at: 2026-12-30T14:10:00Z
+- supersedes: none
+- source: none

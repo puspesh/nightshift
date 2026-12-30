@@ -57,14 +57,15 @@ Leads, workers and reviewers read the same four layers, in this order. A lower l
 Run it on every wake, in this order, and skip a step whose input hasn't changed since the last wake.
 
 1. **Lead number.** Compare the number in your brief with your role's entry in `status/agents.json`. If a newer number exists, you are replaced: forward whatever woke you to the orchestrator, act on nothing, and stop.
-2. **Checkpoint.** Read `agents/<role>/state.md` if it exists, and do what its `verify_first` says before anything else ([checkpoint.md](../checkpoint.md)).
-3. **Files of record**, which win over the checkpoint where they disagree:
+2. **Announcements.** Every wake, before any work: run `announce list`, then `announce ack` for each one you haven't acked, urgent or normal (actions.md, "announce"). They tighten what you do while active. An urgent one you leave unacked is flagged to the orchestrator; the flag is recorded and shown, and never starts a replacement by itself.
+3. **Checkpoint.** Read `agents/<role>/state.md` if it exists, and do what its `verify_first` says before anything else ([checkpoint.md](../checkpoint.md)).
+4. **Files of record**, which win over the checkpoint where they disagree:
    - the four layers above, and the factory's effective rules (`config effective --factory NAME`) where you need a value POLICY.md doesn't show;
    - the area's tasks (`tasks list --factory NAME`), its open run records and its `status.json`;
    - its open requests and their ledger events (`ledger list --request ID`);
    - effect intents with no result and checks still pending (`effect open --factory NAME`). Set a reminder for each `next_check_at`. An intent with no result goes to `effect recover`, never to a second try.
-4. **New thread after a replacement.** Before any other work, answer the probe questions ([probes.md](../probes.md)) in the run record. An urgent item in the brief comes first, before the probes.
-5. **Compacted?** If a summary sits at the top of your context, write your checkpoint, then report it to the orchestrator, which decides on a replacement.
+5. **New thread after a replacement.** Before any other work, answer the probe questions ([probes.md](../probes.md)) in the run record. An urgent item in the brief comes first, before the probes.
+6. **Compacted?** If a summary sits at the top of your context, write your checkpoint, then report it to the orchestrator, which decides on a replacement.
 
 ### Taking work
 
@@ -88,8 +89,8 @@ Run it on every wake, in this order, and skip a step whose input hasn't changed 
 ### Getting workers and reviewers
 
 - You can't start threads. Ask the orchestrator with a request of kind `ask-orchestrator`, one brief per agent (`templates/records/brief.md`, checked with `record check-brief`), within the effective limits: each agent's `max_at_once` and the envelope's `threads_at_once` and `threads_per_day`.
-- A brief names one task, its `touches`, `done_when` (the task's checks from work-plan.md), `deadline`, the principle ids in force, the tools the agent may use from its role's grant, and `report_to` (your role).
-- S-size tasks go to your own subagents (model: your `subagent_model`, else your own). They can't reach anyone: whatever they need to raise comes back in their result.
+- A brief names one task, its `touches`, `done_when` (the task's checks from work-plan.md), `deadline`, the principle ids in force, the tools the agent may use from its role's grant, `announcements` (the ids `announce list --for ROLE` gives for that agent's role) and `report_to` (your role).
+- S-size tasks go to your own subagents (model: your `subagent_model`, else your own). They can't reach anyone: whatever they need to raise comes back in their result. Put the active announcements that matter to the task into the subagent's prompt (actions.md, "announce", subagents).
 - Tasks that touch different things run in parallel; tasks that touch the same thing form a chain; parallel waves end in one integration step that is reviewed as a whole.
 
 ### Running the work

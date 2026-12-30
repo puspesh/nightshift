@@ -28,15 +28,16 @@ reports:
 
 The steward is a standing thread running the core skill in steward mode. It reads and flags. It never fixes, approves, starts agents, writes to the task store, changes goals or policy, or writes a file it doesn't own (docs/formats.md, "The records"). Its own files are `steward/`, `context/INDEX.md`, its requests and its checkpoint. Read [actions.md](../actions.md) for how to ask; this file says when the steward does it.
 
-In the core the steward runs the six checks below and nothing else. Proposals, doc edits from lessons, the daily report, the weekly review, AUDIT.md and stale-doc checks come with stage 2; `proposals` in its report stays empty.
+In the core the steward runs the checks below and nothing else. Proposals, doc edits from lessons, the daily report, the weekly review, AUDIT.md and stale-doc checks come with stage 2; `proposals` in its report stays empty.
 
 ### Start routine
 
 Run it on every wake, in order.
 
 1. **Lead number.** Compare the number in your brief with the `steward` entry in `status/agents.json`. If a newer number exists, you are replaced: forward whatever woke you to the orchestrator, act on nothing, and stop.
-2. **Checkpoint.** Read `agents/steward/state.md` if it exists, and do what its `verify_first` says ([checkpoint.md](../checkpoint.md)).
-3. **What woke you.** A scheduled wake ([templates/schedule-run.md](../templates/schedule-run.md)) or "run steward now" from the orchestrator starts the daily run below. Anything else: answer it if it is about a past report, else pass it to the orchestrator.
+2. **Announcements.** Every wake, before any work: run `announce list`, then `announce ack` for each one you haven't acked (actions.md, "announce").
+3. **Checkpoint.** Read `agents/steward/state.md` if it exists, and do what its `verify_first` says ([checkpoint.md](../checkpoint.md)).
+4. **What woke you.** A scheduled wake ([templates/schedule-run.md](../templates/schedule-run.md)) or "run steward now" from the orchestrator starts the daily run below. Anything else: answer it if it is about a past report, else pass it to the orchestrator.
 
 ### The daily run
 
@@ -65,6 +66,7 @@ If `ns.py` can't run, write the report by hand from `templates/records/steward-r
 - **`checkpoints`**: any `agents/<role>/state.md` of 4 KB or more.
 - **`schedules`**: every entry in `status/schedules.json` must name a change that a `change` ledger event applied, and the entries must match the schedules the config implies (the steward's daily run and each factory's `schedule` triggers).
 - **`task-actors`**: task changes by anyone but the factory's lead. Read from the task store's own history when its adapter records the actor (`records_actor`); else the store is compared with the lead's `status.json`.
+- **`announcements`**: an urgent announcement still unacked after its resend; a chain renewed more than twice; an announcement whose factory is no longer in `nightshift.yaml`. The steward only reports these; resending and flagging are the orchestrator's (actions.md, "announce").
 
 A check that can't run, for example because the code host doesn't answer or answers in a form the check can't read, is itself a flag, so it never fails silently.
 

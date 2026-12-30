@@ -50,21 +50,33 @@ Every module reports failure by raising one of the errors in `nslib/__init__.py`
 
 ## How ns.py finds the code (for T4)
 
-ns.py is a table: command name → module. Each module exposes `cli(argv: list[str], ctx) -> dict`, where `ctx` carries `root`, `role`, `run` and `now`, and the returned dict is the result fields. ns.py adds `ok` and `command`. If the module can't be imported (not built yet), the command exits 9. So later tasks add behaviour by writing their own module and never edit ns.py.
+ns.py is a table: a command name, or `command subcommand` where one command spans modules, maps to a module. Each module exposes `cli(argv: list[str], ctx) -> dict`. `argv` starts with the subcommand (`["validate", "--factory", "x"]`), without the command name. `ctx` has the attributes `root` (a `Path`), `role`, `run`, `now` (an aware UTC datetime) and `command` (such as `config validate`). The returned dict is the result fields; ns.py adds `ok` and `command`. A module reports failure by raising one of the errors in `nslib/__init__.py`; if the error has a `result` dict (findings, missing fields), ns.py merges it into the output next to `error`. If the module can't be imported (not built yet), the command exits 9. So later tasks add behaviour by writing their own module and never edit ns.py.
 
-Adapter commands (`tasks`, `code`) load `adapters/<role>/<name>/adapter.py`, with `<name>` from `nightshift.yaml` (`task_store`) or the factory's config (`code_host`). They look in `<skill>/adapters/` first, then in the repo's `nightshift-core/adapters/`. T15 packages `adapters/` into the skill.
+Adapter commands (`tasks`, `code`) load `adapters/<role>/<name>/adapter.py`, with `<name>` from the factory's config (a `tools` entry for that role with `adapter` set, when the command has `--factory`), else from `nightshift.yaml` `services.<role>` (a string, or an object's `adapter`). They look in `<skill>/adapters/` first, then in the repo's `nightshift-core/adapters/`. T15 packages `adapters/` into the skill. `adapter.py` exposes the same `cli(argv, ctx)`, and `ctx` also carries `adapter` (the parsed `adapter.yaml`) and `adapter_dir`. Before calling it, ns.py exits 9 if the subcommand's operation isn't in the manifest's `operations`; the commands built on top (`tasks from-plan`, `code merge-check`, `code capabilities`) skip that check.
+
+Library calls other modules share, so there is one of each:
+
+| Call | What it does |
+|---|---|
+| `nslib.records.parse_yaml`, `dump_yaml`, `split_front_matter`, `join_front_matter`, `read` | The one parser and writer for the YAML subset in docs/formats.md, for records and config alike |
+| `nslib.records.load_input`, `parse_sets` | The `--from` and `--set` options |
+| `nslib.records.missing_fields(schema, fields)` | Required fields from a record schema, conditional ones included |
+| `nslib.ledger.append(ctx, kind, *, factory, source, hash, fields, body="")` | Writes any event kind (writer rules are the CLI's); stamps `policy_hash` unless `fields` gives it; an `intent` with no `effect_id` gets its own id |
+| `nslib.ledger.events(root, *, kind, factory, effect, request, since)` | Events oldest first, each its front matter plus `path` |
+| `nslib.effective.policy_hash(root, factory=None)` | The policy in force (T6); `None` is the project's. The ledger uses it |
 
 | Command | Module | Built by |
 |---|---|---|
 | `id`, `hash` | `nslib.ids`, `nslib.hashing` (command glue in T4's dispatcher) | T1, T4 |
-| `record`, `ledger`, `number`, `status`, `agents` | `nslib.records`, `nslib.ledger`, `nslib.numbers`, `nslib.status` | T4 |
+| `record`, `ledger`, `number` | `nslib.records`, `nslib.ledger`, `nslib.numbers` | T4 |
+| `status`, `agents` | `nslib.status` (`agents` through its `agents_cli`) | T4 |
 | `effect` | `nslib.effects` | T5 |
-| `config`, `secrets` | `nslib.effective`, `nslib.validate`, `nslib.classify`, `nslib.secrets` | T6 |
+| `config effective` · `config validate`, `config check-hash` · `config classify` · `secrets` | `nslib.effective` · `nslib.validate` · `nslib.classify` · `nslib.secrets` | T6 |
 | `tasks` | task store adapter (`adapters/task_store/files/`) | T7 |
 | `code` | code host adapter (`adapters/code_host/github/`) | T8 |
 | `init`, `type`, `change`, `policy`, `setup` | `nslib.apply`, `nslib.policy`, `nslib.setup_todos` | T12 |
 | `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
-| `announce`, `flow`, `releases`, `report` | none in core: exit 9 | stage 2 |
+| `announce`, `flow`, `releases`, `report`, `plan` | none in core: exit 9 | stage 2 |
 
 ## Commands
 
@@ -81,9 +93,12 @@ The one hash: sha256 of normalized bytes (UTF-8 text: BOM dropped, CRLF and CR t
 ### record (T4)
 
 `record write <kind> [--factory NAME] --from FILE [--set k=v ...]`
-Writes a new record from its template: makes the `id`, stamps the fields that docs/formats.md says every record has (such as `skill` and `written_at`) and the writer's `role`, filled from `--role`, checks required fields, writes it to its folder with the id in the file name, and refuses to overwrite. Kinds, folders and fields are in docs/formats.md: request, change, intake, run record, task file, checkpoint, steward report. A brief has no file (formats.md), so `record check-brief --from FILE` checks one without writing it, and role files are written by a type's author, not by this command. Result: `id`, `path`, `hash`. Exit 1 if required fields are missing (listed), 3 on overwrite or wrong writer.
+Writes a new record from its template: makes the `id`, stamps the fields that docs/formats.md says every record has (such as `skill` and `written_at`) and the writer's `role`, filled from `--role`, checks required fields, writes it to its folder with the id in the file name, and refuses to overwrite. Kinds, folders and fields are in docs/formats.md; the kind names here are `request`, `change`, `intake`, `run-record`, `task`, `checkpoint`, `steward-report`. A task file's id is the task id it carries, not a new id. A brief has no file (formats.md), so `record check-brief --from FILE` checks one without writing it, and role files are written by a type's author, not by this command. Result: `id`, `path`, `hash`. Exit 1 if required fields are missing (listed), 3 on overwrite or wrong writer.
 
 A checkpoint (`agents/<role>/state.md`) is the one record that is rewritten in place: `record write checkpoint --lead-number N` replaces it only when N matches the role's lead number in `status/agents.json` (exit 3 otherwise) and the result is under 4 KB (exit 1 otherwise). Every long-running role has a lead number there, the orchestrator and the steward included; each starts at 1 and rises only through `agents raise-lead`. Roles that aren't long-running (workers, reviewers, validators) keep no checkpoint.
+
+`record append run-record <id> --from FILE | --set k=v ...`
+Writer: the run's factory lead. Adds entries to an open run record: each of `timeline`, `decisions`, `ledger_events`, `lessons`, `other_model_calls`, `probe_answers`, `goal_readings` takes one entry or a list, added after the old ones, which are never edited or removed. `result` and `result_note` can be set once; a run with a `result` is closed. Result: `id`, `path`, `added` (count per field), `hash`. Exit 3 on a wrong writer or a closed run, 2 for any other field, 4 if no such run.
 
 `record check <path>...`
 Checks records against their templates: required fields, id format, id matches file name. Result: `findings` (path, field, problem). Exit 1 if any.
@@ -97,7 +112,7 @@ Finds a record by id. Result: `path`, `kind`, `fields` (front matter). Exit 4 if
 Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten. Kinds, the fields every event has and the fields each kind adds (such as `request` or `change`, given with `--set`) are in docs/formats.md; `role` (the writer) is filled from `--role` and `policy_hash` from the policy in force. Writer rules are formats.md's "Written by" column: only the orchestrator writes `asked`, `approval`, `answer`, `withdrawn`, `expired`, `change` and `hand-off`. Effect events go through `effect` (below), and `asked` through `number give`, not this command. `--source` is the checkable source (card decision id, message id, or `pr:<number>@<merge sha>`). Result: `id`, `path`. Exit 3 on a wrong writer, 2 on an unknown kind or a missing field.
 
 `ledger list [--kind KIND] [--request ID] [--effect ID] [--factory NAME] [--since ISO]`
-Result: `events` (id, kind, role, factory, written_at, path), oldest first.
+Result: `events` (id, kind, role, factory, written_at, path), oldest first; within one second, in the order the files were written.
 
 ### number (T4)
 
@@ -115,7 +130,15 @@ Rebuilds the whole map from the ledger. Result: `numbers`, `next` per kind. Exit
 ### status and agents (T4)
 
 `status rebuild [--only waiting,agents,schedules,tools]`
-Writer: orchestrator. Rebuilds `status/waiting.json` from requests and the ledger, and `schedules.json` and `tools.json` from the applied config; `agents.json` is checked, not rebuilt (its entries come from `agents` below). Rewrites a file only if its content changed; each carries `written_at`. Result: `written`, `unchanged`.
+Writer: orchestrator. Rebuilds `status/waiting.json` from requests and the ledger, and `schedules.json` and `tools.json` from the applied config; `agents.json` is checked, not rebuilt (its entries come from `agents` below). Rewrites a file only if its content changed; each carries `written_at`. Result: `written`, `unchanged`, and `notes` when a part needing `config effective` was skipped. Exit 1 with `findings` if agents.json has a problem or a schedule has no applied `change` event to explain it.
+
+How each part is built, so a compacted orchestrator gets the same files back:
+- `waiting.json`: `items` are requests with an R-number and no `approval`, `answer`, `withdrawn` or `expired` event (`ask-orchestrator` requests never wait on the owner). `plan_prs` are open `for: plan` requests whose evidence has `pr:<n>` (and a link, if any). `pending_checks` are effects whose latest check is `pending-check`. `queued` are open requests with no number yet whose factory reached its effective `asks_per_day` (asked events today, in the project's time zone) or `approvals_waiting_max`.
+- `schedules.json`: the steward's daily run from nightshift.yaml and each factory's `schedule` triggers, waking the factory's lead, each with the latest `change` event of its factory (or the project) and id `<factory or project>:<role>:<when>`.
+- `tools.json`: the chosen services in nightshift.yaml and each factory's `tools`, keeping each one's last success and error.
+
+`status write --factory NAME [--area AREA] --lead-number N (--from FILE | --set k=v ...)`
+Writer: that factory's lead (that area's, with `--area`). Writes `factories/<name>/status.json` (`status-<area>.json` with an area) from a JSON or YAML body, stamping `factory`, `lead_number`, `skill` and `written_at`; rewrites only on change. Result: `path`, `written`. Exit 3 if the caller isn't that lead or N isn't its current lead number, 1 if required fields are missing (listed).
 
 `agents set <role> --thread ID --model NAME [--factory NAME] [--kind lead|worker|reviewer|steward|validator]`
 Writer: orchestrator. Records which thread holds a role, so answers are routed by role. Result: `role`, `thread`, `lead_number`.
@@ -238,4 +261,4 @@ Only these commands touch the code host. `merge` runs only under an effect inten
 
 ### Stage 2 (exit 9 in the core)
 
-`announce` (sending; the record format and rules are core), `flow` (`status/flow.json`), `releases` (`status/releases.json`), `report` (daily report, weekly review), `plan graph`. They are listed so nobody builds them under another name.
+`announce` (the announcement record, its format and sending all come with stage 2, as docs/formats.md says), `flow` (`status/flow.json`), `releases` (`status/releases.json`), `report` (daily report, weekly review), `plan graph`. They are listed so nobody builds them under another name.

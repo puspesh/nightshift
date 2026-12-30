@@ -1,0 +1,483 @@
+"""Status files: rebuilt from the records, never the only copy of anything.
+
+- ``status rebuild`` (orchestrator): ``status/waiting.json`` from requests and
+  the ledger; ``schedules.json`` and ``tools.json`` from the applied config;
+  ``agents.json`` is checked, not rebuilt.
+- ``status write`` (a factory's lead): its own ``factories/<name>/status.json``
+  (``status-<area>.json`` with areas), checked against its lead number.
+- ``agents set | raise-lead | remove`` (orchestrator): who holds each role.
+
+A status file is rewritten only when its content changes, and carries
+``written_at`` so readers can see its age.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from datetime import timezone
+from pathlib import Path
+
+from . import CheckFailed, NotFound, NsError, Refused, UsageError, ids, ledger, records
+
+CLOSING = ("approval", "answer", "withdrawn", "expired")
+CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
+WAITING_KINDS = ("question", "todo", "fyi", "approval", "lesson")
+PARTS = ("waiting", "agents", "schedules", "tools")
+
+
+def _orchestrator(ctx):
+    records.need_role(ctx)
+    if records.role_kind(ctx.root, ctx.role) != "orchestrator":
+        raise Refused(f"only the orchestrator runs {ctx.command or 'this'}")
+
+
+def _status_dir(ctx) -> Path:
+    return Path(ctx.root) / "status"
+
+
+# --------------------------------------------------------------------------
+# Config access (through T6's nslib.effective; parts that need it are skipped
+# with a note until it exists)
+# --------------------------------------------------------------------------
+
+def _nightshift(ctx) -> dict:
+    p = Path(ctx.root) / "nightshift.yaml"
+    if not p.is_file():
+        return {}
+    data = records.parse_yaml(p.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def _effective(ctx, factory, notes):
+    try:
+        from . import effective
+        return effective.cli(["effective", "--factory", factory], ctx).get("effective") or {}
+    except ImportError:
+        notes.append(f"{factory}: config effective is not built yet; its parts were skipped")
+    except NsError as exc:
+        notes.append(f"{factory}: config effective failed ({exc}); its parts were skipped")
+    return None
+
+
+def _today(ctx, ns) -> str:
+    try:
+        from zoneinfo import ZoneInfo
+        return ctx.now.astimezone(ZoneInfo(ns.get("time_zone") or "UTC")).date().isoformat()
+    except Exception:
+        return ctx.now.astimezone(timezone.utc).date().isoformat()
+
+
+def _local_date(stamp, ns) -> str:
+    t = records.parse_time(stamp)
+    try:
+        from zoneinfo import ZoneInfo
+        return t.astimezone(ZoneInfo(ns.get("time_zone") or "UTC")).date().isoformat()
+    except Exception:
+        return t.astimezone(timezone.utc).date().isoformat()
+
+
+# --------------------------------------------------------------------------
+# waiting.json
+# --------------------------------------------------------------------------
+
+def _requests(ctx):
+    out = {}
+    d = Path(ctx.root) / "requests"
+    if d.is_dir():
+        for p in sorted(d.glob("*.md")):
+            if p.name.startswith("."):
+                continue
+            fields, _ = records.read(p)
+            out[fields.get("id") or p.stem] = fields
+    return out
+
+
+def build_waiting(ctx, notes) -> dict:
+    reqs = _requests(ctx)
+    closed = {e.get("request") for e in ledger.events(ctx.root, kind=CLOSING)}
+    asked = {}
+    for e in ledger.events(ctx.root, kind="asked"):
+        if str(e.get("number", "")).startswith("R-") and e.get("request") not in asked:
+            asked[e["request"]] = e
+    open_ids = [r for r in reqs if r not in closed and reqs[r].get("kind") != "ask-orchestrator"]
+
+    items = []
+    for rid in open_ids:
+        req, ev = reqs[rid], asked.get(rid)
+        if ev is None or req.get("kind") not in WAITING_KINDS:
+            continue
+        item = {"number": ev["number"], "request": rid, "kind": req["kind"]}
+        if req.get("for"):
+            item["for"] = req["for"]
+        item.update({
+            "factory": req.get("factory"),
+            "short": req.get("short") or "",
+            "since": ev.get("written_at"),
+            "unblocks": list(req.get("blocks") or []),
+        })
+        if ev.get("card"):
+            item["card"] = ev["card"]
+        until = req.get("expires_at") or req.get("useful_until")
+        if until:
+            item["expires_at"] = until
+        items.append(item)
+    items.sort(key=lambda i: int(i["number"].split("-")[1]))
+
+    plan_prs = []
+    for rid in open_ids:
+        req = reqs[rid]
+        if req.get("for") != "plan":
+            continue
+        ev = [str(x) for x in (req.get("evidence") or [])]
+        pr = next((int(m[1]) for x in ev for m in [re.match(r"^pr:(\d+)", x)] if m), None)
+        if pr is None or not req.get("factory"):
+            continue
+        entry = {"factory": req["factory"], "pr": pr}
+        url = next((x for x in ev if x.startswith(("https://", "http://"))), None)
+        if url:
+            entry["url"] = url
+        entry["since"] = req.get("written_at")
+        entry["request"] = rid
+        plan_prs.append(entry)
+
+    last_check = {}
+    for e in ledger.events(ctx.root, kind=CHECK_KINDS):
+        last_check[e.get("effect_id")] = e
+    pending = [
+        {"effect_id": eid, "factory": e.get("factory"), "next_check_at": e.get("next_check_at")}
+        for eid, e in last_check.items()
+        if e.get("kind") == "pending-check" and e.get("factory")
+    ]
+    pending.sort(key=lambda x: str(x["next_check_at"]))
+
+    return {"items": items, "plan_prs": plan_prs, "pending_checks": pending,
+            "queued": _queued(ctx, reqs, open_ids, asked, items, notes)}
+
+
+def _queued(ctx, reqs, open_ids, asked, items, notes):
+    """Open requests not yet asked because their factory reached a cap.
+
+    The caps are the factory's effective ``asks_per_day`` (asked events
+    today, in the project's time zone) and ``approvals_waiting_max`` (open
+    approval items), so nothing outside the records decides what is held.
+    """
+    waiting = [r for r in open_ids if r not in asked and reqs[r].get("kind") in WAITING_KINDS]
+    if not waiting:
+        return []
+    ns = _nightshift(ctx)
+    today = _today(ctx, ns)
+    out, eff_cache = [], {}
+    for rid in waiting:
+        req = reqs[rid]
+        f = req.get("factory")
+        if not f:
+            continue
+        if f not in eff_cache:
+            eff_cache[f] = _effective(ctx, f, notes)
+        eff = eff_cache[f]
+        if not eff:
+            continue
+        cap = None
+        per_day = eff.get("asks_per_day")
+        if isinstance(per_day, int):
+            today_count = sum(1 for e in ledger.events(ctx.root, kind="asked", factory=f)
+                              if e.get("written_at") and _local_date(e["written_at"], ns) == today)
+            if today_count >= per_day:
+                cap = "asks_per_day"
+        max_wait = eff.get("approvals_waiting_max")
+        if cap is None and req.get("kind") == "approval" and isinstance(max_wait, int):
+            if sum(1 for i in items if i["kind"] == "approval" and i["factory"] == f) >= max_wait:
+                cap = "approvals_waiting_max"
+        if cap:
+            out.append({"request": rid, "factory": f, "cap": cap, "since": req.get("written_at")})
+    return out
+
+
+# --------------------------------------------------------------------------
+# schedules.json and tools.json
+# --------------------------------------------------------------------------
+
+def _last_change(ctx, factory):
+    evs = [e for e in ledger.events(ctx.root, kind="change") if e.get("factory") == factory]
+    return evs[-1].get("change") if evs else None
+
+
+def _lead(eff, area=None):
+    for name, a in (eff.get("agents") or {}).items():
+        if isinstance(a, dict) and a.get("kind") == "lead" and (area is None or a.get("area") in (None, area)):
+            return name
+    return None
+
+
+def build_schedules(ctx, notes, findings) -> dict:
+    ns = _nightshift(ctx)
+    prev = {(s.get("factory"), s.get("role"), s.get("when")): s
+            for s in (records.read_json(_status_dir(ctx) / "schedules.json", {}) or {}).get("schedules", [])}
+    out = []
+
+    def add(factory, role, when, zone, on):
+        change = _last_change(ctx, factory)
+        sid = f"{factory or 'project'}:{role}:{when}"
+        if change is None:
+            findings.append({"part": "schedules", "what": sid, "problem": "no applied change explains it"})
+            return
+        old = prev.get((factory, role, when), {})
+        out.append({"id": sid, "kind": "schedule", "role": role, "factory": factory, "when": when,
+                    "time_zone": zone, "on": on, "change": change,
+                    "last_run_at": old.get("last_run_at")})
+
+    if ns.get("steward"):
+        add(None, "steward", str(ns["steward"]), ns.get("time_zone"), True)
+    for f in ns.get("factories") or []:
+        eff = _effective(ctx, f, notes)
+        if not eff:
+            continue
+        for t in eff.get("triggers") or []:
+            if t.get("kind") != "schedule" or not t.get("cron"):
+                continue
+            m = re.match(r"^CRON_TZ=(\S+)\s+(.*)$", t["cron"])
+            zone, when = (m[1], m[2]) if m else (ns.get("time_zone"), t["cron"])
+            role = _lead(eff, t.get("area"))
+            if role is None:
+                findings.append({"part": "schedules", "what": f"{f}:{t['cron']}", "problem": "no lead to wake"})
+                continue
+            add(f, role, when, zone, t.get("enabled", True) is not False)
+    return {"schedules": out}
+
+
+def build_tools(ctx, notes) -> dict:
+    ns = _nightshift(ctx)
+    prev = {t.get("name"): t for t in
+            (records.read_json(_status_dir(ctx) / "tools.json", {}) or {}).get("tools", [])}
+    found = {}
+    for role, adapter in (ns.get("services") or {}).items():
+        if adapter is not None:
+            found.setdefault(role, role)
+    for f in ns.get("factories") or []:
+        eff = _effective(ctx, f, notes)
+        for name, tool in ((eff or {}).get("tools") or {}).items():
+            if isinstance(tool, dict):
+                found.setdefault(name, tool.get("role"))
+    out = []
+    for name in sorted(found):
+        old = prev.get(name, {})
+        entry = {"name": name}
+        if found[name]:
+            entry["role"] = found[name]
+        entry.update({k: old.get(k) for k in ("last_success_at", "last_error_at", "last_error")})
+        out.append(entry)
+    return {"tools": out}
+
+
+# --------------------------------------------------------------------------
+# agents.json
+# --------------------------------------------------------------------------
+
+def check_agents(agents) -> list[dict]:
+    findings, seen = [], set()
+    for i, a in enumerate(agents):
+        role = a.get("role")
+        if role in seen:
+            findings.append({"part": "agents", "what": role, "problem": "role listed twice"})
+        seen.add(role)
+        for f in ("role", "kind", "factory", "thread", "model", "standing", "state", "last_seen"):
+            if f not in a:
+                findings.append({"part": "agents", "what": role or f"entry {i}", "problem": f"missing {f}"})
+        if a.get("kind") in records.LONG_RUNNING and not a.get("lead_number"):
+            findings.append({"part": "agents", "what": role, "problem": "long-running role without a lead number"})
+    return findings
+
+
+def _save_agents(ctx, agents):
+    return records.write_json_if_changed(_status_dir(ctx) / "agents.json", {"agents": agents}, ctx)
+
+
+def agents_set(ctx, role, thread, model, factory=None, kind=None):
+    _orchestrator(ctx)
+    ids.check_role(role)
+    if not re.match(r"^cmsg_[A-Za-z0-9]+$", thread or ""):
+        raise UsageError(f"not a thread id: {thread!r}")
+    agents = records.load_agents(ctx.root)
+    entry = next((a for a in agents if a.get("role") == role), None)
+    kind = kind or (entry or {}).get("kind") or (role if role in records.GENERIC_KINDS else None)
+    if kind not in records.GENERIC_KINDS:
+        raise UsageError(f"give --kind for {role} (one of {', '.join(records.GENERIC_KINDS)})")
+    now = records.now_iso(ctx)
+    if entry is None:
+        entry = {"role": role, "started_at": now}
+        agents.append(entry)
+    elif entry.get("thread") != thread:
+        entry["started_at"] = now
+    entry.update({
+        "kind": kind,
+        "factory": factory if factory is not None else entry.get("factory"),
+        "thread": thread,
+        "model": model,
+        "standing": kind in records.LONG_RUNNING,
+        "state": "running",
+        "last_seen": now,
+    })
+    if kind in records.LONG_RUNNING:
+        entry["lead_number"] = entry.get("lead_number") or 1
+    else:
+        entry.pop("lead_number", None)
+    _save_agents(ctx, agents)
+    return {"role": role, "thread": thread, "lead_number": entry.get("lead_number")}
+
+
+def agents_raise_lead(ctx, role, from_n):
+    _orchestrator(ctx)
+    agents = records.load_agents(ctx.root)
+    entry = next((a for a in agents if a.get("role") == role), None)
+    if entry is None:
+        raise NotFound(f"no agent {role} in status/agents.json")
+    if entry.get("kind") not in records.LONG_RUNNING:
+        raise UsageError(f"{role} is a {entry.get('kind')}: only long-running roles have lead numbers")
+    if int(entry.get("lead_number") or 0) != int(from_n):
+        raise Refused(f"{role}'s lead number is {entry.get('lead_number')}, not {from_n}")
+    entry["lead_number"] = int(from_n) + 1
+    _save_agents(ctx, agents)
+    return {"role": role, "lead_number": entry["lead_number"]}
+
+
+def agents_remove(ctx, role):
+    _orchestrator(ctx)
+    agents = records.load_agents(ctx.root)
+    kept = [a for a in agents if a.get("role") != role]
+    if len(kept) == len(agents):
+        raise NotFound(f"no agent {role} in status/agents.json")
+    _save_agents(ctx, kept)
+    return {"role": role}
+
+
+# --------------------------------------------------------------------------
+# status rebuild and status write
+# --------------------------------------------------------------------------
+
+def rebuild(ctx, only=None):
+    _orchestrator(ctx)
+    parts = only or list(PARTS)
+    for p in parts:
+        if p not in PARTS:
+            raise UsageError(f"unknown status part {p!r}; parts: {', '.join(PARTS)}")
+    written, unchanged, notes, findings = [], [], [], []
+    for part in PARTS:
+        if part not in parts:
+            continue
+        path = _status_dir(ctx) / f"{part}.json"
+        if part == "agents":
+            findings += check_agents(records.load_agents(ctx.root))
+            continue
+        data = {"waiting": lambda: build_waiting(ctx, notes),
+                "schedules": lambda: build_schedules(ctx, notes, findings),
+                "tools": lambda: build_tools(ctx, notes)}[part]()
+        (written if records.write_json_if_changed(path, data, ctx) else unchanged).append(records.rel(ctx, path))
+    result = {"written": written, "unchanged": unchanged}
+    if notes:
+        result["notes"] = sorted(set(notes))
+    if findings:
+        err = CheckFailed(f"{len(findings)} finding(s) while rebuilding status")
+        err.result = {**result, "findings": findings}
+        raise err
+    return result
+
+
+def _load_status_body(from_path, sets):
+    fields = {}
+    if from_path:
+        text = sys.stdin.read() if from_path == "-" else _read_text(from_path)
+        if text.lstrip().startswith("{"):
+            try:
+                fields = json.loads(text)
+            except ValueError as exc:
+                raise UsageError(f"{from_path}: not valid JSON: {exc}") from None
+        else:
+            fm, _ = records.split_front_matter(text)
+            fields = fm if fm else (records.parse_yaml(text) or {})
+        if not isinstance(fields, dict):
+            raise UsageError("a status file is one object")
+    fields.update(records.parse_sets(sets))
+    return fields
+
+
+def _read_text(path):
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise NotFound(f"no such file: {path}") from None
+
+
+def write_factory_status(ctx, factory, lead_number, fields, area=None):
+    """A lead writes its own factory's (or area's) status file."""
+    records.need_role(ctx)
+    agent = records.find_agent(ctx.root, ctx.role)
+    if not agent or agent.get("kind") != "lead" or agent.get("factory") != factory:
+        raise Refused(f"{ctx.role}: only the lead of factory {factory!r} writes its status")
+    if area and agent.get("area") not in (None, area):
+        raise Refused(f"{ctx.role} leads area {agent.get('area')!r}, not {area!r}")
+    if int(agent.get("lead_number") or 0) != int(lead_number):
+        raise Refused(f"stale lead number {lead_number} for {ctx.role}: the current one is {agent.get('lead_number')}")
+    data = {k: v for k, v in fields.items() if k not in ("skill", "written_at")}
+    data.update({"factory": factory, "lead_number": int(lead_number)})
+    if area:
+        data["area"] = area
+    missing = records.missing_fields("status", {"skill": "0.0.0", "written_at": "x", **data})
+    if missing:
+        err = CheckFailed(f"status misses required fields: {', '.join(missing)}")
+        err.result = {"missing": missing}
+        raise err
+    name = f"status-{area}.json" if area else "status.json"
+    path = Path(ctx.root) / "factories" / factory / name
+    wrote = records.write_json_if_changed(path, data, ctx)
+    return {"path": records.rel(ctx, path), "written": wrote}
+
+
+def cli(argv, ctx) -> dict:
+    if not argv:
+        raise UsageError("status needs a subcommand: rebuild, write")
+    sub, rest = argv[0], argv[1:]
+    if sub == "rebuild":
+        p = records._parser("status rebuild")
+        p.add_argument("--only")
+        a = records._parse(p, rest)
+        only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
+        return rebuild(ctx, only)
+    if sub == "write":
+        p = records._parser("status write")
+        p.add_argument("--factory", required=True)
+        p.add_argument("--area")
+        p.add_argument("--lead-number", type=int, required=True)
+        p.add_argument("--from", dest="from_path")
+        p.add_argument("--set", action="append", default=[])
+        a = records._parse(p, rest)
+        fields = _load_status_body(a.from_path, a.set)
+        return write_factory_status(ctx, a.factory, a.lead_number, fields, a.area)
+    raise UsageError(f"unknown subcommand: status {sub}")
+
+
+def agents_cli(argv, ctx) -> dict:
+    if not argv:
+        raise UsageError("agents needs a subcommand: set, raise-lead, remove")
+    sub, rest = argv[0], argv[1:]
+    if sub == "set":
+        p = records._parser("agents set")
+        p.add_argument("role")
+        p.add_argument("--thread", required=True)
+        p.add_argument("--model", required=True)
+        p.add_argument("--factory")
+        p.add_argument("--kind", choices=records.GENERIC_KINDS)
+        a = records._parse(p, rest)
+        return agents_set(ctx, a.role, a.thread, a.model, a.factory, a.kind)
+    if sub == "raise-lead":
+        p = records._parser("agents raise-lead")
+        p.add_argument("role")
+        p.add_argument("--from", dest="from_n", type=int, required=True)
+        a = records._parse(p, rest)
+        return agents_raise_lead(ctx, a.role, a.from_n)
+    if sub == "remove":
+        if len(rest) != 1:
+            raise UsageError("agents remove needs one role")
+        return agents_remove(ctx, rest[0])
+    raise UsageError(f"unknown subcommand: agents {sub}")

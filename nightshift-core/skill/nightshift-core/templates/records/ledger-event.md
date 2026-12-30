@@ -4,7 +4,7 @@
 id: null  # required; stamped by ns.py
 skill: null  # required; stamped by ns.py
 written_at: null  # required; stamped by ns.py
-kind: null  # required; approval | asked | answer | change | hand-off | withdrawn | expired | intent | done | done-by-owner | verified | failed | unverifiable | pending-check
+kind: null  # required; approval | asked | answer | change | hand-off | withdrawn | expired | intent | done | done-by-owner | not-done | verified | failed | unverifiable | pending-check
 role: null  # required; stamped by ns.py from --role: the writer
 run: null
 factory: null  # required; factory name, or null for project-level
@@ -27,7 +27,7 @@ effect_key: null  # required if kind is an effect step
 effect_id: null  # required if kind is an effect step; the intent's id
 approval: null  # required if kind is intent (or auto_policy): the approval event id
 auto_policy: null  # required if kind is intent (or approval): the policy hash listing the action as auto
-evidence: null  # required if kind is done, done-by-owner or a check; {object_id, url, status_code, content_hash, note}, at least one
+evidence: null  # required if kind is done, done-by-owner, not-done or a check; {object_id, url, status_code, content_hash, note}, at least one
 checker: null  # required if kind is verified, failed, unverifiable or pending-check
 next_check_at: null  # required if kind is pending-check
 reason: null  # required if kind is withdrawn or expired

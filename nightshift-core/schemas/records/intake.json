@@ -93,7 +93,7 @@
       "$ref": "common.json#/$defs/timestamp"
     },
     "from_factory": {
-      "$ref": "common.json#/$defs/name"
+      "$ref": "common.json#/$defs/factory_name"
     },
     "from_task": {
       "$ref": "common.json#/$defs/task_id"
@@ -112,12 +112,12 @@
     {
       "skill": "0.1.0",
       "written_at": "2026-12-30T12:00:05+08:00",
-      "id": "orchestrator-20261230T120005-h3w8",
+      "id": "orchestrator-20261230T120005Z-h3w8",
       "kind": "hand-off",
       "intake_kind": "change-request",
       "source": {
         "kind": "ledger",
-        "id": "orchestrator-20261230T120004-b9n2"
+        "id": "orchestrator-20261230T120004Z-b9n2"
       },
       "trust": "trusted",
       "fields": {

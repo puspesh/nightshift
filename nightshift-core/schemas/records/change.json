@@ -162,7 +162,7 @@
     {
       "skill": "0.1.0",
       "written_at": "2026-12-30T11:40:00+08:00",
-      "id": "orchestrator-20261230T114000-m2p9",
+      "id": "orchestrator-20261230T114000Z-m2p9",
       "short": "Dev worker limit 3 to 4",
       "factory": "development",
       "command": "/factory development raise worker limit to 4",
@@ -173,7 +173,7 @@
       "hash": "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9",
       "validator": {
         "passed": true,
-        "run": "validator-20261230T114130-q8r1",
+        "run": "validator-20261230T114130Z-q8r1",
         "output": "12 rules checked, 0 failed"
       },
       "status": "approved",
@@ -191,7 +191,7 @@
           "done_at": null
         }
       ],
-      "approval": "orchestrator-20261230T120512-c4d1"
+      "approval": "orchestrator-20261230T120512Z-c4d1"
     }
   ]
 }

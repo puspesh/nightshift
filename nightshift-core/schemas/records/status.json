@@ -13,7 +13,7 @@
   ],
   "properties": {
     "factory": {
-      "$ref": "common.json#/$defs/name"
+      "$ref": "common.json#/$defs/factory_name"
     },
     "area": {
       "$ref": "common.json#/$defs/name"
@@ -299,7 +299,7 @@
       "current_task": "pricing-toggle/v2/T2",
       "taken": [
         {
-          "intake": "orchestrator-20261230T095900-r5t6",
+          "intake": "orchestrator-20261230T095900Z-r5t6",
           "decision": "taken",
           "at": "2026-12-30T10:00:00+08:00"
         }
@@ -321,7 +321,7 @@
       ],
       "last_runs": [
         {
-          "run": "dev-lead-20261229T090000-z1x2",
+          "run": "dev-lead-20261229T090000Z-z1x2",
           "result": "done",
           "at": "2026-12-29T17:00:00+08:00"
         }
@@ -338,7 +338,7 @@
       ],
       "pending_checks": [],
       "open_requests": [
-        "dev-lead-20261230T100211-a7k2"
+        "dev-lead-20261230T100211Z-a7k2"
       ],
       "agents": [
         {

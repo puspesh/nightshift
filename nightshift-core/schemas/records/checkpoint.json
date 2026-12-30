@@ -95,7 +95,7 @@
       "role": "dev-lead",
       "agent": "cmsg_01ExampleThreadId",
       "lead_number": 1,
-      "last_event": "dev-lead-20261230T142240-t6y3",
+      "last_event": "dev-lead-20261230T142240Z-t6y3",
       "opening": {
         "goal": "Ship the pricing toggle (G1)",
         "scope": "docs/plans/pricing-toggle, web/pricing",
@@ -110,8 +110,8 @@
       },
       "pointers": [
         "pricing-toggle/v2",
-        "dev-lead-20261230T100000-k3fq",
-        "dev-lead-20261230T100211-a7k2"
+        "dev-lead-20261230T100000Z-k3fq",
+        "dev-lead-20261230T100211Z-a7k2"
       ],
       "unresolved": []
     }

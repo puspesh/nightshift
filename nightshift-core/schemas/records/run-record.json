@@ -16,7 +16,7 @@
       "$ref": "common.json#/$defs/id"
     },
     "factory": {
-      "$ref": "common.json#/$defs/name"
+      "$ref": "common.json#/$defs/factory_name"
     },
     "area": {
       "$ref": "common.json#/$defs/name"
@@ -217,14 +217,14 @@
     {
       "skill": "0.1.0",
       "written_at": "2026-12-30T16:05:00+08:00",
-      "id": "dev-lead-20261230T100000-k3fq",
+      "id": "dev-lead-20261230T100000Z-k3fq",
       "factory": "development",
       "area": "main",
       "lead_number": 1,
       "policy_hash": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f",
       "trigger": {
         "kind": "request",
-        "intake": "orchestrator-20261230T095900-r5t6",
+        "intake": "orchestrator-20261230T095900Z-r5t6",
         "at": "2026-12-30T09:59:00+08:00"
       },
       "plan": "pricing-toggle/v2",
@@ -250,7 +250,7 @@
         "D2"
       ],
       "ledger_events": [
-        "dev-lead-20261230T142240-t6y3"
+        "dev-lead-20261230T142240Z-t6y3"
       ],
       "lessons": [],
       "other_model_calls": [],

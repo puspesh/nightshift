@@ -9,6 +9,30 @@
   "allOf": [
     {
       "$ref": "common.json#/$defs/base"
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "lead"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "lead_number",
+          "factory"
+        ]
+      },
+      "else": {
+        "required": [
+          "task",
+          "plan",
+          "done_when",
+          "touches",
+          "deadline"
+        ]
+      }
     }
   ],
   "properties": {
@@ -18,11 +42,20 @@
     "role": {
       "$ref": "common.json#/$defs/role"
     },
+    "agent_role": {
+      "$ref": "common.json#/$defs/role"
+    },
+    "kind": {
+      "$ref": "common.json#/$defs/role_kind"
+    },
     "task": {
       "$ref": "common.json#/$defs/task_id"
     },
     "plan": {
       "type": "string"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory"
     },
     "done_when": {
       "type": "string"
@@ -67,22 +100,22 @@
   },
   "required": [
     "role",
-    "task",
-    "plan",
-    "done_when",
-    "touches",
+    "agent_role",
+    "kind",
     "tools",
     "principles",
     "announcements",
-    "deadline",
     "report_to"
   ],
   "examples": [
     {
       "skill": "0.1.0",
       "written_at": "2026-12-30T11:09:00+08:00",
-      "id": "dev-lead-20261230T110900-b1c2",
-      "role": "coder-1",
+      "id": "dev-lead-20261230T110900Z-b1c2",
+      "role": "dev-lead",
+      "agent_role": "coder-1",
+      "kind": "worker",
+      "factory": "development",
       "task": "pricing-toggle/v2/T1",
       "plan": "docs/plans/pricing-toggle/",
       "done_when": "unit test passes",
@@ -100,6 +133,27 @@
       "announcements": [],
       "deadline": "2026-12-30T15:00:00+08:00",
       "report_to": "dev-lead"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T12:30:00+08:00",
+      "id": "orchestrator-20261230T123000Z-n4m5",
+      "role": "orchestrator",
+      "agent_role": "dev-lead",
+      "kind": "lead",
+      "factory": "development",
+      "lead_number": 2,
+      "tools": [
+        "code_host",
+        "task_store"
+      ],
+      "principles": [
+        "P1",
+        "P3",
+        "P6"
+      ],
+      "announcements": [],
+      "report_to": "orchestrator"
     }
   ]
 }

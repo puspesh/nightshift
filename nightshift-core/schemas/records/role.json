@@ -12,8 +12,11 @@
     }
   ],
   "properties": {
-    "role": {
+    "name": {
       "$ref": "common.json#/$defs/role"
+    },
+    "kind": {
+      "$ref": "common.json#/$defs/role_kind"
     },
     "extends": {
       "$ref": "common.json#/$defs/role"
@@ -59,7 +62,8 @@
     }
   },
   "required": [
-    "role",
+    "name",
+    "kind",
     "purpose",
     "inputs",
     "tools",
@@ -72,7 +76,8 @@
     {
       "skill": "0.1.0",
       "written_at": "2026-12-30T09:00:00+08:00",
-      "role": "dev-lead",
+      "name": "dev-lead",
+      "kind": "lead",
       "extends": "lead",
       "purpose": "Plans and runs development work in its area",
       "inputs": [

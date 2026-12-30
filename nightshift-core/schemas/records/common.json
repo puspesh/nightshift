@@ -5,8 +5,8 @@
   "$defs": {
     "id": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*-[0-9]{8}T[0-9]{6}-[a-z0-9]{4}$",
-      "description": "Record id: role, time to the second, four random characters, e.g. dev-lead-20261230T031207-k3fq. Made by ns.py; also the file name."
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*-[0-9]{8}T[0-9]{6}Z-[a-z0-9]{4}$",
+      "description": "Record id: the writer's role, the UTC time to the second with Z, four random characters, e.g. dev-lead-20261230T031207Z-k3fq. Made by ns.py; also the file name."
     },
     "timestamp": {
       "type": "string",
@@ -38,17 +38,33 @@
       "pattern": "^[a-z][a-z0-9_]*(-[a-z0-9_]+)*$",
       "description": "A factory, area, effect type, tool or check name."
     },
+    "factory_name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+      "description": "Factory name."
+    },
     "factory": {
       "anyOf": [
         {
-          "type": "string",
-          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+          "$ref": "#/$defs/factory_name",
           "description": "Factory name, or null for project-level records."
         },
         {
           "type": "null"
         }
       ]
+    },
+    "role_kind": {
+      "enum": [
+        "orchestrator",
+        "steward",
+        "validator",
+        "triage",
+        "lead",
+        "worker",
+        "reviewer"
+      ],
+      "description": "The generic role a named role is, whatever the factory calls it. Rules key on this, never on the role's name."
     },
     "short": {
       "type": "string",
@@ -68,8 +84,8 @@
     },
     "task_id": {
       "type": "string",
-      "minLength": 1,
-      "description": "Task id. Plan tasks are <slug>/v<N>/T<n>, splits add .<n> (e.g. pricing-toggle/v2/T3.1)."
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/v[0-9]+/T[0-9]+(\\.[0-9]+)*$",
+      "description": "Task id <slug>/v<N>/T<n>, splits add .<n> (e.g. pricing-toggle/v2/T3.1). The slug is lower-case letters, digits and single hyphens. In a file name each / becomes __."
     },
     "thread": {
       "type": "string",
@@ -192,7 +208,8 @@
           "type": "string"
         }
       },
-      "description": "Raw evidence of an effect or a result. At least one field."
+      "description": "Raw evidence of an effect or a result. At least one field.",
+      "minProperties": 1
     },
     "base": {
       "type": "object",
@@ -202,6 +219,14 @@
         },
         "written_at": {
           "$ref": "common.json#/$defs/timestamp"
+        },
+        "role": {
+          "$ref": "#/$defs/role",
+          "description": "The role that wrote the record (stamped by ns.py)."
+        },
+        "run": {
+          "$ref": "#/$defs/id",
+          "description": "The writer's run id, when it wrote the record during a run."
         }
       },
       "required": [

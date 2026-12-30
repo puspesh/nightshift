@@ -70,9 +70,7 @@
           "factory",
           "short",
           "since",
-          "unblocks",
-          "blocks_incident",
-          "held_by_freeze"
+          "unblocks"
         ],
         "allOf": [
           {
@@ -98,7 +96,7 @@
         "type": "object",
         "properties": {
           "factory": {
-            "$ref": "common.json#/$defs/name"
+            "$ref": "common.json#/$defs/factory_name"
           },
           "pr": {
             "type": "integer"
@@ -129,7 +127,7 @@
             "$ref": "common.json#/$defs/id"
           },
           "factory": {
-            "$ref": "common.json#/$defs/name"
+            "$ref": "common.json#/$defs/factory_name"
           },
           "next_check_at": {
             "$ref": "common.json#/$defs/timestamp"
@@ -151,7 +149,7 @@
             "$ref": "common.json#/$defs/id"
           },
           "factory": {
-            "$ref": "common.json#/$defs/name"
+            "$ref": "common.json#/$defs/factory_name"
           },
           "cap": {
             "$ref": "common.json#/$defs/name"
@@ -182,7 +180,7 @@
       "items": [
         {
           "number": "R-91",
-          "request": "dev-lead-20261230T100211-a7k2",
+          "request": "dev-lead-20261230T100211Z-a7k2",
           "kind": "approval",
           "for": "effect",
           "factory": "development",

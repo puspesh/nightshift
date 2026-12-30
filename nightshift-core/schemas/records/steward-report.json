@@ -107,7 +107,7 @@
     {
       "skill": "0.1.0",
       "written_at": "2026-12-31T07:02:00+08:00",
-      "id": "steward-20261231T070000-s9d8",
+      "id": "steward-20261231T070000Z-s9d8",
       "run_at": "2026-12-31T07:00:00+08:00",
       "checks": [
         {
@@ -125,7 +125,7 @@
           "check": "checkpoint_size",
           "what": "dev-lead checkpoint over 4 KB",
           "factory": "development",
-          "request": "steward-20261231T070130-f2g3"
+          "request": "steward-20261231T070130Z-f2g3"
         }
       ],
       "proposals": [],

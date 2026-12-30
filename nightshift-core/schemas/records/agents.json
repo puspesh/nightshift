@@ -20,6 +20,9 @@
           "role": {
             "$ref": "common.json#/$defs/role"
           },
+          "kind": {
+            "$ref": "common.json#/$defs/role_kind"
+          },
           "factory": {
             "$ref": "common.json#/$defs/factory"
           },
@@ -58,6 +61,7 @@
         },
         "required": [
           "role",
+          "kind",
           "factory",
           "thread",
           "model",
@@ -69,8 +73,8 @@
           {
             "if": {
               "properties": {
-                "role": {
-                  "pattern": "lead$"
+                "kind": {
+                  "const": "lead"
                 }
               }
             },
@@ -94,6 +98,7 @@
       "agents": [
         {
           "role": "dev-lead",
+          "kind": "lead",
           "factory": "development",
           "area": "main",
           "thread": "cmsg_01ExampleThreadId",
@@ -105,6 +110,7 @@
         },
         {
           "role": "steward",
+          "kind": "steward",
           "factory": null,
           "thread": "cmsg_01ExampleStewardId",
           "model": "sonnet",

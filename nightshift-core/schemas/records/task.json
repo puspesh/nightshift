@@ -19,7 +19,7 @@
       "type": "string"
     },
     "factory": {
-      "$ref": "common.json#/$defs/name"
+      "$ref": "common.json#/$defs/factory_name"
     },
     "plan_task": {
       "$ref": "common.json#/$defs/task_id"
@@ -58,7 +58,7 @@
         "type": "object",
         "properties": {
           "factory": {
-            "$ref": "common.json#/$defs/name"
+            "$ref": "common.json#/$defs/factory_name"
           },
           "task": {
             "$ref": "common.json#/$defs/task_id"

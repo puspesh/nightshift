@@ -90,7 +90,7 @@
         "approval"
       ]
     },
-    "from": {
+    "role": {
       "$ref": "common.json#/$defs/role"
     },
     "factory": {
@@ -208,7 +208,7 @@
   "required": [
     "id",
     "kind",
-    "from",
+    "role",
     "factory",
     "short",
     "why",
@@ -221,10 +221,10 @@
     {
       "skill": "0.1.0",
       "written_at": "2026-12-30T10:02:11+08:00",
-      "id": "dev-lead-20261230T100211-a7k2",
+      "id": "dev-lead-20261230T100211Z-a7k2",
       "short": "Approve env var for flags",
       "kind": "approval",
-      "from": "dev-lead",
+      "role": "dev-lead",
       "factory": "development",
       "topic": "flag-env-var",
       "what": "Set FLAGS_URL on production",

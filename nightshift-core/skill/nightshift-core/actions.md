@@ -13,7 +13,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 | decide | the plan's `decisions.md` (`templates/plan/decisions.md`) | none: the lead edits its plan's decisions file | anyone, within its authority |
 | hand off | `templates/records/intake.md`, kind `hand-off` | `record write intake`, `ledger append hand-off` | leads, through the orchestrator |
 | act | `templates/records/ledger-event.md` (effect steps) | `effect intent`, `effect done`, `effect check` | the executor the registry names |
-| announce | none in the core | `announce` (exit 9 in the core) | anyone may ask; only the orchestrator sends |
+| announce | `templates/records/announcement.md`, `templates/records/ack.md` | `announce send`, `announce list`, `announce ack` | anyone may ask; only the orchestrator sends; every agent acks |
 
 ## Who can reach whom
 
@@ -93,7 +93,10 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 - **Not for** lasting rules, loosening anything, changing goals, or anything longer than 30 days.
 - **Must contain** the audience (everyone, one factory or one role), the text, why, urgent or normal, and an expiry at most 30 days away.
 - **Who** anyone may ask for one, with a request of kind `ask-orchestrator`; only the orchestrator sends it. It may inform, or tighten for a while within what the orchestrator may already do. A freeze never blocks an incident rollback unless it names it.
-- **In the core, sending is not enabled** (`ns.py announce` exits 9; stage 2 adds the record, acks and resends). The orchestrator answers such a request "announcements are not enabled in this version". If the need is a real restriction, it raises it with the owner as a `question`, or as a change through `/factory`.
+- **Sending.** The orchestrator checks the ask against the rules above, then runs `announce send`. The record and the `sent` event are written before anyone is messaged. For an urgent one it messages at once every thread the result lists under `threads` (a role whose thread is `coordinator` is reached by that route). A normal one is read at each agent's next run. A freeze is `--holds` with the exact effect types, and holds only those. To continue one past its expiry, send a new one with `--renews`; a chain renewed three or more times is reported by the steward, not refused. `announce end --source` lifts one early, citing what ends it (the owner's message, or the effect that lifts a freeze).
+- **Reading.** Every agent, at the start of every run, runs `announce list` and then `announce ack` for each one it hasn't acked, urgent or normal. The ack is one file per thread, so a new thread in a role acks again. A role name has one live agent at a time in `status/agents.json`; two agents doing the same job use distinct role names, such as `coder-2` and `coder-3`. Announcements tighten what the agent does for as long as they are active; they never loosen a rule.
+- **Resending and flagging.** Only urgent ones. Each wake, the orchestrator runs `announce due`. For each item under `resend` (15 minutes after sending, still unacked) it messages that thread again, then runs `announce resent` once for the announcement. Each item under `flags` (15 minutes after the resend, still unacked) is an agent that may be stuck. The orchestrator records the flag on its checkpoint and shows it with the role and the announcement id until the ack comes or the announcement ends. A flag alone never starts a replacement: that follows only the reasons in replacement.md.
+- **Subagents.** A subagent reads no announcements itself. Its parent (a lead, worker or reviewer) puts the active ones that matter to its work into the subagent's prompt. If an urgent one arrives while a subagent runs, the parent applies it when the subagent returns and drops any part of the result that the announcement makes wrong.
 
 ## Answers
 

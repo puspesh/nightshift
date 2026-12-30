@@ -35,6 +35,7 @@
           "create_branch",
           "open_pr",
           "pr_state",
+          "close_pr",
           "merge",
           "find_merge",
           "commit_log",

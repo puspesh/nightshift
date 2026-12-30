@@ -142,3 +142,34 @@ def test_bad_arguments_exit_2(project, capsys):
     assert ns.main(["--root", str(project), "--role", "steward", "audit", "build", "extra"]) == 2
     capsys.readouterr()
     assert ns.main(["--root", str(project), "--role", "steward", "audit"]) == 2
+
+
+ID = r"[a-z][a-z0-9-]*-\d{8}T\d{6}Z-[a-z0-9]{4}"
+
+
+def test_every_readable_ledger_event_is_in_the_file(project, capsys):
+    """Events no run record cites: the orchestrator's approval and a reviewer's check for dev, a factory
+    with no folder, a project event. Each appears once in a section, with what it cites."""
+    import re
+    event(project, "orchestrator-20261230T083000Z-ap02", "approval", "2026-12-30T08:30:00Z", "dev",
+          request="dev-lead-20261230T082000Z-rq02", hash="c" * 64)
+    event(project, "code-reviewer-20261230T082000Z-ck01", "check", "2026-12-30T08:20:00Z", "dev",
+          effect_id="dev-lead-20261230T081000Z-in01", result="verified")
+    event(project, "gone-lead-20261227T100000Z-ev01", "intent", "2026-12-27T10:00:00Z", "gone",
+          effect_type="publish_post", effect_id="gone-lead-20261227T100000Z-ev01", approval="orchestrator-20261227T090000Z-ap09")
+    code, out = audit(project, capsys)
+    assert code == 0, out
+    text = (project / "AUDIT.md").read_text()
+    ledger_ids = {p.stem for p in (project / "ledger").glob("*/*.md")}
+    listed = [m for line in text.splitlines() if line.startswith("- `") or line.startswith("- run ")
+              or line.startswith("  - events: ") for m in re.findall(r"`(" + ID + r")` \(", line)]
+    assert set(listed) == ledger_ids and len(listed) == len(ledger_ids)  # each once, none left out
+    dev = section(text, "dev")
+    outside = dev.split("Events outside a run record:", 1)[1]
+    assert outside.index("orchestrator-20261230T083000Z-ap02") < outside.index("code-reviewer-20261230T082000Z-ck01")
+    assert "- `code-reviewer-20261230T082000Z-ck01` (check): effects `dev-lead-20261230T081000Z-in01`" in outside
+    assert "- `orchestrator-20261230T080000Z-ap01`" not in outside  # cited by a run: listed there only
+    gone = section(text, "gone (no folder in factories/ or archive/)")
+    assert ("- `gone-lead-20261227T100000Z-ev01` (intent): approvals `orchestrator-20261227T090000Z-ap09`; "
+            "effects `gone-lead-20261227T100000Z-ev01`") in gone
+    assert out["runs"] == 3

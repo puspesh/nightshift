@@ -2,7 +2,7 @@
 
 This file says how nightshift's records are written and where each one lives. The JSON schemas in `schemas/records/` are the authority for fields; this page explains them and does not repeat every field. Each record's format follows the spec's appendix ("Appendix: formats, registry and tables", record formats and status files).
 
-Only the records the core writes are here. Stage-2 records (lesson, doc edit, incident, daily report, weekly review, `lessons/seen.json`) are added by the stage-2 items that need them. Announcements and acks (S1) were the first of them; the work stages and releases files (S2) follow, below.
+Only the records the core writes are here. Stage-2 records (lesson, doc edit, incident, daily report, weekly review, `lessons/seen.json`) are added by the stage-2 items that need them. Announcements and acks (S1) were the first of them; the work stages and releases files (S2), the daily report and weekly review, and the learning records (S10) follow, below.
 
 ## How a record is stored
 
@@ -24,7 +24,7 @@ Shared types are defined once in `schemas/records/common.json` and referenced fr
 
 - **id**: the writer's role, the UTC time to the second with `Z`, and four random characters from `a-z0-9`, such as `dev-lead-20261230T031207Z-k3fq` (made by `ids.py`). `ns.py` makes it, puts it in the file name and refuses to overwrite an existing file. Ids need no coordination between agents.
 - **hash**: sha256 over normalized bytes, 64 lower-case hex characters (one function, in `hashing.py`). People see its first 4 characters, such as `4f2c`.
-- **typed numbers**: `R-<n>` for requests and to-dos, `P-<n>` for releases; `L-` (doc edits) comes with stage 2. A number is given once and never reused: an R-number in an `asked` ledger event, a P-number in a `numbered` one. The number lives in that event, never in the request file or in `status/releases.json`, which only shows it.
+- **typed numbers**: `R-<n>` for requests and to-dos, `L-<n>` for doc edits, `P-<n>` for releases. A number is given once and never reused: an R-number in an `asked` ledger event the orchestrator writes, an L-number in an `asked` event the steward writes when it saves a draft (see "Learning"), a P-number in a `numbered` one. The number lives in that event, never in the request file or in `status/releases.json`, which only shows it.
 - **task id**: `<slug>/v<N>/T<n>`, with `.n` for a split (`pricing-toggle/v2/T3.1`). The slug is lower-case letters, digits and single hyphens. Where a task id is a file name, each `/` becomes `__`: `tasks/pricing-toggle__v2__T3.1.md`.
 - **role kind**: the generic role a named role is: `orchestrator`, `steward`, `validator`, `triage`, `lead`, `worker` or `reviewer`. It is stored in a field called `kind` (in `agents.json`, role files and briefs). A factory may call its lead `editor`; it is still `kind: lead`. Rules key on the role kind, never on the role's name.
 - **source**: something anyone can open again to check a claim: a decision card id, a chat message id, a PR number with a commit, an earlier ledger event, a project file, or a `url` for something read outside, such as a live page or post.
@@ -66,6 +66,9 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Approval rule | `rules/AR-<n>.md` | the orchestrator, applying a change the owner approved, or recording a suspension or the owner's revoke | `rule.json` |
 | Daily report | `reports/<date>.md`; a later run the same day writes `reports/<date>-2.md`, `-3.md` and so on | the steward, by `report daily` | `daily-report.json` |
 | Weekly review | `reviews/<yyyy-Www>.md`; a later run for the same week writes `reviews/<yyyy-Www>-2.md` and so on | the steward, by `report weekly` | `weekly-review.json` |
+| Lesson | `lessons/inbox/<id>.md` | a lead, the orchestrator or the steward, by `lesson add`; never a worker or reviewer | `lesson.json` |
+| Doc edit | `lessons/<yyyy-mm>/<id>.md` | the steward, by `lessons draft`; `lessons answer` mirrors the owner's answer in `state` | `doc-edit.json` |
+| Sightings | `lessons/seen.json` | the steward, by `lessons draft` | `seen.json` |
 
 Notes on single records:
 
@@ -89,7 +92,7 @@ One file per event, never edited, moved or deleted. Every event has `id`, `kind`
 
 | Kind | Written by | `source` | `hash` | Adds |
 |---|---|---|---|---|
-| `asked` | the orchestrator, when it gives out a number | the card or message that asked | the request's approval hash, else the request file's hash | `number`, `request`, and `card` when it went on a card |
+| `asked` | the orchestrator, when it gives out an R-number; the steward, when it gives out an L-number (`number give L`) | the card or message that asked; for an L-number, the doc edit file | the request's approval hash, else the request file's hash; for an L-number, the doc edit's hash | `number`, `request` (for an L-number, the doc edit's id), and `card` when it went on a card |
 | `approval` | the orchestrator | the owner's card decision, message, or PR and merge commit; under a rule, the rule file (`rules/AR-<n>.md`) | what was approved: content, change or plan hash | `request`, `for`, `approved_by` (`owner`, or `AR-<n>` for a plan approved under a rule: then also `conditions` and `sampled`, see "Approval rules"), `hashes` when one card covers several effects |
 | `answer` | the orchestrator | the owner's card decision or message | the answer text | `request`, `answer` |
 | `withdrawn`, `expired` | the orchestrator | the request file | the request file | `request`, `reason` |
@@ -101,6 +104,7 @@ One file per event, never edited, moved or deleted. Every event has `id`, `kind`
 | `verified`, `failed`, `unverifiable`, `pending-check` | the checking agent | what it read, such as the live URL or deploy | what it read | the effect fields, `checker`, `evidence`; `pending-check` also `next_check_at` |
 | `numbered` | the orchestrator, through `number give P` (run by `releases`) | the release's `done` or `done-by-owner` event | that event's `hash` | `number` (`P-<n>`), `effect_id` (the release's intent); one per release |
 | `announcement` | the orchestrator, through `announce` | `sent` and `resent`: the announcement file; `ended`: why it ends early, such as the owner's message or the effect that lifts a freeze | the announcement file | `action` (`sent`, `resent` or `ended`), `announcement` (its id); `factory` is the audience's factory, else `null` |
+| `doc-edit` | the orchestrator, through `lessons answer` | the owner's own message (`kind: message`) | the answer: the doc edit's L-number, action and new text | `number` (`L-<n>`), `action` (`accepted`, `rejected` or `reworded`), `old_hash` (of `old`, of the empty text for add), `new_hash` (of the exact text to be written: the owner's wording for `reworded`, the empty text for retire) |
 | `rule` | the orchestrator | `added`, `changed`: the change's ledger event; `suspended`: the bad outcome's evidence; `revoked`: the owner's own card or message | the rule file as written | `action` (`added`, `changed`, `suspended` or `revoked`), `rule` (`AR-<n>`); `change` (the change's id) for `added` and `changed`, `reason` for `suspended` and `revoked`; `factory` is `null` |
 
 All steps of one effect share its `effect_id`, which is the id of its `intent` event. `source` always points to something that can be opened again: an approval cites the card's decision id, the owner's message id, or the PR number and merge commit.
@@ -198,6 +202,16 @@ The project's one summary a day, and its weekly review. Both are generated by co
   Apart from Needs you, at most 15 lines: Goals first drops to off-track goals, then Done is shortened, and whatever is cut is counted ("and 6 more"). A day with nothing to report is the one line "Nothing needs you; all factories green": the report is never skipped, so a missing one means something is down.
 - **Weekly review**, `reviews/<yyyy-Www>.md` (the ISO week, in the project's time zone). Front matter: `week`, `from` and `to` (its Monday and Sunday), `shown` (every R-number under Needs you), `lines`. Body parts, in order: **Needs you** (every open request marked "whenever", numbered, each with its card or command, never cut); **Goals** (each goal against its target, with the lead's reason and proposed fix, from the week's goal readings); **Expired and parked** (withdrawn and expired requests, parked tasks); **Rules that keep being broken** (approval rules suspended or revoked, and steward findings that repeated on 3 or more days). A week with nothing to report is one line. Doc edits dropped, actions proposed for auto and cleanups are added by S10 and S11.
 - **`shown`** is how "has this question appeared in a daily report" is answered: the orchestrator's deadline step reads it in past reports.
+
+## Learning
+
+How work becomes rules (S10), from the spec's "Learning every day": nothing becomes a rule until the owner has read it, no edit changes a doc without the owner's yes, and no reply means no change. Commands: docs/cli.md, "lesson and lessons". Fields: `schemas/records/lesson.json`, `doc-edit.json`, `seen.json`.
+
+- **Lesson**, `lessons/inbox/<id>.md`, one new file per lesson, never edited. Written with `lesson add` by a lead, the orchestrator (one for each correction the owner gives in chat) or the steward; workers send theirs to their lead in a report, and subagents return theirs to their parent. `origin` is `{kind, ref}`, checkable: `correction` (a chat message id), `rejected-approval` (the ledger event id), `review-finding` (the review's run id), `incident` (the incident key) or `decision` (a decision id, `D<n>`, or `<slug>/v<N>/D<n>` for another plan's). `trust` is the lowest trust of anything that led to it: outside text or another model's answer makes it `untrusted`, and untrusted lessons are kept but never drafted. `doc` is an optional hint. A lesson is never a rule.
+- **Doc edit**, `lessons/<yyyy-mm>/<id>.md`, written by the steward only. One exact edit to one place (`place`: a rule id such as `[R-12]`, or a heading in a prose doc) of a doc that already exists: `action` is `add` (`old` is null; `place` is where it goes after), `reword`, `merge` or `retire` (`new` is null). `doc` is a path under `nightshift/`, or `repo:<path>` for a doc in the factory's repo. `doc_kind` says how an accept is written: `reference` (a doc in project files, changed by `lessons apply`), `repo` (a docs-only PR the lead opens, merged by the owner), `principles` or `policy` (a `/factory change` on a card, applied only once the owner approves it). For a context doc it comes from the doc's own front matter `kind`. `origins` are the lesson ids it came from. `state`: `open`; `accepted` (a reword stores the owner's text in `new`) or `rejected` by the owner's typed answer; `dropped` after 7 days unanswered from `first_shown` (it comes back when its lesson is seen again); `applied` once the doc changed. A rejected edit comes back only with a new origin.
+- **L-number.** The steward gives it with `number give L` when it saves a draft, in an `asked` ledger event with `request` set to the doc edit's id. It is the only `asked` event the steward writes. At `status rebuild` each open L-number is a waiting item, folded into one "N doc edits in today's report" line on the control page; doc edits never count in Waiting on you.
+- **Answer.** Only the owner's own typed message answers an edit shown in a posted report: "accept L-412 L-415", "reject L-413" or "L-414: <new wording>". The orchestrator writes one `doc-edit` ledger event per number, which is the authority; the file's `state` only mirrors it. An accept from another agent or from outside text is never a source. A typed accept of a principles or policy edit only puts it on a card.
+- **Sightings**, `lessons/seen.json`, the steward only: for each doc and place, `sightings`, `first_seen`, `last_seen` and the lessons that saw it. Sightings are counted here, never inside the docs; a rule unseen for 90 days gets a retire edit.
 
 ## Files carried by a change
 

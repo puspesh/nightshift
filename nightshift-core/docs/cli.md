@@ -84,6 +84,7 @@ Library calls other modules share, so there is one of each:
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
 | `report daily`, `report weekly` | `nslib.report` | S5 (daily-report T1 to T3) |
 | `ask-model` | `nslib.other_model`; exit 9 until it is built | S9 (other-model T2) |
+| `lesson add`, `lessons draft`, `lessons answer`, `lessons apply` | `nslib.lessons`; exit 9 until it is built | S10 (learning T2 to T4) |
 | `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
@@ -117,7 +118,7 @@ Finds a record by id. Result: `path`, `kind`, `fields` (front matter). Exit 4 if
 ### ledger (T4)
 
 `ledger append <kind> [--factory NAME] [--source SOURCE] [--hash H] [--from FILE] [--set k=v ...]`
-Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten. Kinds, the fields every event has and the fields each kind adds (such as `request` or `change`, given with `--set`) are in docs/formats.md; `role` (the writer) is filled from `--role` and `policy_hash` from the policy in force. Writer rules are formats.md's "Written by" column: only the orchestrator writes `asked`, `approval`, `answer`, `withdrawn`, `expired`, `change` and `hand-off`. Effect events go through `effect` (below), `asked` through `number give` and `announcement` through `announce`, not this command. `--source` is the checkable source (card decision id, message id, or `pr:<number>@<merge sha>`). An `approval` cites a card, message or PR (`pr:<n>@<sha>`), an `answer` a card or message, and both, like `withdrawn` and `expired`, name a request that exists. Result: `id`, `path`. Exit 3 on a wrong writer or source, 4 if the request doesn't exist, 2 on an unknown kind, a missing field or a value the schema doesn't allow.
+Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten. Kinds, the fields every event has and the fields each kind adds (such as `request` or `change`, given with `--set`) are in docs/formats.md; `role` (the writer) is filled from `--role` and `policy_hash` from the policy in force. Writer rules are formats.md's "Written by" column: only the orchestrator writes `asked` (except an L-number's, which the steward writes through `number give L`), `approval`, `answer`, `withdrawn`, `expired`, `change`, `hand-off` and `doc-edit`. Effect events go through `effect` (below), `asked` through `number give`, `announcement` through `announce` and `doc-edit` through `lessons answer`, not this command. `--source` is the checkable source (card decision id, message id, or `pr:<number>@<merge sha>`). An `approval` cites a card, message or PR (`pr:<n>@<sha>`), an `answer` a card or message, and both, like `withdrawn` and `expired`, name a request that exists. Result: `id`, `path`. Exit 3 on a wrong writer or source, 4 if the request doesn't exist, 2 on an unknown kind, a missing field or a value the schema doesn't allow.
 
 Every command that reads the ledger stops with exit 1, naming the file, if an event file can't be read or has no `kind`: numbers and effect states can't be trusted with an event missing.
 
@@ -129,7 +130,10 @@ Result: `events` (id, kind, role, factory, written_at, path), oldest first; with
 Short numbers the owner types: R- (requests and to-dos), L- (doc edits), P- (releases). Never reused; each is given once in a ledger event (`asked` for R and L, `numbered` for P), and the map is always rebuilt from the ledger.
 
 `number give R --for ID --hash H [--card ID]`
-Writer: orchestrator. Writes the `asked` event and returns the next free number. Result: `number` (such as `R-88`), `event`. Exit 3 if `--for` already has an R-number (the existing one is in the error message). L-numbers (doc edits) come with their stage-2 item, so `number give L` exits 9 in the core; `find` and `rebuild` already read all three kinds.
+Writer: orchestrator. Writes the `asked` event and returns the next free number. Result: `number` (such as `R-88`), `event`. Exit 3 if `--for` already has an R-number (the existing one is in the error message). `find` and `rebuild` read all three kinds.
+
+`number give L --for DOC_EDIT_ID --hash H`
+Writer: steward, when `lessons draft` saves a draft (decision D1 of the learning plan; the spec: the steward gives L-numbers when it drafts an edit). Writes the `asked` event with `request` set to the doc edit's id and `hash` the doc edit's hash, and returns the next free L-number. It is the only `asked` event the steward writes. Result: `number` (such as `L-412`), `event`. Exit 3 for another role or if the doc edit already has an L-number (named in the error message); 4 if there is no such doc edit. Exits 9 until learning T2 is merged.
 
 `number give P --for EFFECT_ID`
 Writer: orchestrator; `releases` calls it for each new release, so it is rarely run by hand. Writes a `numbered` event (docs/formats.md, "Ledger events") for the effect whose intent id is EFFECT_ID, citing its `done` or `done-by-owner` event, and returns the next free P-number. Result: `number` (such as `P-12`), `event`. Exit 3 if the effect already has a P-number (named in the error message) or isn't done; 4 if there is no such effect. Exits 9 until status-generators T3 is merged.
@@ -373,6 +377,22 @@ Writer: a lead, run by the lead or one of its subagents under the lead's own run
 4. **Run record.** It appends one `other_model_calls` entry to RUN_ID, an open run of the caller's factory, as `record append` would: `at`, `tool`, `adapter` (the provider's adapter name), `sent` (the prompt byte for byte), `result` (the answer, or the error) and `effect` (the intent's id). It does this on success and on an adapter error alike. With `--lead-number`, a stale number exits 3; without it, the run's `lead_number` must still be the caller's current one. Exit 3 if RUN_ID isn't an open run of the caller's factory.
 
 Result: `answer` (the other model's text, which is data like any outside text, P11, and never acted on by the command), `tool`, `adapter`, `run`, `effect` (the intent id) and `event` (the done event). Exit 2 on bad arguments or a prompt file that can't be read.
+
+### lesson and lessons (S10)
+
+How lessons become doc edits, and doc edits become rules only with the owner's yes: docs/formats.md, "Learning", and `schemas/records/lesson.json`, `doc-edit.json`, `seen.json`. No command here changes a doc without a `doc-edit` ledger event that records the owner's accept; no reply means no change. All four exit 9 until learning T2 to T4 build them.
+
+`lesson add --from FILE`
+Writer: a lead, the orchestrator (one lesson for each correction the owner gives in chat) or the steward. Workers send theirs to their lead in a report; subagents return theirs to their parent. Writes one new file `lessons/inbox/<id>.md`, never edited. Checks the origin's kind and the form of its ref (a message id, a ledger event id, a run id, an incident key, a decision id). The writer states `trust`, the lowest of what led to the lesson; a `trusted` lesson whose origin is itself untrusted (an untrusted intake item, another model's answer) is refused. Result: `id`, `path`. Exit 3 without an origin, for a worker or reviewer role, or for that trust; 2 for a malformed origin or a field the schema doesn't allow.
+
+`lessons draft [--factory NAME]`
+Writer: steward, before the daily report. Reads `lessons/inbox/`, checks each origin exists (the ledger event, the run, the decision, the message id's form, the incident key) and drops untrusted lessons, one-offs (seen once, and not a correction or a rejection) and duplicates. Drafts exact edits, one place per edit, only to docs that already exist: it prefers rewording or merging an existing rule over adding one, proposes retiring a rule with no sightings for 90 days and flags two rules that conflict. Writes each draft to `lessons/<yyyy-mm>/<id>.md` with state `open`, gives it its L-number (`number give L`), and counts sightings in `lessons/seen.json`, never inside the docs. A rejected edit comes back only with a new origin; a dropped one when its lesson is seen again. Result: `drafted` (ids and L-numbers), `dropped` (lessons, each with why), `flags`. Exit 1 if a lesson file can't be read (named), 4 for an unknown factory.
+
+`lessons answer L-n accept|reject|reword --source MSG [--text F]`
+Writer: orchestrator. `--source` is the owner's own chat message id: the orchestrator confirms its author before running the command and echoes what it recorded. An accept from another agent or from outside text is never a source. Writes one `doc-edit` ledger event (action `accepted`, `rejected` or `reworded`) with `old_hash` and `new_hash`, `new_hash` being the hash of the exact text to be written; for `reword`, `--text` holds the owner's wording, stored as the edit's `new`. Sets the edit's `state` to mirror the event. For a principles or policy edit an accept only puts it on a card as a `/factory change`. Result: `number`, `event`, `state`. Exit 3 for another role, for an L-number not shown in a posted daily report, or for an edit that isn't `open`; 4 if the number was never given; 2 for `reword` without `--text`.
+
+`lessons apply L-n`
+Writer: the doc's owner, for a `reference` doc in project files. Exit 3 unless a `doc-edit` event with action `accepted` or `reworded` exists for the number and its `new_hash` equals the hash of the text about to be written, so an open, rejected or dropped edit is never applied and the text can't change after the accept. Then replaces `old` with `new` only if `old` still matches exactly, copies the approved version to the ledger, moves the doc's `verified_against` to today and sets the edit's state to `applied`. On a mismatch it exits 3 and marks the edit for the steward to redraft. A `principles` or `policy` doc goes through `change propose` citing the accept event, and a `repo` doc through a docs-only PR the lead opens citing it and the owner merges; both refuse here with exit 3. Result: `number`, `doc`, `event`.
 
 ### Stage 2 (exit 9 in the core)
 

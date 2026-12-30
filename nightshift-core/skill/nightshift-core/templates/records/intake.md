@@ -8,7 +8,7 @@ role: null  # stamped by ns.py from --role
 run: null
 kind: null  # required; request | event | hand-off | proposal
 intake_kind: null  # the receiving factory's intake kind it matched
-source: null  # required; {kind: ..., id: ...}, or {kind: pr, pr: ..., commit: ...}
+source: null  # required; {kind: ..., id: ...}, {kind: pr, pr: ..., commit: ...} or {kind: url, url: ...}
 trust: null  # required; trusted | untrusted (a hand-off takes the lowest trust behind it)
 severity: null  # required if kind is event; urgent | normal | low
 incident_key: null  # required if kind is event

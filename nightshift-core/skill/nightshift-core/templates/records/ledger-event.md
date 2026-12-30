@@ -8,7 +8,7 @@ kind: null  # required; approval | asked | answer | change | hand-off | withdraw
 role: null  # required; stamped by ns.py from --role: the writer
 run: null
 factory: null  # required; factory name, or null for project-level
-source: null  # required; {kind: ..., id: ...}, or {kind: pr, pr: ..., commit: ...}
+source: null  # required; {kind: ..., id: ...}, {kind: pr, pr: ..., commit: ...} or {kind: url, url: ...}
 hash: null  # required; what this kind hashes (formats.md)
 policy_hash: null  # required; filled by ns.py from the policy in force
 short: null

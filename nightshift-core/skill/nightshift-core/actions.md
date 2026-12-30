@@ -9,7 +9,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 | ask the orchestrator | `templates/records/request.md`, kind `ask-orchestrator` | `record write request` | anyone |
 | ask the owner | `templates/records/request.md`, kind `question`, `todo` or `fyi` | `record write request`; the orchestrator gives the number with `number give R` | only the orchestrator asks |
 | request approval | `templates/records/request.md`, kind `approval` | `record write request`; then `number give R` | leads and the orchestrator |
-| report | `templates/records/run-record.md`, `templates/records/status.md`, the task store | `record write run-record`, `tasks update` | anyone, to the role above it |
+| report | `templates/records/run-record.md`, `templates/records/status.json`, the task store | `record write run-record`, `record append run-record`, `status write`, `tasks update` | anyone, to the role above it |
 | decide | the plan's `decisions.md` (`templates/plan/decisions.md`) | none: the lead edits its plan's decisions file | anyone, within its authority |
 | hand off | `templates/records/intake.md`, kind `hand-off` | `record write intake`, `ledger append hand-off` | leads, through the orchestrator |
 | act | `templates/records/ledger-event.md` (effect steps) | `effect intent`, `effect done`, `effect check` | the executor the registry names |
@@ -45,7 +45,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 ### request approval
 
 - **Use it** when a plan, an effect, a config change or a setup step needs the owner's approval.
-- **Not for** questions; anything an action listed as `auto` already covers; plans whose home approves them by merging (the merge is the approval, see "When the owner does the step").
+- **Not for** questions; anything an action listed as `auto` already covers; plans whose plan home is approved by the owner's own step (see "When the owner does the step").
 - **Must contain** what is approved, `for` (`merge`, `plan`, `change`, `effect` or `setup`), the exact `hash` (or `hashes`, one per effect, all from one plan version), evidence, the effect type for an effect, undo, and `expires_at`.
 - **Who** leads and the orchestrator. A worker asks its lead, which decides whether to request it.
 - **Recorded in** `requests/<id>.md`, then the `asked` event, then an `approval` event that cites the owner's card decision or message (or `withdrawn` or `expired`). An approval covers that hash only: a changed artifact needs a new request (P3).
@@ -56,7 +56,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 - **Not for** chatter with no change in state.
 - **Must contain** the state, the task ids, the result or evidence, and any decisions taken. A blocked report names the request id or the tool error it waits on.
 - **Who** anyone, to the role above it: a worker or reviewer to its lead, a lead to the orchestrator, a subagent in its result.
-- **Recorded in** the lead's run record (`record write run-record`, lists only grow), its `status.json`, and the task store (`tasks update`). A worker's report is a message to its lead; the lead records it. Only done and blocked need a message; progress shows in the files.
+- **Recorded in** the lead's run record, its `status.json`, and the task store (`tasks update`). The run record is created once with `record write run-record` and grows with `record append run-record <id>` (its lists only grow). The lead writes `status.json` with `status write --factory NAME`, or by hand from `templates/records/status.json` when the script can't run. A worker's report is a message to its lead; the lead records it. Only done and blocked need a message; progress shows in the files.
 
 ### decide
 
@@ -105,29 +105,29 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 
 - **While waiting**, the asker marks the tasks the request blocks as blocked (`tasks update <id> --blocked <request id>`), sets a reminder for the deadline, and goes on with every task that doesn't depend on the answer. It never guesses on a product question, and never acts on an approval that hasn't come. Time spent waiting on the owner doesn't count against a run's deadline.
 - **At the deadline**, a question with a safe, reversible default goes ahead on that default, and the asker records a decision that says so. This is allowed only if the question has already reached the owner once in a batch (see "Batching"), or was sent as `now`; otherwise the deadline moves to just after the next batch. A question without a safe default stays blocked.
-- **Expiry.** An approval request expires after `request_expiry` (`nightshift.yaml`, default 7 days), or at its plan's deadline if sooner. A todo expires at its `useful_until`. The orchestrator then withdraws any card, writes an `expired` ledger event, and the lead closes the run as `expired` and leaves the task blocked with the reason `expired <request id>`, so it doesn't restart by itself. When a merge request expires, the lead turns its PR back into a draft, so a late merge can't happen by accident. An answer that arrives after expiry starts a fresh request with the current hash.
-- **Nothing is ever approved by silence.** No deadline, default or expiry turns into an approval. Only an `approval` event that cites the owner's own card decision, message or merge approves anything.
+- **Expiry.** An approval request expires after `request_expiry` (`nightshift.yaml`, default 7 days), or at its plan's deadline if sooner. A todo expires at its `useful_until`. The orchestrator then withdraws any card, writes an `expired` ledger event, and the lead closes the run as `expired` and leaves the task blocked with the reason `expired <request id>`, so it doesn't restart by itself. When a request whose approval is the owner's own step (it carries `for`) expires, the lead takes the waiting artifact back out of the owner's reach, as its type's role file says, so a late step can't happen by accident. An answer that arrives after expiry starts a fresh request with the current hash.
+- **Nothing is ever approved by silence.** No deadline, default or expiry turns into an approval. Only an `approval` event that cites the owner's own card decision, message or step approves anything.
 
 ## Keeping the owner's load low
 
 - **Urgency.** `now` is only for incidents, money, security, or a deadline within hours; it goes to the owner at once as a chat message. The orchestrator checks every `now` against that list and lowers it if it doesn't fit. `today` and `whenever` wait for the next batch.
 - **Batching.** Until the daily report exists (stage 2), the orchestrator sends `today` items as one message at its first wake after the steward's daily run, with `whenever` items listed last under "no rush". One approval card may cover a list of effects from one plan version, each with its own hash.
 - **Duplicates.** A new request with the same `factory` and `topic` as an open one joins it: the orchestrator writes a `withdrawn` event for the new one with the reason `joins <open request id>`, and sends the answer to both askers. To-dos and notices about one incident join into one.
-- **Caps.** Each factory has `asks_per_day` (questions it may send up a day) and `approvals_waiting_max` (approvals open at once), from its effective rules (`docs/config.md`). Past a cap, the orchestrator holds the rest as queued in `status/waiting.json` and says so. PRs waiting for the owner's merge count as approvals waiting. Other to-dos, notices and incidents don't count.
+- **Caps.** Each factory has `asks_per_day` (questions it may send up a day) and `approvals_waiting_max` (approvals open at once), from its effective rules (`docs/config.md`). Past a cap, the orchestrator holds the rest as queued in `status/waiting.json` and says so. A to-do that carries `for` (doing it is the approval) counts as an approval waiting. Other to-dos, notices and incidents don't count.
 - **When a factory is at `approvals_waiting_max`**, its lead starts no new plan that ends in an approval, and its scheduled runs skip and say so. Work that needs no approval carries on.
 
 ## When the owner does the step
 
-Some steps only the owner takes: a merge whose merge is the approval, a sign-in, a post by hand. They are filed as a request of kind `todo`, with `what`, `useful_until`, and `for` when the step is also an approval (`merge` for a PR). The owner replies with its R-number or presses the card; for a merge, the merge itself is the reply.
+Some steps only the owner takes: a step that is itself the approval (in the development type, merging a plan), a sign-in, a post by hand. They are filed as a request of kind `todo`, with `what`, `useful_until`, and `for` when doing the step is the approval. The owner replies with its R-number or presses the card; where the step leaves its own checkable source (such as a merge commit), that source is the reply.
 
-- For an effect, the orchestrator writes `effect done-by-owner`, citing the owner's message or the PR and merge commit, and a checker verifies the result as usual. Doing the step is its own approval.
-- For a merge that approves a plan, the orchestrator writes an `approval` event with `for: merge` whose source is the PR and its merge commit.
+- For an effect, the orchestrator writes `effect done-by-owner`, citing the owner's message or the step's own source, and a checker verifies the result as usual. Doing the step is its own approval.
+- For a step that approves a plan or a change, the orchestrator writes an `approval` event with the request's `for`, whose source is the step's own record.
 
 ## Record templates
 
-Each markdown record has one template in `templates/records/`, named after its schema: `request.md`, `change.md`, `intake.md`, `ledger-event.md`, `run-record.md`, `task.md`, `checkpoint.md`, `role.md`, `brief.md`, `steward-report.md`, and `status.md` for a lead's `status.json`. The orchestrator's own status files (`status/waiting.json`, `agents.json`, `schedules.json`, `tools.json`) are written only by `ns.py`, so they have none.
+Each markdown record has one template in `templates/records/`, named after its schema: `request.md`, `change.md`, `intake.md`, `ledger-event.md`, `run-record.md`, `task.md`, `checkpoint.md`, `role.md`, `brief.md`, `steward-report.md`, and `status.json`, a JSON skeleton for a lead's `status.json`. The orchestrator's own status files (`status/waiting.json`, `agents.json`, `schedules.json`, `tools.json`) are written only by `ns.py`, so they have none.
 
-- The front matter lists every field the schema has, in the schema's order, each set to its empty value (`null`, `[]`, `{}` or `false`).
-- Each field's comment starts with `required` when the schema always requires it, or `required if ...`, `required unless ...` or `required once ...` when it depends on another field. `tests/templates/` checks that the fields and these markers match the schema, so the schema stays the one authority.
+- The front matter (in `status.json`, the object) lists every field the schema has, in the schema's order, each set to its empty value (`null`, `[]`, `{}` or `false`).
+- Each field's comment (none in `status.json`, which is plain JSON: see its schema) starts with `required` when the schema always requires it, or `required if ...`, `required unless ...` or `required once ...` when it depends on another field. `tests/templates/` checks that the fields and these markers match the schema, so the schema stays the one authority.
 - Fields marked "stamped by ns.py" are filled by the command. An agent that writes a record by hand, because the script can't run, fills them itself; the steward checks the record against its template (`ns.py record check`).
 - The body, below the front matter, holds only free text. Never secrets, and never a copy of another record: cite its id.

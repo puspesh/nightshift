@@ -51,7 +51,7 @@ Use `--role steward` on every command.
 3. **Your findings file.** Write steps 1 and 2 to a scratch file outside `nightshift/`, as front matter with `confirmed` (event ids), `checks` (each `check`, `result`, `detail`) and `flags` (each `check`, `what`, `evidence`, `factory`). Write `what` as a short fixed sentence and put changing details in `evidence`: the same finding on a later run then joins its open request instead of asking again.
 4. **Run.** `steward run --from <file>` runs every core check, turns each flag into an `ask-orchestrator` request (a flag whose request is still open keeps it), writes `steward/<date>.md` and `steward/latest.json`, and regenerates `context/INDEX.md`. Exit 3 means a run started less than 30 minutes ago: stop, and say so if the orchestrator asked.
 5. **Tell the orchestrator** in one message when the run raised flags: the report path and the request ids. With no flags, send nothing; the report is in `steward/latest.json`.
-6. **Checkpoint.** Write it with `record write checkpoint --lead-number N`, with the run's report id as `last_event`.
+6. **Checkpoint.** Write it with `record write checkpoint --lead-number N`, with the last ledger event the run covered as `last_event` ([checkpoint.md](../checkpoint.md)) and the run's report id in `pointers`.
 
 If `ns.py` can't run, write the report by hand from `templates/records/steward-report.md`, say in it which checks you couldn't run, and send it to the orchestrator.
 

@@ -657,7 +657,7 @@ def raise_requests(ctx, flags) -> int:
     return new
 
 
-def _body(checks, flags, to_confirm) -> str:
+def _body(checks, flags, to_confirm, confirmed=()) -> str:
     lines = ["## Checks", ""]
     lines += [f"- {c['check']}: {c['result']}" + (f" ({c['detail']})" if c.get("detail") else "") for c in checks]
     lines += ["", "## Flags", ""]
@@ -665,6 +665,9 @@ def _body(checks, flags, to_confirm) -> str:
     if to_confirm:
         lines += ["", "## Approval sources left to confirm", ""]
         lines += [f"- {t['event']}: {t['source']}" for t in to_confirm]
+    if confirmed:
+        lines += ["", "## Approval sources confirmed", ""]
+        lines += [f"- {c}" for c in confirmed]
     return "\n".join(lines) + "\n"
 
 
@@ -715,7 +718,8 @@ def run(ctx, since=None, own=None) -> dict:
     checks, flags, extra = run_checks(ctx, since=since, confirmed=own.get("confirmed") or ())
     checks += own.get("checks") or []
     flags += own.get("flags") or []
-    to_confirm = carry_unconfirmed(ctx, extra.get("to_confirm") or [], own.get("confirmed") or (), flags)
+    confirmed = list(own.get("confirmed") or [])
+    to_confirm = carry_unconfirmed(ctx, extra.get("to_confirm") or [], confirmed, flags)
     raise_requests(ctx, flags)
     fields = {
         "run_at": records.now_iso(ctx),
@@ -723,10 +727,11 @@ def run(ctx, since=None, own=None) -> dict:
         "checks": checks,
         "flags": [{k: f[k] for k in ("check", "what", "factory", "request", "evidence") if k in f} for f in flags],
         "to_confirm": to_confirm,
+        "confirmed": confirmed,
         "proposals": [],
         "counts_per_action": counts_per_action(ctx),
     }
-    out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm))
+    out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm, confirmed))
     from . import index
     idx = index.build(ctx)
     return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "index": idx["path"]}

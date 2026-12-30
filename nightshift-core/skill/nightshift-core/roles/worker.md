@@ -29,8 +29,9 @@ Read these with [actions.md](../actions.md). How a factory type adds to this rol
 ### Start
 
 1. Check the brief: it names one task, its `touches`, `done_when`, `deadline`, the principle ids in force and `report_to`. If any is missing, report blocked to your lead and stop.
-2. Read the plan's `design.md` and your task's row in `work-plan.md`, the principles your brief cites, and the context docs in the factory's scope that the task needs.
-3. Find your lead's current thread by role in `status/agents.json` before each message to it; never keep a thread id from earlier.
+2. Read the four layers in order ([lead.md](lead.md), "What every agent reads, in order"), then the plan's `design.md` and your task's row in `work-plan.md`.
+3. Set a reminder for your brief's `deadline`. When it fires and the task isn't done, report done or blocked to your lead at once.
+4. Find your lead's current thread by role in `status/agents.json` before each message to it; never keep a thread id from earlier.
 
 A worker is transitory: it keeps no checkpoint and ends with its task.
 

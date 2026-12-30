@@ -20,7 +20,9 @@ by these rules and changes nothing else. -->
 ## Envelope
 
 <!-- What this plan uses, within the factory's effective envelope: threads at once, threads in total,
-review rounds, deadline (working time, not time waiting on the owner). -->
+review rounds, deadline (working time, not time waiting on the owner). threads_in_total is this plan's
+own count; it counts against the factory's threads_per_day, together with every other run that day.
+threads_at_once and review_rounds may not exceed the envelope's values. -->
 
 | threads_at_once | threads_in_total | review_rounds | deadline |
 |---|---|---|---|

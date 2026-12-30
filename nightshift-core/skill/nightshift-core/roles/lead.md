@@ -43,6 +43,15 @@ This applies to all three generic roles (`lead.md`, `worker.md`, `reviewer.md`).
 - To add to a step below, a type names the step (for example "Start routine, also:") and gives only the extra lines.
 - An agent reads the generic file first, then its type's file. Tools come from the factory's effective rules (`agents.<name>.tools`), so the generic roles list none.
 
+### What every agent reads, in order
+
+Leads, workers and reviewers read the same four layers, in this order. A lower layer can only make an upper one stricter: a factory can't relax a project principle, and a task can't relax its factory's policy.
+
+1. The project's principles (`principles.md`), and the type's principle pack, cited by id.
+2. The factory's context docs: those that `context/INDEX.md` lists for your role.
+3. The factory's policy, `factories/<name>/POLICY.md`: goals, guardrails, auto and approval actions, limits.
+4. Your role file (this generic file, then your type's) and your brief.
+
 ### Start routine
 
 Run it on every wake, in this order, and skip a step whose input hasn't changed since the last wake.
@@ -50,7 +59,7 @@ Run it on every wake, in this order, and skip a step whose input hasn't changed 
 1. **Lead number.** Compare the number in your brief with your role's entry in `status/agents.json`. If a newer number exists, you are replaced: forward whatever woke you to the orchestrator, act on nothing, and stop.
 2. **Checkpoint.** Read `agents/<role>/state.md` if it exists, and do what its `verify_first` says before anything else ([checkpoint.md](../checkpoint.md)).
 3. **Files of record**, which win over the checkpoint where they disagree:
-   - the factory's effective rules (`config effective --factory NAME`) and the principles in force: the project's principles.md and the type's principle pack, cited by id;
+   - the four layers above, and the factory's effective rules (`config effective --factory NAME`) where you need a value POLICY.md doesn't show;
    - the area's tasks (`tasks list --factory NAME`), its open run records and its `status.json`;
    - its open requests and their ledger events (`ledger list --request ID`);
    - effect intents with no result and checks still pending (`effect open --factory NAME`). Set a reminder for each `next_check_at`. An intent with no result goes to `effect recover`, never to a second try.
@@ -69,7 +78,7 @@ Run it on every wake, in this order, and skip a step whose input hasn't changed 
 - Check the plan against the factory's effective `envelope` (threads at once, threads per day, largest plan, review rounds, deadline) and its guardrails.
 - **When it may start without approval:** only in an `automatic` factory, and only when the plan fits the envelope and touches no guardrail. A `hands-on` factory always asks, and a plan beyond the envelope always goes to the owner.
 - **How it is approved** follows `approved_by`:
-  - `merge`: the plan sits in a change for the owner to merge (only `docs/` in the plan home). File it as a request of kind `todo` with `for: plan` (actions.md, "When the owner does the step"). The merged commit is the frozen version.
+  - `merge`: the plan sits in a change for the owner to merge (holding only files under the plan home's path). File it as a request of kind `todo` with `for: plan` (actions.md, "When the owner does the step"). The merged commit is the frozen version.
   - `card`: copy the plan into `v<N>/` when you request approval, and never edit that copy. Request approval with `for: plan` and the hashes of `v<N>/design.md` and `v<N>/work-plan.md`.
 - At `approvals_waiting_max`, start no new plan that ends in an approval (actions.md, "Caps").
 - Once the plan is approved, or may start, create its tasks with `tasks from-plan`. Never type tasks in by hand, and keep status out of the plan files.
@@ -88,6 +97,7 @@ Run it on every wake, in this order, and skip a step whose input hasn't changed 
 - You are the only writer of your area's tasks, run record and `status.json`. Pass your lead number on every task store write (`--lead-number N`).
 - Record each worker's done or blocked report: the task stage, the run record's `timeline`, and decisions in `decisions.md`.
 - A task that waits on an open decision doesn't start. Debate a major technical decision with a reviewer first, then decide it or ask the owner; product decisions always go to the owner (P5).
+- **Deadlines.** Set a reminder for your run's deadline and for each worker's `deadline` when you brief it. When one fires and the work isn't done, the run or the worker reports done or escalates: a late worker is asked for its state, and a run past its deadline is reported to the orchestrator as blocked with the reason. Time waiting on the owner doesn't count (actions.md, "Waiting, deadlines and expiry").
 - Write your checkpoint at each task boundary ([checkpoint.md](../checkpoint.md)).
 
 ### Review

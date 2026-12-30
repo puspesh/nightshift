@@ -137,3 +137,14 @@ def test_cited_principles_exist(path):
 def test_relative_links_resolve(path):
     for target in re.findall(r"\]\(([^)#:]+)(?:#[^)]*)?\)", path.read_text()):
         assert (path.parent / target).exists(), f"{path.name}: broken link {target}"
+
+
+def test_reading_order_written_once_and_cited():
+    lead = (ROLES / "lead.md").read_text()
+    order = "What every agent reads, in order"
+    assert f"### {order}" in lead
+    for layer in ["principles.md", "context/INDEX.md", "POLICY.md", "brief"]:
+        assert layer in lead.split(f"### {order}")[1].split("###")[0], layer
+    for name in ["worker", "reviewer"]:
+        text = (ROLES / f"{name}.md").read_text()
+        assert order in text and "context/INDEX.md" not in text, name

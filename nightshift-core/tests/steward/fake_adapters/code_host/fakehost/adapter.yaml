@@ -1,0 +1,16 @@
+# A made-up code host for the steward tests: answers from code-host.json beside the project root.
+adapter: fakehost
+role: code_host
+version: "0.1"
+summary: Test double for the code host interface.
+operations: [pr_state, commit_log]
+capabilities:
+  merge_methods: [merge]
+  deploy_event: null
+  protected_branches: false
+  app_scope: selected
+  pr_watch: false
+  noreply_author: true
+  reached_via: files
+setup: []
+limits: []

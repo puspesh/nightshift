@@ -16,7 +16,7 @@ def cli(argv, ctx):
     if data.get("down"):
         raise OutsideFailure("down: the code host didn't answer")
     if argv[0] == "commit-log":
-        return {"commits": data.get("commits", {}).get(repo, [])}
+        return {"commits": data.get("commits", {}).get(repo, []), "truncated": data.get("truncated", False)}
     if argv[0] == "pr-state":
         pr = argv[argv.index("--pr") + 1]
         st = data.get("prs", {}).get(repo, {}).get(pr)

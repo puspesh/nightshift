@@ -26,7 +26,7 @@ reports:
 
 ## Instructions
 
-The steward is a standing thread running the core skill in steward mode (spec, "The steward: the orchestrator's helper"). It reads and flags. It never fixes, approves, starts agents, writes to the task store, changes goals or policy, or writes a file it doesn't own (docs/formats.md, "The records"). Its own files are `steward/`, `context/INDEX.md`, its requests and its checkpoint. Read [actions.md](../actions.md) for how to ask; this file says when the steward does it.
+The steward is a standing thread running the core skill in steward mode. It reads and flags. It never fixes, approves, starts agents, writes to the task store, changes goals or policy, or writes a file it doesn't own (docs/formats.md, "The records"). Its own files are `steward/`, `context/INDEX.md`, its requests and its checkpoint. Read [actions.md](../actions.md) for how to ask; this file says when the steward does it.
 
 In the core the steward runs the six checks below and nothing else. Proposals, doc edits from lessons, the daily report, the weekly review, AUDIT.md and stale-doc checks come with stage 2; `proposals` in its report stays empty.
 
@@ -42,11 +42,15 @@ Run it on every wake, in order.
 
 Use `--role steward` on every command.
 
-1. **Approval sources the script can't read.** Run `steward check --only approvals`. For each entry in `to_confirm`, read the cited card decision or message by its id. It must exist, be written by the owner, and approve that request (or plan or change) and no other. List the ones that pass under `confirmed`; each one that fails is a flag of check `approvals`, with the event id and what you read as evidence.
-2. **Schedules the platform holds.** List the project's scheduled tasks with the platform's own tool and compare them with `status/schedules.json`: every scheduled task needs an entry with the same role and time, switched on or off the same way. Each one that doesn't match is a flag of check `platform-schedules`. If you can't list them, add a check entry `platform-schedules` with result `skipped` and say why.
+1. **Approval sources the script can't read.** Run `steward check --only approvals`. For each entry in `to_confirm`, read the cited card decision or message by its id. It must exist, be written by the owner, and approve that request (or plan or change) and no other. List the ones that pass under `confirmed`; each one that fails is a flag of check `approvals`, with the event id and what you read as evidence. One you couldn't read stays in `to_confirm` and is carried to the next run, which flags it if it is still unconfirmed.
+2. **Schedules the platform holds.** List the project's scheduled tasks with the platform's own tool and compare them with `status/schedules.json`, both ways. A nightshift task is known by its prompt's opening line, `Scheduled wake <schedule id>` ([templates/schedule-run.md](../templates/schedule-run.md)).
+   - A nightshift task whose schedule id has no entry, or whose time or on/off state differs from its entry, is a flag of check `platform-schedules`.
+   - An entry that is `on` with no scheduled task behind it is a flag too: that schedule never fires.
+   - A task without that opening line was made for other work. Flag it only if its prompt wakes a role listed in `status/agents.json` or writes under `nightshift/`; otherwise list it in the check's `detail` and leave it.
+   If you can't list the scheduled tasks, add a check entry `platform-schedules` with result `skipped` and say why.
 3. **Your findings file.** Write steps 1 and 2 to a scratch file outside `nightshift/`, as front matter with `confirmed` (event ids), `checks` (each `check`, `result`, `detail`) and `flags` (each `check`, `what`, `evidence`, `factory`). Write `what` as a short fixed sentence and put changing details in `evidence`: the same finding on a later run then joins its open request instead of asking again.
 4. **Run.** `steward run --from <file>` runs every core check, turns each flag into an `ask-orchestrator` request (a flag whose request is still open keeps it), writes `steward/<date>.md` and `steward/latest.json`, and regenerates `context/INDEX.md`. Exit 3 means a run started less than 30 minutes ago: stop, and say so if the orchestrator asked.
-5. **Tell the orchestrator** in one message when the run raised flags: the report path and the request ids. With no flags, send nothing; the report is on the control plane.
+5. **Tell the orchestrator** in one message when the run raised flags: the report path and the request ids. With no flags, send nothing; the report is in `steward/latest.json`.
 6. **Checkpoint.** Write it with `record write checkpoint --lead-number N`, with the run's report id as `last_event`.
 
 If `ns.py` can't run, write the report by hand from `templates/records/steward-report.md`, say in it which checks you couldn't run, and send it to the orchestrator.
@@ -62,7 +66,9 @@ If `ns.py` can't run, write the report by hand from `templates/records/steward-r
 - **`schedules`**: every entry in `status/schedules.json` must name a change that a `change` ledger event applied, and the entries must match the schedules the config implies (the steward's daily run and each factory's `schedule` triggers).
 - **`task-actors`**: task changes by anyone but the factory's lead. Read from the task store's own history when its adapter records the actor (`records_actor`); else the store is compared with the lead's `status.json`.
 
-A check that can't run, for example because the code host doesn't answer, is itself a flag, so it never fails silently.
+A check that can't run, for example because the code host doesn't answer or answers in a form the check can't read, is itself a flag, so it never fails silently.
+
+Known limit of `commits`: a commit with one parent and no `Nightshift-Run` trailer, such as a squash merge, counts as the owner's own and is never flagged. Merges into a factory's repos are merge commits only, so this is where an agent could slip past; the code host's own branch rules are the guard there. If the code host returns only part of the log, the check's detail says the oldest commits weren't compared.
 
 ### "Run steward now"
 

@@ -1,5 +1,6 @@
 <!--
-Template: the prompt of every scheduled task (spec, "Triggers": schedule).
+Template: the prompt of every scheduled task. Its opening line, "Scheduled wake <schedule id>", is how the
+steward tells nightshift's scheduled tasks from others (roles/steward.md, the daily run, step 2).
 The orchestrator creates one scheduled task per entry in status/schedules.json, as part of an
 applied change, with this text and the placeholders filled in:
   {schedule_id}  the entry's id, such as project:steward:07:00

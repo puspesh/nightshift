@@ -72,10 +72,47 @@ def test_commits_flag_an_agent_commit_pushed_straight_to_main(project):
     ))
     event(project, "done-by-owner", source="message:msg-1",
           fields={"effect_type": "merge_code_pr", "effect_key": "pr-12", "effect_id": "dev-lead-20261228T120000Z-abcd",
-                  "evidence": [f"merged as {sha('2')}"]})
+                  "evidence": {"object_id": sha("2"), "note": "merged by the owner"}})
     flags = only(project, "commits")[1]
     assert [f["what"] for f in flags] == ["agent commit pushed straight to app's default branch"]
     assert "coder-2-y" in flags[0]["evidence"]
+
+
+def test_free_text_or_another_events_commit_explains_no_merge(project):
+    code_host(project, main_with())
+    event(project, "hand-off", source="file:report.md",
+          fields={"intake": "orchestrator-20261228T130000Z-abcd", "to_factory": "dev", "note": f"merged {sha('2')[:7]}"})
+    event(project, "done", role="dev-lead", source="file:x.md",
+          fields={"effect_type": "merge_code_pr", "effect_key": "pr-12", "effect_id": "dev-lead-20261228T120000Z-abcd",
+                  "evidence": {"note": f"merged as {sha('2')}"}})
+    event(project, "approval", source=f"pr:12@{sha('2')}",
+          fields={"for": "plan", "request": "dev-lead-20261228T090000Z-abcd", "approved_by": "someone-else"})
+    assert [f["what"] for f in only(project, "commits")[1]] == ["merge on app's default branch with no ledger event"]
+
+
+def test_a_full_commit_id_must_match_exactly(project):
+    code_host(project, main_with())
+    near = sha("2")[:39] + "0"
+    event(project, "done", role="dev-lead", source="file:x.md",
+          fields={"effect_type": "merge_code_pr", "effect_key": "pr-12", "effect_id": "dev-lead-20261228T120000Z-abcd",
+                  "evidence": {"merge_sha": near}})
+    assert len(only(project, "commits")[1]) == 1
+
+
+def test_a_cut_short_commit_log_is_said(project):
+    code_host(project, [])
+    data = json.loads((project.parent / "code-host.json").read_text())
+    data["truncated"] = True
+    (project.parent / "code-host.json").write_text(json.dumps(data))
+    assert "cut short" in only(project, "commits")[0]["detail"]
+
+
+def test_a_malformed_adapter_answer_is_a_flag_not_a_crash(project):
+    code_host(project, ["not a commit"])
+    entry, flags, _ = only(project, "commits")
+    assert entry["result"] == "error" and flags[0]["what"] == "the commits check couldn't run"
+    out = steward.cli(["run"], ctx(project))
+    assert (project / out["report"]).is_file()
 
 
 def test_commits_skip_a_factory_with_no_code_host(project, monkeypatch):
@@ -131,6 +168,21 @@ def test_approvals_list_cards_and_messages_to_confirm(project):
     entry, flags, extra = only(project, "approvals")
     assert flags == [] and [t["event"] for t in extra["to_confirm"]] == [eid]
     assert only(project, "approvals", confirmed=[eid])[2]["to_confirm"] == []
+
+
+def test_an_unconfirmed_approval_is_carried_and_then_flagged(project):
+    code_host(project, [])
+    eid = approval(project, "card:dec-1", now="2026-12-30T06:00:00Z")
+    first = steward.cli(["run"], ctx(project))
+    approvals = lambda out: [f["what"] for f in out["flags"] if f["check"] == "approvals"]  # noqa: E731
+    assert [t["event"] for t in first["to_confirm"]] == [eid] and approvals(first) == []
+    second = steward.cli(["run"], ctx(project, now="2026-12-31T07:00:00Z"))
+    assert [t["event"] for t in second["to_confirm"]] == [eid]
+    assert approvals(second) == [f"approval {eid} still unconfirmed after a second run"]
+    own = project.parent / "own.md"
+    own.write_text("---\nconfirmed: [" + eid + "]\n---\n")
+    third = steward.cli(["run", "--from", str(own)], ctx(project, now="2027-01-01T07:00:00Z"))
+    assert third["to_confirm"] == [] and approvals(third) == []
 
 
 def test_approvals_flag_one_not_given_by_the_owner(project):

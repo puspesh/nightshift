@@ -143,37 +143,42 @@ def code_repos(ctx, ns) -> tuple[list, list]:
     return repos, notes
 
 
-def _shas(value, out: set):
-    """Every commit-like string inside a source or evidence value."""
-    if isinstance(value, dict):
-        for v in value.values():
-            _shas(v, out)
-    elif isinstance(value, (list, tuple)):
-        for v in value:
-            _shas(v, out)
-    elif isinstance(value, str):
-        for part in re.split(r"[\s@:/,#]+", value):
-            if SHA_RE.match(part):
-                out.add(part)
+MERGE_EVIDENCE = ("merge_sha", "object_id")
+
+
+def _commit_id(value):
+    v = str(value or "").strip().lower()
+    return v if SHA_RE.match(v) else None
 
 
 def explained_shas(root) -> set:
-    """Commits the ledger accounts for: named in the source or evidence of any event but an intent.
+    """Commit ids the ledger accounts for as merges, read only from the fields that hold one.
 
-    An intent only says what an agent was about to do, so it explains nothing on its own.
+    - an effect result (``done``, ``done-by-owner``): its evidence ``merge_sha`` or
+      ``object_id``, and the commit of a ``pr:<n>@<commit>`` source;
+    - an owner's approval whose source is ``pr:<n>@<commit>`` (a merge that is the approval).
+    Free text (notes, other events) never explains a merge, and an intent only says what
+    an agent was about to do.
     """
     out = set()
-    for e in ledger.events(root):
-        if e.get("kind") == "intent":
+    for e in ledger.events(root, kind=("done", "done-by-owner", "approval")):
+        src = e.get("source") if isinstance(e.get("source"), dict) else {}
+        if e.get("kind") == "approval":
+            if e.get("approved_by") in (None, "owner") and src.get("kind") == "pr":
+                out.add(_commit_id(src.get("commit")))
             continue
-        for key in ("source", "evidence", "merge_sha", "commit"):
-            if key in e:
-                _shas(e[key], out)
+        ev = e.get("evidence") if isinstance(e.get("evidence"), dict) else {}
+        out |= {_commit_id(ev.get(k)) for k in MERGE_EVIDENCE}
+        if src.get("kind") == "pr":
+            out.add(_commit_id(src.get("commit")))
+    out.discard(None)
     return out
 
 
 def _known(sha: str, shas: set) -> bool:
-    return any(sha.startswith(s) or s.startswith(sha) for s in shas if len(s) >= 7)
+    """A full commit id must match exactly; a shorter one recorded in the ledger matches as a prefix."""
+    sha = sha.lower()
+    return any(sha == s if len(s) >= 40 else sha.startswith(s) for s in shas)
 
 
 def _trailers(commit: dict) -> dict:
@@ -220,7 +225,8 @@ def check_commits(ctx, ns, since):
         argv = ["commit-log", "--repo", repo] + (["--since", since] if since else [])
         try:
             _, call = adapter(ctx, "code_host", factory)
-            commits = call(argv).get("commits") or []
+            answer = call(argv)
+            commits = answer.get("commits") or []
         except NotEnabled as exc:
             notes.append(f"{repo}: can't read the commit log ({exc}); main isn't compared with the ledger")
             continue
@@ -228,6 +234,8 @@ def check_commits(ctx, ns, since):
             flags.append(_flag("commits", f"couldn't read {repo}'s commit log", f"{exc.name}: {exc}", factory))
             continue
         read.append(repo)
+        if answer.get("truncated"):
+            notes.append(f"{repo}: the commit log was cut short, so the oldest commits since the last run weren't compared")
         for c in main_line(commits):
             sha = str(c.get("sha") or "")
             if _known(sha, shas):
@@ -456,9 +464,9 @@ def run_checks(ctx, only=None, since=None, confirmed=()):
                 entry, fl, ex = check_approvals(ctx, ns, since, confirmed)
             else:
                 entry, fl, ex = RUNNERS[name](ctx, ns, since)
-        except NsError as exc:
-            entry, fl, ex = {"result": "error", "detail": f"{exc.name}: {exc}"}, [
-                _flag(name, f"the {name} check couldn't run", f"{exc.name}: {exc}")], {}
+        except Exception as exc:  # any failure, ours or a malformed adapter answer, is a flag, never a lost run
+            why = f"{getattr(exc, 'name', type(exc).__name__)}: {exc}"
+            entry, fl, ex = {"result": "error", "detail": why}, [_flag(name, f"the {name} check couldn't run", why)], {}
         checks.append({"check": name, **entry})
         flags += fl
         extra.update(ex)
@@ -609,6 +617,26 @@ def load_own(path) -> dict:
     return out
 
 
+def carry_unconfirmed(ctx, to_confirm, confirmed, flags) -> list:
+    """Approvals left to confirm on the last run stay listed until confirmed; still open now is a flag.
+
+    ``since`` moves to each run's time, so without this an approval the steward
+    didn't confirm would never be looked at again.
+    """
+    prev = (records.read_json(Path(ctx.root) / "steward" / "latest.json", None) or {}).get("to_confirm") or []
+    now_ids = {t.get("event") for t in to_confirm}
+    out = list(to_confirm)
+    for t in prev:
+        if not isinstance(t, dict) or t.get("event") in confirmed:
+            continue
+        if t.get("event") not in now_ids:
+            out.append(t)
+            now_ids.add(t.get("event"))
+        flags.append(_flag("approvals", f"approval {t.get('event')} still unconfirmed after a second run",
+                           f"{t.get('path')}: {t.get('source')}"))
+    return out
+
+
 def run(ctx, since=None, own=None) -> dict:
     _need_steward(ctx)
     own = own or {}
@@ -617,8 +645,8 @@ def run(ctx, since=None, own=None) -> dict:
     checks, flags, extra = run_checks(ctx, since=since, confirmed=own.get("confirmed") or ())
     checks += own.get("checks") or []
     flags += own.get("flags") or []
+    to_confirm = carry_unconfirmed(ctx, extra.get("to_confirm") or [], own.get("confirmed") or (), flags)
     raise_requests(ctx, flags)
-    to_confirm = extra.get("to_confirm") or []
     fields = {
         "run_at": records.now_iso(ctx),
         "since": since,

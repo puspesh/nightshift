@@ -1,0 +1,18 @@
+# Task files: the core's task store. One markdown file per task in project files.
+adapter: files
+role: task_store
+version: "0.1"
+summary: One markdown file per task under factories/<name>/tasks/, written only by the factory's lead.
+operations: [create, update, close, label, link, list, get]
+capabilities:
+  lives_in: project_files
+  needs_private_repo: false
+  sync: none
+  records_actor: true
+  single_writer_check: true
+  reached_via: files
+setup: []
+limits:
+  - "Project files keep no history and the last write wins, so each task file has one writer: the lead of the task's factory (and area), holding the current lead number."
+  - "Stage done means closed, not finished: only closed_reason done is finished work; carried to vN and superseded by vN are not. Count finished tasks by closed_reason."
+  - "Every change is kept in the task's own history field, which the steward reads to check the single-writer rule."

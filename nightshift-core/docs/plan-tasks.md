@@ -22,7 +22,7 @@ Under a heading `## Tasks` in `work-plan.md`, as one markdown table with these c
 |---|---|---|---|
 | `id` | yes | `T<n>`, or `T<n>.<m>` for a split | Unique in this plan version. Never reused, even after a task is dropped |
 | `title` | yes | one line, under 80 characters | What is done, verb first |
-| `kind` | yes | one of `build`, `review`, `research`, `doc`, `setup`, `check` | What sort of work, so the lead picks the role. A factory type may add kinds in its own type file; it can't remove these |
+| `kind` | yes | one of `build`, `review`, `research`, `doc`, `setup`, `check`, or a kind in the factory type's `task_kinds` | What sort of work, so the lead picks the role. A factory type may add kinds with `task_kinds` in type.yaml (docs/config.md); it can't remove these |
 | `touches` | no | paths or globs, separated by `; ` | What the task may write. Two tasks that run at once must not touch the same path. Empty means it writes nothing outside its own reports |
 | `depends` | no | entries separated by `; ` | What must be done first. An entry is a task id in this plan (`T1`), a provided name from another factory (`<factory>:<name>`, which must exist in that factory's `provides`), or `decision:<id>` for an open decision in decisions.md |
 | `checks` | yes | checks separated by `; ` | The acceptance checks. Frozen with the plan version (P7): changing one means a new plan version that the owner approves |
@@ -35,7 +35,8 @@ A cell can't hold a pipe; write "or" instead. Leading and trailing spaces are tr
 The task store id is `<slug>/v<N>/<id>`, for example `pricing-page/v2/T3`, where `<slug>` is the plan's folder name and `<N>` its version. Reading the same version again changes nothing (`unchanged`).
 
 - Split: during a run the lead may split a task inside the plan's envelope, such as `T3` into `T3.1` and `T3.2`. It logs a decision in decisions.md and creates the new tasks with `tasks create`, citing that decision; no new plan version is needed. When the run closes, the steward checks that the task store matches the plan plus the logged splits.
-- New version: changing the scope, the acceptance checks or the envelope makes a new plan version, which needs approval again. `tasks from-plan` for `v<N+1>` then compares the two tables by row id: a row that is new is created; a row whose `touches` or `checks` changed is paused (its open `v<N>` task gets the blocked flag, waiting on the new version's approval, and then continues as the `v<N+1>` task); a row that is unchanged keeps running and is carried over to `v<N+1>` with its history; a row that was removed is closed as `superseded by v<N+1>`. Done tasks are never changed.
+- New version: changing the scope, the acceptance checks or the envelope makes a new plan version, which needs approval again. Once it is approved (roles/lead.md), `tasks from-plan` for `v<N+1>` compares the two tables by row id: a row that is new is created; a row whose `touches` or `checks` changed is paused (its open `v<N>` task continues as the `v<N+1>` task, same stage and history, with the blocked flag on, waiting on `plan:<slug>/v<N+1>` until the lead has checked the work so far against the new row and unblocks it); a row that is unchanged keeps running and is carried over to `v<N+1>` with its history; a row that was removed is closed as `superseded by v<N+1>`. A `v<N>` task that continues closes as `carried to v<N+1>`. Splits follow their parent row. Done tasks are never changed: a carried done task gets a done `v<N+1>` copy, and a done task whose row changed gets a fresh `v<N+1>` task.
+- Closed is not finished: a closed task is in stage `done`, and only `closed_reason: done` means its work was finished. Count finished tasks by `closed_reason`.
 
 ## What `tasks from-plan` refuses
 

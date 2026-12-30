@@ -12,6 +12,7 @@ plan_home:
   where: repo
   path: docs/plans/{slug}/
   approved_by: merge
+task_kinds: [migration]
 principle_pack: principles.md
 registry: registry.yaml
 setup:

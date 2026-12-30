@@ -5,9 +5,7 @@ import json
 import pytest
 
 from nslib import NeedsOwner, NotFound, Refused, UsageError
-from nslib import ledger
-
-from conftest import HASH_A, HASH_B, make_rules, MERGE
+from effects_support import HASH_A, HASH_B, ledger, make_rules
 
 KEY = "pr=42,head_commit=9f8e7d6,repo=app"
 
@@ -241,7 +239,7 @@ def test_failed_check_on_approval_action_has_nothing_to_move(project, fake_adapt
 
 
 def test_suggest_check_from_adapter(project, fake_adapter):
-    from nslib import effects
+    from effects_support import effects
     i = _done_merge(project)
     assert effects.suggest_check(project.root, i)["result"] == "verified"
 
@@ -354,7 +352,7 @@ def test_bad_subcommand(project):
     ("url:https://x.example/a:b", {"kind": "url", "url": "https://x.example/a:b"}),
 ])
 def test_parse_source(text, expected):
-    from nslib import effects
+    from effects_support import effects
     assert effects.parse_source(text) == expected
 
 
@@ -365,8 +363,8 @@ def test_key_as_json(project, fake_adapter):
 
 def test_pending_check_becomes_overdue(project, fake_adapter):
     from datetime import timedelta
-    from conftest import NOW, Ctx
-    from nslib import effects
+    from effects_support import NOW, Ctx
+    from effects_support import effects
     i = _done_merge(project)
     project.run("reviewer", "check", i, "--result", "pending-check", "--next-check-at", "2026-12-30T11:00:00Z",
                 "--set", "note=x")
@@ -385,7 +383,8 @@ def test_failed_caller_checks_come_before_any_search_or_write(project, fake_adap
 
 
 def test_chosen_adapter_missing_is_refused(project, monkeypatch, tmp_path):
-    from nslib import NotEnabled, effects
+    from nslib import NotEnabled
+    from effects_support import effects
     monkeypatch.setattr(effects, "ADAPTER_DIRS", [tmp_path / "nothing-here"])
     with pytest.raises(NotEnabled, match="not installed"):
         intent_merge(project, project.approval())

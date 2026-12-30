@@ -154,11 +154,11 @@ def test_a_rejected_proposal_never_returns_even_from_another_place(quiet, monkey
     assert run(quiet, now="2026-12-30T09:00:00Z")["proposals"] == []
 
 
-def test_a_taken_proposal_does_not_block_a_new_one(quiet, monkeypatch):
+def test_a_taken_proposal_blocks_a_new_one_until_its_run_is_written(quiet, monkeypatch):
     FakeSearch([line("a.py", 1, "# TODO: one")]).install(monkeypatch)
     [p] = run(quiet)["proposals"]
-    take(quiet, p["intake"], "taken")  # the lead took it; the line is still there later
-    assert len(run(quiet, now="2026-12-30T09:00:00Z")["proposals"]) == 1
+    take(quiet, p["intake"], "taken")  # the lead took it; the line is still there later (D2)
+    assert run(quiet, now="2026-12-30T09:00:00Z")["proposals"] == []
 
 
 # --------------------------------------------------------------------------

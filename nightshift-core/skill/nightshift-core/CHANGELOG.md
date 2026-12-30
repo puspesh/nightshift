@@ -4,6 +4,12 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Asking another model (plan other-model v1)
+
+- `ask-model` (S9): a lead asks another company's model one question through an `other_model` tool. It ships off: nothing in the core grants it, and granting it to a lead, adding a provider, storing its key as a network secret and setting its spending cap are the owner's steps, each through a change the owner approves. Only a lead whose role holds the tool calls it, itself or through a subagent under its own run; workers, reviewers, helpers and the orchestrator never do. Its first use is an extra review before the reviewer starts, whose findings reach the reviewer as data and never count as a round (roles/lead.md, "Asking another model").
+- Before anything is sent, the prompt must pass `secrets scan` and quote no ledger event, run record or checkpoint. Each call is an `other_model_request` effect, under the owner's approval of the prompt's hash or an auto action the owner grants with the tool. The run record logs exactly what was sent, the adapter, the answer and the intent's id, and the answer is data. An adapter error reports `blocked: tool:<name>:<kind>` and leaves the intent open for `effect recover`.
+- The first adapter, for one provider, is in its own folder under `adapters/other_model/`. Its key is a network secret that the adapter never reads or sends, and the model name is an option, not a constant.
+
 ### Control page (plan control-page v1)
 
 - A control page (S6) shows the project on one screen, often a phone: a status line (an open incident first, then setup incomplete, then health problems, else running normally), the top three Needs you items, each factory and the orchestrator as a block with icons, and a Latest feed. Health and the daily report open as side panels, and each factory opens its own page with stage tiles, agents and goals. It reads `nightshift/` live as the viewer, makes no outside request, holds no controls, and shows "unknown", never "ok", for a file it can't read. Its buttons only copy chat commands.

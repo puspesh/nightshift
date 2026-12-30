@@ -92,14 +92,21 @@ class YamlError(CheckFailed, ValueError):
 
 
 def parse_yaml(text: str):
+    """The one parser (records.py), with its errors as YamlError: a bad config is a finding (exit 1)."""
     if _parse_yaml is not None:
-        return _parse_yaml(text)
+        try:
+            return _parse_yaml(text)
+        except (ValueError, UsageError) as e:
+            raise YamlError(str(e)) from None
     return _Subset(text).parse()
 
 
 def split_front_matter(text: str) -> tuple[dict, str]:
     if _split_front_matter is not None:
-        return _split_front_matter(text)
+        try:
+            return _split_front_matter(text)
+        except (ValueError, UsageError) as e:
+            raise YamlError(str(e)) from None
     lines = text.replace("\r\n", "\n").split("\n")
     if not lines or lines[0].strip() != "---":
         return {}, text

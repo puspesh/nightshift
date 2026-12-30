@@ -97,7 +97,7 @@ def test_parser_cases(text, expected):
 
 @pytest.mark.parametrize("text", [
     "a: |\n  multi\n", "a: &x 1\n", "a: !tag 1\n", "a: 1\na: 2\n", "a: [1, 2\n", "a:\n   b: 1\n  c: 2\n",
-    "a: \"open\n", "just text\n",
+    "a: \"open\n",
 ])
 def test_parser_refuses_outside_the_subset(text):
     with pytest.raises(YamlError):

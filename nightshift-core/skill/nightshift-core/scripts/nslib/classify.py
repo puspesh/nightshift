@@ -19,7 +19,8 @@ field names. It compares the effective rules before and after the change:
 | replace  | (never)                      | any change                 |
 
 Changes that are not a field diff are decided here, by this list:
-a pause (tighter); an edit to principles.md, a rule or a context doc, or
+a pause, or a trigger switched off (tighter, unless it is an alert, a
+safety check); an edit to principles.md, a rule or a context doc, or
 to a type's role files or principle pack (looser); a new factory or a new
 effect type (looser); an effect entry's checks (by its own x-merge, so an
 extra check is tighter); anything else in an effect entry, such as a new
@@ -145,7 +146,42 @@ def compare(before, after, node, base, path: str, d: Diff, as_object: bool = Fal
         else:
             (d.tighter if a >= b else d.looser)(path, "grow")
         return
+    if _switched_off(before, after, node, base):
+        d.add(path, "tighten", "a trigger or other entry switched off")
+        return
     d.looser(path, "replace" if rule == "replace" else "no-rule")
+
+
+# Switching an entry off removes work, so it tightens, unless the entry is a safety
+# check: an alert trigger is how incidents are found, so switching it off loosens.
+SAFETY_KINDS = ("alert",)
+
+
+def _switched_off(before, after, node, base) -> bool:
+    """True if ``after`` is ``before`` with one or more entries newly ``enabled: false`` and nothing else.
+
+    Only for lists whose items have an ``enabled`` field in the schema (triggers today).
+    """
+    if not isinstance(before, list) or not isinstance(after, list) or len(before) != len(after):
+        return False
+    items = (node or {}).get("items")
+    items = eff.annotated(items, base)[0] if isinstance(items, dict) else {}
+    if "enabled" not in (items.get("properties") or {}):
+        return False
+    changed = False
+    for b, a in zip(before, after):
+        if _key(b) == _key(a):
+            continue
+        if not isinstance(b, dict) or not isinstance(a, dict):
+            return False
+        rest_b = {k: v for k, v in b.items() if k != "enabled"}
+        rest_a = {k: v for k, v in a.items() if k != "enabled"}
+        if _key(rest_b) != _key(rest_a) or b.get("enabled", True) is False or a.get("enabled") is not False:
+            return False
+        if a.get("kind") in SAFETY_KINDS:
+            return False
+        changed = True
+    return changed
 
 
 def _compare_object(before: dict, after: dict, node: dict, base: str, path: str, d: Diff):

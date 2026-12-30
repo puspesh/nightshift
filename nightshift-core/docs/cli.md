@@ -202,25 +202,25 @@ Result: `findings` (path, line, kind; never the secret). Exit 1 if any.
 ### init, type, change, policy, setup (T12)
 
 `init --from FILE`
-Writer: orchestrator. File work of `/factory init`: creates `nightshift/` with `nightshift.yaml` (from FILE), the folders, empty status files, and moves `principles.md` in. Exit 3 if `nightshift/` already exists. Result: `created`.
+Writer: orchestrator. File work of `/factory init`: creates `nightshift/` with its folders, empty status files and `nightshift.yaml` (from FILE's body, a fenced block with `path=nightshift.yaml`), and proposes the init change, which carries nightshift.yaml and `principles.md` (FILE's block, else the one at the top of project files) and moves principles.md in when it is applied. nightshift.yaml is written at once so the init card's records have a project policy hash; nothing runs on it until the change is applied. Exit 3 if `nightshift/` already exists. Result: `created`, `change`, `hash`, `short`, `class`, `diff`.
 
 `type copy <factory> --type DIR`
-Writer: orchestrator. Copies a factory type into `factories/<factory>/type/` and writes `type.lock.yaml` (commit and tree hash). Used by `/factory new` and `update type`, always as part of a change. Result: `lock_hash`.
+Writer: orchestrator. Shows the files a factory's pinned type copy is made of: `type/**` from DIR plus `type.lock.yaml` (source repo and commit from DIR's git checkout, tree hash). Writes nothing: a type reaches `factories/<factory>/type/` only by a change, whose proposal names the type with `type_from` (below). Result: `lock_hash`, `files`, `body` (the files as fenced blocks). Exit 2 if DIR isn't a git checkout of the master repo (then propose with `type_source`).
 
 `change propose (--factory NAME | --project) --from FILE`
-Writes `changes/<id>.md` with the change to the effective rules. Result: `id`, `hash`.
+Writer: orchestrator. Writes `changes/<id>.md` (a factory's under `factories/<name>/changes/`) with the change to the effective rules: the files it carries (FILE's body, one fenced block per whole file, docs/formats.md), the `base` hash of each file it replaces, the diff, the class and the apply steps. FILE's front matter: `command` (required), `short`, and for `/factory new` or `update type` `type_from: DIR` (and `type_source: {repo, commit}` when DIR isn't a git checkout), which adds the type copy and its lock. A new factory gets a minimal factory.yaml and its name in nightshift.yaml when FILE leaves them out. `/factory <name> pause`, `/factory all pause` and `/factory <name> resume` carry no files: the change records exactly what is switched off, or back on. A pause is a tightening; a resume is a loosening (it starts work again), so it waits for the owner's approval. Only init moves a file in; `moves` in FILE is refused. Result: `id`, `path`, `hash`, `short`, `class`, `class_rule`, `diff`. Exit 3 if the factory is already paused (or isn't, for a resume).
 
-`change apply <change-id>`
-Writer: orchestrator. Needs the validator's output in the change file with no findings, and, for a loosening, an approval event for this change's hash. Runs the apply checklist step by step, recording each step, and copies the approved files into the ledger. Result: `applied`, `steps`. Exit 3 without the validator output or the approval, 1 if the validator had findings.
+`change apply <change-id> [--did STEP]`
+Writer: orchestrator. Needs the validator's output in the change file with no findings (for this version of the change), and, for a loosening, an approval event for this change's hash whose request isn't withdrawn or expired. Runs the apply checklist step by step, recording each step's `done_at`; the first step copies the approved files into the ledger. A step only the orchestrator can do (start a thread, switch a platform schedule, message threads) stops the run with `waiting_on`; the orchestrator does it and confirms with `--did STEP`, or, for `agents` and `todos`, the check is read from `status/agents.json` and the requests. Result: `applied`, `status`, `steps`, and `waiting_on` (step, what to do, what is left) while one waits. Exit 3 without the validator output or the approval, if the change file was edited after it was proposed, if a file it replaces changed since the proposal, or while another change to the same factory is being applied; 1 if the validator has findings.
 
 `change resume`
-Writer: orchestrator. Finishes any half-applied change from its last recorded step (run on every wake). Result: `resumed` (change ids), or an empty list.
+Writer: orchestrator. Finishes every half-applied change from its last recorded step (run on every wake, before `config check-hash`). Result: `resumed` (change ids finished), `waiting` (changes stopped at an orchestrator step, with `waiting_on`), `paused` (factory: the pause change in force).
 
 `policy render --factory NAME`
-Writes `factories/<name>/POLICY.md` from the effective rules, with exceptions above the type listed. Result: `path`, `hash`.
+Writer: orchestrator. Writes `factories/<name>/POLICY.md` from the effective rules, with exceptions above the type listed; rewrites it only when it changed. Result: `path`, `hash`, `policy_hash`, `written`.
 
 `setup todos [--factory NAME]`
-The owner's setup to-dos, built from the services and triggers actually used, each with its done check. Result: `todos` (step, text, done).
+The owner's setup to-dos, built from the services and triggers actually used, each with its done check: the project's without `--factory`, else the factory's. Each has a `topic` (`setup:<scope>:<step>`); it is raised as a `todo` request with that topic and done once the request has an `answer` event. Result: `todos` (step, scope, topic, text, done_check, from, request, done), `incomplete`.
 
 ### steward and index (T13)
 

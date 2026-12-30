@@ -1,0 +1,26 @@
+name: other_model_request
+version: 1
+summary: "Ask another company's model one question: one request with a prompt the lead wrote, which spends money."
+through:
+  role: other_model
+executor:
+  who: [lead]
+  operation: request
+pre_check:
+  - id: tool-granted
+    text: "The tool is for the other_model role and granted to the caller, the lead of the run's factory."
+  - id: prompt-clean
+    text: "The prompt holds no secret and no ledger event, run record or checkpoint, by their markers and ids."
+key: [run, prompt_hash]
+search: null  # the provider can't be searched for a request; a repeat costs a little and harms nothing
+verified_when:
+  - id: logged-as-sent
+    text: "The run record's other_model_calls entry names this intent, and its sent text hashes to the intent's hash."
+verifiable: true
+undo:
+  text: "None needed: the answer is data, and nothing acts on it by itself."
+checker: reviewer
+release_kind: none
+may_duplicate: true
+never_auto: false
+notes: "Auto only in a factory whose actions list it, which the owner grants with the tool; otherwise each call needs an approval."

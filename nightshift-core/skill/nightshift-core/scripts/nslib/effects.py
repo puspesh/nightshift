@@ -77,6 +77,7 @@ from pathlib import Path
 
 from . import NeedsOwner, NotEnabled, NotFound, Refused, UsageError
 from . import adapters as _adapters
+from . import announce as _announce
 from . import effective as _effective
 from . import ledger as _ledger
 from . import records as _records
@@ -89,6 +90,23 @@ APPROVAL_FOR = ("effect", "merge", "plan")
 SOURCE_KINDS_FOR_OWNER = ("card", "message", "pr")
 SOURCE_KINDS_FOR_ANSWER = ("card", "message")
 
+
+
+class Frozen(Refused):
+    """An active announcement holds this effect type for this intent (a freeze): exit 3."""
+
+    name = "frozen"
+
+
+def freeze_holding(root, now, effect_type, factory, role):
+    """The active announcement that holds ``effect_type`` for an intent of ``factory`` written
+    by ``role``, else None. A freeze holds exactly the types it names: nothing else, such as an
+    extra key field, plays a part (plan announcements, decision D6)."""
+    who = {"factory": factory, "role": role}
+    for ann in _announce.all_announcements(root, now):
+        if ann["state"] == "active" and effect_type in (ann.get("holds") or []) and _announce.is_for(ann, who):
+            return ann
+    return None
 
 
 # --------------------------------------------------------------------------
@@ -387,6 +405,13 @@ def intent(
     if reasons:
         err = Refused("pre-check failed: " + "; ".join(reasons))
         err.result = {"reasons": reasons}
+        raise err
+
+    # A freeze holds the type: nothing is searched or recorded, so it can be tried again later.
+    frozen = freeze_holding(root, _now(ctx), effect_type, factory, role)
+    if frozen is not None:
+        err = Frozen(f"{effect_type} is held by announcement {frozen['id']} until {frozen['expires_at']}")
+        err.result = {"announcement": frozen["id"], "expires_at": frozen["expires_at"]}
         raise err
 
     # An earlier intent with the same key: done already, or open (a crash before the log).

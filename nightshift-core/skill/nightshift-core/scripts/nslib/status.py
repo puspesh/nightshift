@@ -122,6 +122,8 @@ def build_waiting(ctx, notes, findings) -> dict:
             "since": ev.get("written_at"),
             "unblocks": list(req.get("blocks") or []),
         })
+        if req["kind"] == "approval" and _held_by_freeze(ctx, req):
+            item["held_by_freeze"] = True
         if ev.get("card"):
             item["card"] = ev["card"]
         until = req.get("expires_at") or req.get("useful_until")
@@ -159,6 +161,15 @@ def build_waiting(ctx, notes, findings) -> dict:
 
     return {"items": items, "plan_prs": plan_prs, "pending_checks": pending,
             "queued": _queued(ctx, reqs, open_ids, asked, items, notes)}
+
+
+def _held_by_freeze(ctx, req) -> bool:
+    """Whether a freeze holds an effect type the approval is for, for its factory and the role
+    that asked (the role that will write the intent)."""
+    from . import effects  # here, not at the top: effects reads announcements, which import this module
+    types = [req.get("effect_type")] + [h.get("effect") for h in req.get("hashes") or [] if isinstance(h, dict)]
+    return any(effects.freeze_holding(ctx.root, ctx.now, t, req.get("factory"), req.get("role"))
+               for t in dict.fromkeys(t for t in types if t))
 
 
 def _queued(ctx, reqs, open_ids, asked, items, notes):

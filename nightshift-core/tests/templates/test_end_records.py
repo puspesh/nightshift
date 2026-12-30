@@ -139,7 +139,8 @@ def test_cli_lists_end_check_and_the_end_and_remove_changes():
     cli = (ROOT / "docs" / "cli.md").read_text()
     assert "`factory end-check NAME`" in cli
     assert "`/factory <name> end`" in cli and "`/factory remove`" in cli
-    assert "exit 9 until" in cli.lower().split("`factory end-check name`")[1].split("###")[0]
+    assert "exit 9 until" not in cli.lower().split("`factory end-check name`")[1].split("###")[0]
+    assert "| `factory end-check` | `nslib.endcheck` |" in cli
 
 
 def test_formats_describes_the_end_and_remove_blocks():

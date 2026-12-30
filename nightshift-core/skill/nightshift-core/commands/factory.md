@@ -19,9 +19,10 @@ Arguments, outputs and exit codes of every `ns.py` command named here are in `do
 | `/factory <name> update type` | Copies in a newer version of its type and shows what changes | by the fixed list |
 | `/factory status`, `/factory <name> status` | Every factory in a few lines, or one in full | none: read only |
 | `show <id>` | Puts a card or record up again | none: read only |
-| `/factory <name> end`, `/factory remove` | Answer: "This comes with stage 2." Nothing else | none |
+| `/factory <name> end` | Ends a factory: hands over or closes what it holds, switches it off and archives its folder | loosen (card); tighten when `factory end-check` says its `ends_when` is met |
+| `/factory remove` | Ends every factory and the steward; `nightshift/` and the ledger stay | loosen (card) |
 
-A project-level change (init, `all pause`, nightshift.yaml, principles.md, `rules/`) is proposed with `--project`; a factory's with `--factory <name>`, and it may carry only that factory's files and nightshift.yaml.
+A project-level change (init, `all pause`, `remove`, nightshift.yaml, principles.md, `rules/`) is proposed with `--project`; a factory's with `--factory <name>`, and it may carry only that factory's files and nightshift.yaml.
 
 ## The change path
 
@@ -81,6 +82,12 @@ Propose with `type_from` as in `new`, and factory.yaml unchanged. The diff shows
 - **Pause** writes a pause record into the change: the factory's schedules that are on and its live threads. Apply tells each thread to finish its current step and stop, and switches off each listed schedule. Nothing changes outside: an alert for a paused factory is still filed in its intake, without waking the lead. While paused, start no agent for it.
 - **`/factory all pause`** is one project change covering every factory not already paused. The steward keeps running.
 - **Resume** (one factory at a time, also after `all pause`) turns back on exactly the schedules the pause listed, and tells its threads they may go on. It is a loosening (not on the fixed tightening list, because it starts work again), so it waits for a card.
+
+## End and remove
+
+- **End** carries no files from you: `change propose --factory <name>` builds the end block (docs/formats.md, "Ending a factory") from the factory's open tasks, requests, effects waiting for a check, schedules, tool grants, outside to-dos, docs, announcements and agents, and where each goes; the card shows it. For a temporary factory, the proposal runs `factory end-check` itself and records its result as `condition_met`; when it says met, the end is a tightening and applies at once, else it waits for a card (a `condition_met` in FILE is refused). To hand a doc to a role instead of archiving it, give `docs_to: {<path>: <role>}`. The change file lives in the project's `changes/`, since the factory's folder moves to `archive/` while steps remain. The validator refuses an end while another factory's open task waits on this factory's `provides` and no hand-over is listed.
+- **Apply** runs the end's steps in order, each safe to repeat: hand open tasks to the receiving factory's intake, withdraw open requests, hand effects waiting for a check to you (`effects`), end its announcements, switch its schedules off (`schedules-off`), remove its tool grants (`tools`), raise the outside to-dos, archive docs, or hand them over (a doc in the factory's folder moves to the project's `context/<name>/`; `docs-hand-over`: tell the named role that path), end its agents, write `final-report.md`, move `factories/<name>/` to `archive/<name>-<date>/`, then write nightshift.yaml without it and rebuild status. Do each step it waits on, then `--did` it.
+- **`/factory remove`** is proposed with `--project` and carries no files: one card with an end block per factory, every schedule (the steward's too), and the setup to-dos to undo outside. Applying it ends every factory as above, switches every schedule off, ends the steward and raises the undo to-dos. `nightshift/` stays, with the ledger, as the record; every schedule stays off until a later `/factory init` starts over (init is allowed again then).
 
 ## /factory status
 

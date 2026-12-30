@@ -45,11 +45,11 @@ def project(tmp_path):
 
 
 def wake_start(p, now):
-    """Steps 1 and 2 of the wake routine: config hashes, then a half-applied change."""
-    assert p.ok("orchestrator", "config", "check-hash", "--all", now=now)["matches"] is True
+    """Steps 2 and 3 of the wake routine: a half-applied change, then config hashes."""
     code, out = p.ns("orchestrator", "change", "resume", now=now)
     # change resume is T12's; until it lands the command answers "not enabled" (exit 9).
     assert code == 0 and out["resumed"] == [] or code == 9
+    assert p.ok("orchestrator", "config", "check-hash", "--all", now=now)["matches"] is True
 
 
 def events(p, kind=None):

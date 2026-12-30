@@ -84,7 +84,8 @@ def test_no_vendor_names(path):
 
 
 def test_wake_routine_keeps_the_spec_order():
+    # change resume comes before the hash check: a half-applied change would read as a mismatch.
     body = front_matter(FILES[0])[1].split("### The wake routine")[1].split("\n### ")[0]
     steps = re.findall(r"^\d+\. \*\*([^*]+)\*\*", body, re.M)
-    assert steps == ["Load.", "Versions and hashes.", "Half-applied changes.", "Announcements.",
+    assert steps == ["Load.", "Half-applied changes.", "Versions and hashes.", "Announcements.",
                      "What woke you, urgent first.", "Records.", "Status.", "Checkpoint."]

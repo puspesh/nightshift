@@ -60,15 +60,15 @@ def test_bad_entry_refused(change):
 
 def cli_section():
     cli = (ROOT / "docs" / "cli.md").read_text()
-    assert "| `ask-model` | `nslib.other_model`; exit 9 until it is built | S9 (other-model T2) |" in cli
+    assert "| `ask-model` | `nslib.other_model` | S9 (other-model T2) |" in cli
     return cli.split("### ask-model (S9)")[1].split("\n### ")[0]
 
 
 def test_cli_lists_ask_model_with_its_exit_codes():
     sec = cli_section()
-    assert "`ask-model --tool NAME --prompt-file F --run RUN_ID [--lead-number N]`" in sec
-    assert "Exit 9 until other-model T2 builds it." in sec
-    assert "exits 4 with `blocked: tool:<name>:down`" in sec
+    assert "`ask-model --tool NAME --prompt-file F --run RUN_ID [--lead-number N] [--approval ID]`" in sec
+    assert "Exit 9" not in sec  # built by other-model T2
+    assert "exits 4 with `blocked: tool:<name>:<kind>`" in sec
     assert sec.count("Exit 3") >= 3 and "Exit 2" in sec
 
 

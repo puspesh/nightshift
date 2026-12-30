@@ -11,6 +11,7 @@ import importlib.util
 import json
 import re
 import socket
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -217,3 +218,31 @@ def test_the_provider_name_appears_only_inside_its_adapter_folder():
             if name.search(path.read_text(errors="ignore")):
                 found.append(str(path.relative_to(CORE)))
     assert found == []
+
+
+# --------------------------------------------------------------------------
+# Redirects (other-model T2): a call is strictly one request to the approved api_host
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_a_redirect_is_refused_not_followed(adapter, status):
+    fake = FakeHttp(status=status, headers={"Location": "https://elsewhere.example/v1/chat/completions"}, body=b"")
+    with pytest.raises(OutsideFailure, match=rf"^down: HTTP {status} redirect"):
+        send(adapter, fake)
+    assert len(fake.calls) == 1 and fake.calls[0]["url"].startswith(f"https://{adapter.api_host()}/")
+
+
+def test_the_real_transport_never_follows_a_redirect(adapter, monkeypatch):
+    """The opener's redirect handler answers None, so urllib raises the 3xx instead of a second request."""
+    handler = next(h for h in adapter.OPENER.handlers if isinstance(h, urllib.request.HTTPRedirectHandler))
+    assert isinstance(handler, adapter._NoRedirect)
+    req = urllib.request.Request(f"https://{adapter.api_host()}/v1/chat/completions", data=b"{}", method="POST")
+    assert handler.redirect_request(req, None, 307, "Temporary Redirect", {}, "https://elsewhere.example/") is None
+    calls = []
+
+    def fake_open(request, timeout):
+        calls.append(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, 302, "Found", {"Location": "https://elsewhere.example/"}, None)
+    monkeypatch.setattr(adapter.OPENER, "open", fake_open)
+    status, _, _ = adapter._urllib(req.full_url, {}, b"{}", 5)
+    assert status == 302 and calls == [req.full_url]

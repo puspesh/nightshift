@@ -14,7 +14,7 @@ What it does, and what it never does:
   ``api_host``: the platform adds it on the way out. The only headers this code
   sets are Content-Type and Accept, and an option that looks like a key is
   refused.
-- It never retries: a call that spends money runs once. A failure raises
+- It never retries and never follows a redirect: a call that spends money is one request, once. A failure raises
   ``OutsideFailure`` whose message starts with its kind (``auth``, ``rate`` or
   ``down``), which the caller reports as ``blocked: tool:<name>:<kind>``. The
   message carries the HTTP status, never the prompt or the provider's text.
@@ -52,11 +52,21 @@ def api_host() -> str:
     return host
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: a call is strictly one request to the approved api_host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # urllib then raises HTTPError with the 3xx status, which request() refuses
+
+
+OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def _urllib(url: str, headers: dict, body: bytes, timeout: float):
-    """One HTTPS POST. Returns (status, headers, body); status 0 means no answer."""
+    """One HTTPS POST, redirects refused. Returns (status, headers, body); status 0 means no answer."""
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310 - https only, fixed host
+        with OPENER.open(req, timeout=timeout) as resp:  # https only, fixed host, no redirects
             return resp.status, dict(resp.headers), resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers or {}), exc.read() if exc.fp else b""
@@ -106,6 +116,8 @@ def request(prompt: str, options: dict | None = None) -> dict:
     url = f"https://{api_host()}{PATH}"
     status, resp_headers, raw = (TRANSPORT or _urllib)(url, headers, json.dumps(body).encode("utf-8"),
                                                        options.get("timeout", TIMEOUT))
+    if 300 <= status < 400:
+        raise OutsideFailure(f"down: HTTP {status} redirect from the other model's API, not followed")
     if not 200 <= status < 300:
         raise OutsideFailure(f"{_kind(status)}: HTTP {status or 'no answer'} from the other model's API")
     try:

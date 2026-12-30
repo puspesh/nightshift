@@ -1,0 +1,13 @@
+# The development type's effect registry: it only tightens core entries
+# (registry/effects/). Format: registry/effect.schema.json, $defs/type_registry.
+merge_code_pr:
+  pre_check:
+    - id: base-is-factory-base
+      text: "The PR's base is the branch tools.code.options.base_branch names for that repo, or the repo's default branch."
+    - id: docs-in-same-pr
+      text: "Docs the change makes stale are updated in the same PR (D2)."
+  verified_when:
+    - id: merged-into-base
+      text: "The merge commit is on that base branch (code commit-log --branch BASE)."
+env_var_change:
+  never_auto: true

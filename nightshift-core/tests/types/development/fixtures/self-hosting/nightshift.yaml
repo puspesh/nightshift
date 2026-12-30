@@ -1,0 +1,23 @@
+# A project whose development factory builds nightshift itself: the code repo is
+# the public master repo, and PRs go into a working branch, not the default branch.
+# Made-up values except the public repo's own name.
+skill: nightshift-core 0.1
+time_zone: UTC
+repos: [nightshift]
+repo_settings:
+  nightshift:
+    address: puspesh/nightshift
+    visibility: public
+services:
+  code_host: github
+  task_store: files
+commit_author:
+  name: Example Owner
+  email: "1234567+example-owner@users.noreply.github.com"
+threads_max: 6
+incident_slots: 1
+steward: "07:00"
+models:
+  default: opus
+  reviewer: fable
+factories: [nightshift-dev]

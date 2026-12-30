@@ -144,7 +144,7 @@ def test_schedules_and_tools_from_config(run, ns_root, effective_stub):
         ("dev-lead", "0 9 * * 1", "Asia/Singapore", True), ("dev-lead", "0 3 * * *", "UTC", False)]
     tools = json.loads((ns_root / "status/tools.json").read_text())["tools"]
     assert [(t["name"], t.get("role")) for t in tools] == [
-        ("code", "code_host"), ("code_host", "code_host"), ("docs", None), ("task_store", "task_store")]
+        ("code_host", "code_host"), ("connector:drive", None), ("task_store", "task_store")]
     assert tools[0]["last_success_at"] is None
 
 
@@ -334,3 +334,18 @@ def test_agents_end_keeps_the_entry_and_its_start(run, ns_root):
     code, out = run("--role", "orchestrator", "agents", "raise-lead", "dev-lead", "--from", "1")
     assert code == 3 and "ended" in out["error"]["message"]
     assert run("--role", "orchestrator", "status", "rebuild", "--only", "agents")[0] == 0
+
+
+def test_tools_keyed_by_what_is_behind_them(run, ns_root, effective_stub):
+    """Two factories that name a tool the same don't share an entry; a factory's tool name maps to its key."""
+    (ns_root / "nightshift.yaml").write_text("time_zone: UTC\nfactories: [development, content]\nservices: {}\n")
+    effective_stub["development"] = {"tools": {"docs": {"connector": "drive"}}}
+    effective_stub["content"] = {"tools": {"docs": {"connector": "notes"}}}
+    run("--role", "orchestrator", "status", "rebuild", "--only", "tools")
+    tools = json.loads((ns_root / "status/tools.json").read_text())["tools"]
+    assert [t["name"] for t in tools] == ["connector:drive", "connector:notes"]
+    code, out = run("--role", "orchestrator", "status", "tool-result", "docs", "--factory", "content", "--ok")
+    assert code == 0 and out["name"] == "connector:notes"
+    tools = {t["name"]: t for t in json.loads((ns_root / "status/tools.json").read_text())["tools"]}
+    assert tools["connector:notes"]["last_success_at"] and tools["connector:drive"]["last_success_at"] is None
+    assert run("--role", "orchestrator", "status", "tool-result", "nope", "--factory", "content", "--ok")[0] == 4

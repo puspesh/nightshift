@@ -1,0 +1,17 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T06:10:00+08:00",
+  "schedules": [
+    {
+      "id": "project:steward:06:00",
+      "kind": "schedule",
+      "role": "steward",
+      "factory": null,
+      "when": "06:00",
+      "time_zone": "Asia/Singapore",
+      "on": true,
+      "change": "orchestrator-20261228T001000Z-s1s2",
+      "last_run_at": "2026-12-30T06:00:00+08:00"
+    }
+  ]
+}

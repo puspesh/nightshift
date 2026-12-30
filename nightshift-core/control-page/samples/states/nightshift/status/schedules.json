@@ -1,0 +1,50 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T06:10:00+08:00",
+  "schedules": [
+    {
+      "id": "project:steward:06:00",
+      "kind": "schedule",
+      "role": "steward",
+      "factory": null,
+      "when": "06:00",
+      "time_zone": "Asia/Singapore",
+      "on": true,
+      "change": "orchestrator-20261228T001000Z-s1s2",
+      "last_run_at": "2026-12-30T06:00:00+08:00"
+    },
+    {
+      "id": "content:content-lead:09:00",
+      "kind": "schedule",
+      "role": "content-lead",
+      "factory": "content",
+      "when": "09:00",
+      "time_zone": "Asia/Singapore",
+      "on": true,
+      "change": "orchestrator-20261228T001000Z-s3s4",
+      "last_run_at": "2026-12-30T09:00:00+08:00"
+    },
+    {
+      "id": "research:research-lead:09:00",
+      "kind": "schedule",
+      "role": "research-lead",
+      "factory": "research",
+      "when": "09:00",
+      "time_zone": "Asia/Singapore",
+      "on": true,
+      "change": "orchestrator-20261228T001000Z-s3s4",
+      "last_run_at": "2026-12-30T09:00:00+08:00"
+    },
+    {
+      "id": "marketing:marketing-lead:09:00",
+      "kind": "schedule",
+      "role": "marketing-lead",
+      "factory": "marketing",
+      "when": "09:00",
+      "time_zone": "Asia/Singapore",
+      "on": true,
+      "change": "orchestrator-20261228T001000Z-s3s4",
+      "last_run_at": "2026-12-30T09:00:00+08:00"
+    }
+  ]
+}

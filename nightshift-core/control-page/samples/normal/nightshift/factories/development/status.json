@@ -1,0 +1,222 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T10:06:00+08:00",
+  "factory": "development",
+  "lead_number": 1,
+  "state": "running",
+  "reason": "2 tasks in build",
+  "current_task": "pricing-toggle/v2/T2",
+  "taken": [],
+  "plans": [],
+  "tasks": [
+    {
+      "id": "pricing-toggle/v2/T2",
+      "stage": "build",
+      "stage_since": "2026-12-30T09:00:00+08:00",
+      "blocked": false
+    },
+    {
+      "id": "pricing-toggle/v2/T3",
+      "stage": "review",
+      "stage_since": "2026-12-30T09:30:00+08:00",
+      "blocked": false
+    },
+    {
+      "id": "pricing-toggle/v2/T4",
+      "stage": "ready",
+      "stage_since": "2026-12-30T08:10:00+08:00",
+      "blocked": false
+    }
+  ],
+  "last_runs": [
+    {
+      "run": "development-lead-20261229T161000Z-r0r1",
+      "result": "done",
+      "at": "2026-12-30T00:10:00+08:00"
+    }
+  ],
+  "goals": [
+    {
+      "goal": "G1",
+      "value": 3,
+      "target": 4,
+      "pace_needed": 3,
+      "measured_at": "2026-12-30T10:00:00+08:00",
+      "source": "task store"
+    },
+    {
+      "goal": "G2",
+      "value": 92,
+      "target": 95,
+      "pace_needed": null,
+      "measured_at": "2026-12-30T10:00:00+08:00",
+      "source": "test runner"
+    }
+  ],
+  "pending_checks": [],
+  "open_requests": [
+    "dev-lead-20261230T010500Z-a7k2",
+    "dev-lead-20261230T001500Z-m3n4",
+    "dev-lead-20261230T014000Z-h6j7"
+  ],
+  "readings": [
+    {
+      "at": "2026-12-29T22:40:00+08:00",
+      "memory": 49,
+      "cpu": 23,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-29T23:10:00+08:00",
+      "memory": 56,
+      "cpu": 28,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-29T23:40:00+08:00",
+      "memory": 63,
+      "cpu": 33,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T00:10:00+08:00",
+      "memory": 55,
+      "cpu": 25,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T00:40:00+08:00",
+      "memory": 62,
+      "cpu": 30,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T01:10:00+08:00",
+      "memory": 54,
+      "cpu": 35,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T01:40:00+08:00",
+      "memory": 61,
+      "cpu": 27,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T02:10:00+08:00",
+      "memory": 53,
+      "cpu": 32,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T02:40:00+08:00",
+      "memory": 60,
+      "cpu": 24,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T03:10:00+08:00",
+      "memory": 52,
+      "cpu": 29,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T03:40:00+08:00",
+      "memory": 59,
+      "cpu": 34,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T04:10:00+08:00",
+      "memory": 51,
+      "cpu": 26,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T04:40:00+08:00",
+      "memory": 58,
+      "cpu": 31,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T05:10:00+08:00",
+      "memory": 50,
+      "cpu": 23,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T05:40:00+08:00",
+      "memory": 57,
+      "cpu": 28,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T06:10:00+08:00",
+      "memory": 49,
+      "cpu": 33,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T06:40:00+08:00",
+      "memory": 56,
+      "cpu": 25,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T07:10:00+08:00",
+      "memory": 63,
+      "cpu": 30,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T07:40:00+08:00",
+      "memory": 55,
+      "cpu": 35,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T08:10:00+08:00",
+      "memory": 62,
+      "cpu": 27,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T08:40:00+08:00",
+      "memory": 54,
+      "cpu": 32,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T09:10:00+08:00",
+      "memory": 61,
+      "cpu": 24,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T09:40:00+08:00",
+      "memory": 53,
+      "cpu": 29,
+      "disk": 52
+    },
+    {
+      "at": "2026-12-30T10:10:00+08:00",
+      "memory": 61,
+      "cpu": 33,
+      "disk": 52
+    }
+  ],
+  "agents": [
+    {
+      "role": "coder-1",
+      "state": "running",
+      "now": "T2 toggle UI",
+      "last_seen": "2026-12-30T10:07:00+08:00"
+    },
+    {
+      "role": "reviewer-1",
+      "state": "waiting",
+      "now": "Waiting for T3",
+      "last_seen": "2026-12-30T09:58:00+08:00"
+    }
+  ]
+}

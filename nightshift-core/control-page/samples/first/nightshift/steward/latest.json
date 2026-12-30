@@ -1,0 +1,19 @@
+{
+  "id": "steward-20261229T220000Z-w1w2",
+  "run_at": "2026-12-30T06:00:00+08:00",
+  "checks": [
+    {
+      "check": "ledger",
+      "result": "pass",
+      "detail": "ok"
+    },
+    {
+      "check": "announcements",
+      "result": "pass",
+      "detail": "ok"
+    }
+  ],
+  "flags": [],
+  "proposals": [],
+  "counts_per_action": {}
+}

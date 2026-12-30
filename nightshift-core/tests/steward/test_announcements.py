@@ -131,7 +131,7 @@ def test_an_announcement_for_a_factory_no_longer_listed_is_a_flag(p):
 # --------------------------------------------------------------------------
 
 def test_steward_run_runs_the_announcement_check_and_raises_a_request(p, monkeypatch):
-    for name in steward.CHECKS:  # only this check matters here; the core ones have their own tests
+    for name in (n for n in steward.CHECKS if n != "announcements"):  # only this check matters here; the others have their own tests
         monkeypatch.setitem(steward.RUNNERS, name, lambda c, ns, since: ({"result": "pass"}, [], {}))
     aid = send(p)
     announce.resent(at(p, "2026-12-30T06:20:00Z"), aid)

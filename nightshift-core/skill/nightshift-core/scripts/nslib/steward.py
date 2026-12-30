@@ -53,8 +53,7 @@ from types import SimpleNamespace
 
 from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hashing, ledger, records
 
-CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors")
-MORE_CHECKS = ("announcements",)
+CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
 AUTO_WINDOW = timedelta(days=30)
@@ -572,10 +571,10 @@ RUNNERS = {
 
 def run_checks(ctx, only=None, since=None, confirmed=()):
     """(checks, flags, extra): every core check, or those in ``only``."""
-    names = list(only or CHECKS + MORE_CHECKS)
+    names = list(only or CHECKS)
     for name in names:
         if name not in RUNNERS:
-            raise UsageError(f"unknown check {name!r}; checks: {', '.join(CHECKS + MORE_CHECKS)}")
+            raise UsageError(f"unknown check {name!r}; checks: {', '.join(CHECKS)}")
     ns = nightshift(ctx)
     checks, flags, extra = [], [], {}
     for name in names:

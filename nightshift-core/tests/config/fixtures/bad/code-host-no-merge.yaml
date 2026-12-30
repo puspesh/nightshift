@@ -4,4 +4,10 @@ role: code_host
 version: "0.1"
 summary: x
 operations: [merge]
-capabilities: {merge_methods: [squash], deploy_event: null, protected_branches: false, app_scope: selected, pr_watch: false, reached_via: cli}
+capabilities:
+  merge_methods: [squash]
+  deploy_event: null
+  protected_branches: false
+  app_scope: selected
+  pr_watch: false
+  reached_via: cli

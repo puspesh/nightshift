@@ -42,16 +42,15 @@
       }
     },
     "hash": {
-      "description": "Tree hash of type/ (docs/config.md, Type lock).",
+      "description": "ns.py hash --tree over type/ (docs/cli.md).",
       "$ref": "common.schema.json#/$defs/sha256"
     },
     "locked_at": {
-      "type": "string",
-      "format": "date-time"
+      "$ref": "common.schema.json#/$defs/timestamp"
     },
     "change": {
-      "description": "Id of the change that wrote this lock.",
-      "type": "string"
+      "description": "Id of the change record that wrote this lock.",
+      "$ref": "common.schema.json#/$defs/record_id"
     },
     "excluded_principles": {
       "description": "Principle ids from the pack this project leaves out, with the reason.",

@@ -1,2 +1,3 @@
 # schema: registry-override ; an override may not turn never_auto off
-env_var_change: {never_auto: false}
+env_var_change:
+  never_auto: false

@@ -1,0 +1,6 @@
+# schema: factory ; an area scope names its place (a repo or tool), not bare paths
+factory: development
+areas:
+  - name: main
+    lead: dev-lead
+    scope: ["**"]

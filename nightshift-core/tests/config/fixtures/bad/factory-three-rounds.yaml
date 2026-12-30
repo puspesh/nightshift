@@ -1,3 +1,4 @@
 # schema: factory ; bounded rework, at most 2 review rounds (P8)
 factory: development
-envelope: {review_rounds: 3}
+envelope:
+  review_rounds: 3

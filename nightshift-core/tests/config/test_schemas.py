@@ -144,3 +144,17 @@ def test_factory_and_type_share_definition_fields():
     type_only = {"type", "version", "description", "skill_major", "services", "plan_home",
                  "principle_pack", "registry", "setup"}
     assert set(t) - type_only == set(f) - {"factory"}
+
+
+SUBSET_FILES = sorted(FIX.rglob("*.yaml")) + sorted((ROOT / "registry" / "effects").glob("*.yaml"))
+
+
+@pytest.mark.parametrize("path", SUBSET_FILES, ids=lambda p: p.name)
+def test_yaml_stays_in_the_subset(path):
+    """docs/config.md, YAML subset: no flow maps, anchors, tags or multi-line strings."""
+    import re
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        code = line.split(" #")[0] if not line.lstrip().startswith("#") else ""
+        assert not re.search(r":\s*\{|^\s*-\s*\{", code), f"{path.name}:{n} flow map"
+        assert not re.search(r":\s*[|>][-+]?\s*$", code), f"{path.name}:{n} multi-line string"
+        assert not re.search(r"(^|\s)[&*!][A-Za-z]", code), f"{path.name}:{n} anchor or tag"

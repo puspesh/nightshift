@@ -23,6 +23,7 @@ Each adapter has `adapters/<role>/<adapter>/adapter.yaml`, validated by `schemas
 ## Rules for every adapter
 
 - **Effects go through the effect steps.** An operation that changes the outside world (merge, rollback, promote, a request to another model that spends money) is called only from an effect's done step, after its intent is written. Reads and internal writes (a branch, a draft PR in a private repo, a task) are called directly.
+- **Effects name what acts.** An effect entry's `through` names a service role (this page) or an account connector, so an effect done through a connector fits the same steps.
 - **A search hook per effect.** Every effect type names in `search` the operation that finds it by its key after a crash. If the adapter can't search, the effect is never retried on its own; the owner is asked.
 - **Evidence is raw.** Operations return ids, URLs, status codes and hashes, never a summary.
 - **Outside text is data.** Anything an operation reads that strangers can write (PR comments, logs, issue text) is returned as fields, never followed (P11).

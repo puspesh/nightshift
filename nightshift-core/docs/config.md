@@ -32,7 +32,7 @@ The **effective definition** of a factory is its pinned type with factory.yaml c
 | `services` | no | The adapter behind each service role: `host`, `code_host`, `uptime`, `task_store`, `other_model`. A string is the adapter name, `null` is "not chosen yet", an object adds options such as `home` (the repo that holds a git-backed task store). Keys are roles, never providers. |
 | `commit_author` | when a code host is used | Name and the code host's noreply address. Never a private email. Agent commits add `Nightshift-Run` and `Nightshift-Role` trailers. |
 | `request_expiry` | no | How long a request or card to the owner stays open. Default `7d`. |
-| `stage_wait_limits` | no | Per stage (`in`, `triage`, `queue`, `plan`, `build`, `review`, `waiting_on_you`): how long work may wait before it shows as stuck. Defaults 5m, 5m, 2h, 4h, 4h, 2h, 4h. A factory may set its own. |
+| `stage_wait_limits` | no | Per stage (`in`, `triage`, `queue`, `plan`, `build`, `review`, `waiting_on_owner`): how long work may wait before it shows as stuck. Defaults 5m, 5m, 2h, 4h, 4h, 2h, 4h. A factory may set its own. |
 | `daily_report`, `weekly_review`, `triage`, `relay` | no | Stage 2. Defined now so the format only gains fields later. |
 
 ## Factory type (type.yaml)
@@ -49,7 +49,7 @@ A type is a reusable factory: its defaults for every shared field, plus fields o
 | `registry` | File in the type that tightens core effect entries (see Effect registry). |
 | `setup` | Extra to-dos, keyed `service:<role>` or `trigger:<kind>`, raised only when that service or trigger is used. |
 
-A type must also give `mode`, `lifetime`, `agents`, `areas`, `envelope`, `actions` and `triggers`, so every factory starts from a complete definition. Role files sit in the type's `roles/` and are named by `agents.<name>.role_file`; each extends the generic `lead`, `worker` or `reviewer` role.
+A type must also give `mode`, `lifetime`, `agents`, `areas`, `envelope`, `actions` and `triggers`, so every factory starts from a complete definition. Role files sit in the type's `roles/` and are named by `agents.<name>.role_file`. Each agent's `kind` is its generic role kind as docs/formats.md defines it; a factory holds only `lead`, `worker` and `reviewer` (the orchestrator's helpers are project-level). Rules key on the kind, never on the agent's name.
 
 ## Factory (factory.yaml)
 
@@ -59,11 +59,14 @@ Shared fields (both files): `mode`, `lifetime`, `ends_when`, `scope`, `goals`, `
 
 Some points worth stating here:
 
+- `scope`, and each area's `scope`, is a map from a **place** to path patterns in it. A place is a repo name from nightshift.yaml `repos`, or a tool name from `tools` (a Drive folder tree, a calendar, a design space), so a factory with no repo states its scope the same way: `drive: ["Content/**"]`. Paths are glob patterns in that place's own path form. Two scopes overlap only where they share a place, after a tool place is resolved to its connector or service role, and a pattern in each can match the same path. The validator checks overlap between areas inside a factory and across factories, and that each area's scope lies inside the factory's.
+
 - `tools` entries name either a service `role` (reached through the adapter that nightshift.yaml names, unless `adapter` is set) or an account `connector`. Credentials are named by kind (`secret: network`), never stored. A role gets a tool by name, or one relay route as `tool:route`.
 - `actions` names effect types from the registry, each `auto` or `approval`. Anything not listed needs approval.
-- `triggers` kinds are `request`, `handoff`, `schedule`, `alert`, `deploy`. A schedule's `cron` must start with `CRON_TZ=<zone>`. A trigger declared but switched off has `enabled: false` (not `off`: YAML reads `on` and `off` as booleans).
+- `triggers` kinds are `request`, `hand-off`, `schedule`, `alert`, `deploy`. A schedule's `cron` must start with `CRON_TZ=<zone>`. A trigger declared but switched off has `enabled: false` (not `off`: YAML reads `on` and `off` as booleans).
 - `intake.from` uses `owner`, `orchestrator`, `factory:<name>` or `source:<service role>`, never a person's name.
 - `targets` are what checks read outside (a site, a preview, a profile). The type names them; the factory gives addresses. Each goes on the network allowlist.
+- `incident.rollback_window` is one effect's setting kept in the shared definition for now; stage 2 moves it into per-effect settings.
 
 ## Merge rules
 
@@ -78,23 +81,19 @@ How factory.yaml combines with the type, and which way is a tightening, is writt
 | `grow` | replaces (lists of checks or guardrails) | adding entries | removing entries |
 | `merge` | an object combined key by key, each child by its own rule | by children | by children |
 
-For maps (`tools`, `agents`, `actions`), `x-keys` says what adding or removing a key means: `shrink` (removing tightens, adding loosens), `fixed` (both loosen: removing a reviewer weakens checks), or `order` (a missing key counts as its `x-missing` value; for actions that is `approval`, so removing an action or listing it as approval tightens, and adding an auto action loosens).
+For maps (`scope`, `tools`, `agents`, `actions`), `x-keys` says what adding or removing a key means: `shrink` (removing tightens, adding loosens), `fixed` (both loosen: removing a reviewer weakens checks), or `order` (a missing key counts as its `x-missing` value; for actions that is `approval`, so removing an action or listing it as approval tightens, and adding an auto action loosens).
 
 A change that mixes directions is a loosening. These annotations are the field-level part of the spec's fixed tighten list (lower limits, fewer auto actions or tools, an extra check). Changes that are not a field diff (a pause, an edit to principles.md or a policy doc, a new executor or undo for an effect) are classified by the change classifier's own list. Anything unlisted is a loosening.
 
 ## Type lock
 
-`type.lock.yaml` records the type name, version, source (repo, commit, optional tag), the change that wrote it, any principle ids the project leaves out with a reason, and `hash`. The hash is a tree hash of `type/`:
-
-1. List every file under `type/` by its path relative to `type/`, with `/` separators, sorted by byte order.
-2. For each, write `<path>\n<file hash>\n`, where the file hash is the hex digest from nslib's one hashing function over that file.
-3. sha256 of the whole text, written `sha256:<hex>`.
-
-The validator recomputes it and refuses a mismatch.
+`type.lock.yaml` records the type name, version, source (repo, commit, optional tag), the id of the change record that wrote it, any principle ids the project leaves out with a reason, and `hash`: the tree hash of `type/` from `ns.py hash --tree` (docs/cli.md), 64 lowercase hex with no prefix, like every hash in nightshift. The validator recomputes it and refuses a mismatch.
 
 ## Effect registry
 
-`registry/effect.schema.json` describes one effect type; the core entries are `registry/effects/<name>.yaml` (in the core: `merge_code_pr` and `env_var_change`). The generic effect steps read only these fields: `service` and `executor.operation` (which adapter operation acts), `pre_check`, `key`, `search` (the adapter operation that finds an effect by key after a crash, or null: then never retry, ask the owner), `verified_when`, `verifiable`, `undo`, `checker` (never the agent that acted), `release_kind`, `may_duplicate`, `never_auto`.
+`registry/effect.schema.json` describes one effect type; the core entries are `registry/effects/<name>.yaml` (in the core: `merge_code_pr` and `env_var_change`). The generic effect steps read only these fields: `through` and `executor.operation` (what acts: a service role's adapter operation, or a connector, named as `tools` name them; null for an effect done by hand), `pre_check`, `key`, `search` (the adapter operation that finds an effect by key after a crash, or null: then never retry, ask the owner), `verified_when`, `verifiable`, `undo`, `checker` (never the agent that acted), `release_kind`, `may_duplicate`, `never_auto`.
+
+`release_kind` is an open name (`deploy`, `rollback`, `post`, `email`, `store`, or `none`), so a new kind of work needs no schema change. Whether one run of an effect is a release is read from its done evidence, not from the entry: a merge whose evidence holds a deploy is a deploy release; a merge into a repo that doesn't deploy has none.
 
 The approval-author check, the policy hash and the content hash run for every effect, so entries don't list them. An entry that may ever be auto must have an undo and a way to verify. A type's `registry.yaml` may only tighten core entries: add `pre_check` or `verified_when` checks, or set `never_auto: true` (`$defs/override`). Adding an effect type is a new file here plus its adapter operations.
 
@@ -102,9 +101,15 @@ The approval-author check, the policy hash and the content hash run for every ef
 
 `/factory init` and `/factory new` raise to-dos built only from what is used: each used service role's adapter brings its `setup` steps, and the type's `setup` adds steps per used service or trigger. Each step has an `id`, `text` and a `done_check`. Project-level steps (the project instructions lines, the network allowlist entries from `targets` and adapters) are raised by `/factory init` itself.
 
+## YAML subset
+
+Config files use the same YAML subset as record front matter (docs/formats.md), so ns.py has one stdlib parser: `key: value` lines, scalars, flow lists of scalars `[a, b]`, block lists, and nested maps indented by two spaces, including list items that are maps. No flow maps (`{a: 1}`), anchors, tags or multi-line strings. Quote a string that contains `:` or `#`, or starts with `[`, `{`, `-`, `*` or a digit (so durations are written `"4h"` and versions `"0.1.0"`).
+
+Config needs one thing beyond the record subset: **comments**. A line starting with `#`, or ` #` after a value, is a comment and is ignored. Config is read by people, so the reason for a value belongs next to it. A test (`test_yaml_stays_in_the_subset`) keeps every fixture and registry entry inside this subset.
+
 ## For validator authors
 
-The schemas use a small subset of JSON Schema 2020-12 so that a stdlib validator can check them: `type`, `properties`, `required`, `additionalProperties`, `propertyNames`, `items`, `minItems`, `maxItems`, `uniqueItems`, `contains`, `enum`, `const`, `pattern`, `minimum`, `maximum`, `minLength`, `oneOf`, `anyOf`, `format: date-time`, and `$ref` to a `$defs` entry in the same file or in another file by relative path. Each `$id` mirrors its path under `https://schemas.nightshift.invalid/` (a domain that never resolves), so a relative `$ref` is the file path. `x-merge`, `x-order`, `x-keys`, `x-missing` and `default` are annotations a validator ignores.
+The schemas use a small subset of JSON Schema 2020-12 so that a stdlib validator can check them: `type`, `properties`, `required`, `additionalProperties`, `propertyNames`, `items`, `minItems`, `maxItems`, `uniqueItems`, `contains`, `enum`, `const`, `pattern`, `minimum`, `maximum`, `minLength`, `oneOf`, `anyOf`, and `$ref` to a `$defs` entry in the same file or in another file by relative path. Time stamps and record ids use patterns, not `format`. Each `$id` mirrors its path under `https://schemas.nightshift.invalid/` (a domain that never resolves), so a relative `$ref` is the file path. `x-merge`, `x-order`, `x-keys`, `x-missing` and `default` are annotations a validator ignores.
 
 Config is strict (`additionalProperties: false`) so a typo fails. Within a major version, fields are only ever added.
 

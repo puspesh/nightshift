@@ -2,40 +2,75 @@
 type: example
 version: "0.1.0"
 skill_major: 0
-description: One area, a lead, workers and a reviewer, plans in the repo.
+description: "One area, a lead, workers and a reviewer, plans in the repo."
 services:
   required: [code_host, task_store]
   optional: [host]
 mode: hands-on
 lifetime: always-on
-plan_home: {where: repo, path: "docs/plans/{slug}/", approved_by: merge}
+plan_home:
+  where: repo
+  path: docs/plans/{slug}/
+  approved_by: merge
 principle_pack: principles.md
 registry: registry.yaml
 setup:
-  "service:code_host":
+  service:code_host:
     - id: lead-setup-pr
-      text: Merge the lead's setup PR, which adds the checkpoint section to the repo's CLAUDE.md.
+      text: "Merge the lead's setup PR, which adds the checkpoint section to the repo's CLAUDE.md."
       done_check: The section is on the default branch.
 areas:
-  - {name: main, lead: lead, paths: ["**"]}
-envelope: {threads_at_once: 3, threads_per_day: 12, largest_plan: L, review_rounds: 2, deadline: 8h}
+  - name: main
+    lead: lead
+    scope:
+      app: ["**"]
+envelope:
+  threads_at_once: 3
+  threads_per_day: 12
+  largest_plan: L
+  review_rounds: 2
+  deadline: "8h"
 approvals_waiting_max: 5
 asks_per_day: 5
-stage_wait_limits: {review: 2h}
+stage_wait_limits:
+  review: "2h"
+scope:
+  app: ["**"]
 tools:
-  code: {role: code_host}
+  code:
+    role: code_host
 agents:
-  lead:     {role: lead, role_file: roles/lead.md, lifetime: persistent, standing: true, tools: [code]}
-  worker:   {role: worker, role_file: roles/worker.md, lifetime: transitory, max_at_once: 3, tools: [code]}
-  reviewer: {role: reviewer, lifetime: transitory, model: different-from-worker, max_at_once: 1, tools: [code]}
+  lead:
+    kind: lead
+    role_file: roles/lead.md
+    lifetime: persistent
+    standing: true
+    tools: [code]
+  worker:
+    kind: worker
+    role_file: roles/worker.md
+    lifetime: transitory
+    max_at_once: 3
+    tools: [code]
+  reviewer:
+    kind: reviewer
+    lifetime: transitory
+    model: different-from-worker
+    max_at_once: 1
+    tools: [code]
 actions:
   merge_code_pr: approval
   env_var_change: approval
 triggers:
-  - {kind: request}
-  - {kind: handoff}
-  - {kind: deploy, source: code_host, enabled: false}
+  - kind: request
+  - kind: hand-off
+  - kind: deploy
+    source: code_host
+    enabled: false
 intake:
-  - {kind: change-request, from: [owner, orchestrator], needs: [what, why, done-when], primary: true}
+  - kind: change-request
+    from: [owner, orchestrator]
+    needs: [what, why, done-when]
+    primary: true
 targets: []
 provides: []

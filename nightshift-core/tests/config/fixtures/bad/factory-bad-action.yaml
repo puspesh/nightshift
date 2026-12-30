@@ -1,3 +1,4 @@
 # schema: factory ; actions are auto or approval only
 factory: development
-actions: {merge_code_pr: sometimes}
+actions:
+  merge_code_pr: sometimes

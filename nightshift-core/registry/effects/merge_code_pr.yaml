@@ -1,28 +1,29 @@
 name: merge_code_pr
 version: 1
 summary: Merge a reviewed pull request into the default branch with a merge commit.
-service: code_host
+through:
+  role: code_host
 executor:
-  who: [owner, lead]          # a lead only under an approval
+  who: [owner, lead]
   operation: merge
 pre_check:
   - id: reviewed-head
     text: The commit the reviewer passed is the pull request's head.
   - id: checks-passed
-    text: The plan's acceptance checks passed on that commit, and the host's build too where the repo deploys.
+    text: "The plan's acceptance checks passed on that commit, and the host's build too where the repo deploys."
 key: [pr, head_commit]
-search: find_merge              # the commit log shows whether the PR was merged
+search: find_merge
 verified_when:
   - id: merged-is-reviewed
     text: The merged commit's parent on the PR side is the reviewed commit.
   - id: live-has-commit
-    text: Where the repo deploys, the live deploy contains the merge commit and the target's check passes.
+    text: "Where the repo deploys, the live deploy contains the merge commit and the target's check passes."
 verifiable: true
 undo:
   text: Open and merge a revert pull request (itself a merge_code_pr).
   effect: merge_code_pr
 checker: reviewer
-release_kind: {when_target_deploys: deploy}
-may_duplicate: false            # merging a merged PR is refused by the code host
+release_kind: deploy
+may_duplicate: false
 never_auto: false
-notes: Merge commit only, never squash or rebase, or the merge check can't compare commits.
+notes: "Merge commit only, never squash or rebase, or the merge check can't compare commits."

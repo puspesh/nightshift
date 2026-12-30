@@ -1,3 +1,5 @@
 # schema: factory ; a tool names a service role or a connector
 factory: development
-tools: {code: {via: gh}}
+tools:
+  code:
+    via: gh

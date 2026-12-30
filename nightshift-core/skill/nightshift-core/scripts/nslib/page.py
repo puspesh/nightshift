@@ -26,7 +26,11 @@ import json
 from datetime import timedelta
 from pathlib import Path
 
-from . import NsError, ledger, records
+import os
+import re
+import secrets as _secrets
+
+from . import NotFound, NsError, Refused, UsageError, ledger, records
 
 STANDING_LIMIT = 93600  # seconds: 26 hours of silence for a lead, the steward or the orchestrator
 LONG_RUNNING = ("lead", "steward", "orchestrator")
@@ -521,7 +525,7 @@ def build(ctx, ns: dict, requests: dict, notes: list) -> dict:
                    "readable": agents_file is not None,
                    "written_at": agents_file.get("written_at") if agents_file else None, "threads": threads})
     old = records.read_json(root / "status" / "page.json", None) if (root / "status" / "page.json").is_file() else None
-    published = ((old or {}).get("published") or {}).get("artifact") if isinstance(old, dict) else None
+    published = _published(old)
     return {
         "role": ctx.role,
         "needs_you": data["needs_you"],
@@ -530,5 +534,86 @@ def build(ctx, ns: dict, requests: dict, notes: list) -> dict:
                           "threads": threads, "readings": _readings(statuses, leads), "status_files": rd.files},
         "latest": _latest(root, releases, changes),
         "freeze": _freeze(root),
-        "published": {"artifact": published},
+        "published": published,
     }
+
+
+# --------------------------------------------------------------------------
+# status publish: the orchestrator records the page's artifact id (it publishes nothing)
+# --------------------------------------------------------------------------
+
+PUBLISHED = ("artifact", "recorded_at", "replaced")
+
+
+def _published(old) -> dict:
+    """``published`` as the last page.json had it: the id and, once ``status publish`` set it,
+    ``recorded_at`` and ``replaced``. ``status rebuild`` keeps all three."""
+    pub = old.get("published") if isinstance(old, dict) else None
+    pub = pub if isinstance(pub, dict) else {}
+    return {"artifact": pub.get("artifact"), **{k: pub[k] for k in PUBLISHED[1:] if k in pub}}
+
+
+def _check_published(pub: dict) -> list[str]:
+    """What page.json's schema refuses in ``published`` (its patterns, read from the schema)."""
+    sch = records.schema("page")
+    props = sch["properties"]["published"]["properties"]
+    node = sch["$defs"]["artifact_id"]
+    id_re = re.compile(node["pattern"])
+
+    def ok(v):
+        return isinstance(v, str) and node["minLength"] <= len(v) <= node["maxLength"] and id_re.fullmatch(v)
+    out = [f"{k}={pub.get(k)!r} isn't an artifact id ({node['description']})" for k in ("artifact", "replaced")
+           if pub.get(k) is not None and not ok(pub[k])]
+    if pub.get("recorded_at") is not None and not records.common_pattern("timestamp").fullmatch(str(pub["recorded_at"])):
+        out.append(f"recorded_at={pub['recorded_at']!r} isn't a timestamp")
+    out += [f"published has an unknown field {k}" for k in pub if k not in props]
+    return out
+
+
+def publish(ctx, artifact: str, replace: bool = False) -> dict:
+    """Set ``published.artifact`` (with ``recorded_at`` and ``replaced``) in status/page.json and
+    keep every other field. The same id again changes nothing; a different id needs ``replace``."""
+    records.need_role(ctx)
+    if records.role_kind(ctx.root, ctx.role) != "orchestrator":
+        raise Refused("only the orchestrator runs status publish")
+    bad = _check_published({"artifact": artifact})
+    if bad:
+        raise UsageError(f"--artifact: {bad[0]}")
+    path = Path(ctx.root) / "status" / "page.json"
+    if not path.is_file():
+        raise NotFound("no status/page.json: run status rebuild first")
+    try:
+        page = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raise records.BadRecord(f"status/page.json can't be read ({exc}): run status rebuild") from None
+    if not isinstance(page, dict):
+        raise records.BadRecord("status/page.json isn't an object: run status rebuild")
+    old = _published(page)
+    result = {"artifact": artifact, "path": records.rel(ctx, path)}
+    if old["artifact"] == artifact:
+        return {**result, "replaced": old.get("replaced"), "written": False}
+    if old["artifact"] is not None and not replace:
+        raise Refused(f"the page is already published as {old['artifact']}: republish that artifact, "
+                      "or pass --replace if it is gone")
+    new = {"artifact": artifact, "recorded_at": records.now_iso(ctx), "replaced": old["artifact"]}
+    bad = _check_published(new)
+    if bad:
+        raise UsageError("; ".join(bad))
+    page["published"] = new
+    missing = records.missing_fields("page", page)
+    if missing:
+        raise records.BadRecord(f"status/page.json lacks {', '.join(missing)}: run status rebuild")
+    tmp = path.with_name(f".{path.name}.{_secrets.token_hex(4)}.tmp")
+    tmp.write_text(json.dumps(page, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+    return {**result, "replaced": new["replaced"], "written": True}
+
+
+def cli(argv, ctx) -> dict:
+    if argv[:1] != ["publish"]:
+        raise UsageError("usage: status publish --artifact ID [--replace]")
+    p = records._parser("status publish")
+    p.add_argument("--artifact", required=True)
+    p.add_argument("--replace", action="store_true")
+    a = records._parse(p, argv[1:])
+    return publish(ctx, a.artifact, a.replace)

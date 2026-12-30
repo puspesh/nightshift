@@ -106,7 +106,7 @@ The steward generates both at the `daily_report` and `weekly_review` times (role
 The page in the skill's `control-page/` folder shows `status/page.json` and the files it names, read live as the viewer. It writes nothing, and it holds no controls: its buttons copy chat commands, and `show <id>` is answered as replies.md says.
 
 - **Publish** it as a private artifact, only once the skill version that holds it is approved and in use: never from a branch or a version still waiting. Then give the owner the link in one line. The owner opens it and presses "Allow" once, so the page can read `nightshift/`; that consent is the owner's, never yours or an agent's.
-- **Record** the artifact's id in `status/page.json` as `published.artifact`, the one field there you write by hand. `status rebuild` keeps it, and the page shows its own version from it.
+- **Record** the artifact's id with `ns.py status publish --artifact ID` (docs/cli.md); never edit `status/page.json` by hand. `status rebuild` keeps it, and the page shows its own version from it. Pass `--replace` only when the recorded artifact is gone and you had to publish a new one.
 - **Republish** the same artifact, by the id in `published`, when a later approved skill version changes the page: never a second artifact.
 - **A new project**: `/factory init`'s apply step publishes the page the same way once a version with it is in use, and the owner allows it once.
 - Publishing gives the page to the owner alone. Sharing it further is the owner's to do.

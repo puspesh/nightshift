@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.nightshift.invalid/schemas/adapters/code-host.schema.json",
   "title": "Code host adapter: branches, pull requests, merges and the commit log",
-  "description": "Manifest of an adapter for the code_host role. Operations come from docs/adapters.md; an adapter lists the ones it supports, and a missing one means the general flow uses its fallback.",
+  "description": "Manifest of an adapter for the code_host role. Operations come from docs/adapters.md; an adapter lists the ones it supports, and a missing one means the general flow uses its fallback; for the four read-only operations the steward's checks use, the check that needs a missing one raises a flag \"can't run: code host has no <operation>\".",
   "x-repo-settings": true,
   "x-tool-options": {
     "base_branch": {
@@ -46,7 +46,11 @@
           "merge",
           "find_merge",
           "commit_log",
-          "watch_pr"
+          "watch_pr",
+          "list_branches",
+          "list_drafts",
+          "search_code",
+          "commits_by_path"
         ]
       }
     },

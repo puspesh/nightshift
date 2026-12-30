@@ -10,4 +10,4 @@
 - decided_by: dev-lead
 - decided_at: 2026-12-30T16:58:00Z
 - supersedes: none
-- source: none
+- source: spec, "The steward: the orchestrator's helper": "Proposes cleanups such as old branches and drafts. Puspesh approves deletions."

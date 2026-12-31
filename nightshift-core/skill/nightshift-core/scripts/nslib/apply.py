@@ -744,6 +744,10 @@ def _outside(ctx, factory: str, rules: dict) -> list[dict]:
             # No code host adapter lists branches or draft PRs yet, so the owner looks.
             out.append({"kind": "look", "what": f"Look for open branches and draft PRs the factory left through {name}",
                         "service": role, "ref": None})
+    from .setup_todos import relay_rows  # a factory that takes alerts has rows in the relay's route table
+    if rows := relay_rows(ctx.root, factory, rules):
+        out.append({"kind": "service-row", "service": "relay", "ref": None, "what": "Remove the route-table rows "
+                    f"for {factory} ({', '.join(r['monitor'] for r in rows)}) from the relay, then redeploy it"})
     return out
 
 

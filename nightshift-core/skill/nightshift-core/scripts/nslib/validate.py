@@ -171,6 +171,7 @@ class Project:
     def __init__(self, root, ending: dict | None = None):
         self.root = Path(root)
         self.findings: list[dict] = []
+        self.notes: list[dict] = []  # told, never refused: a grant of a reserved relay route (rule_relay)
         # Factories an end or remove change being checked takes away: {name: its end block}. The change
         # drops them from nightshift.yaml, so they are still read here as they are now.
         self.ending = dict(ending or {})
@@ -699,6 +700,52 @@ def rule_calendars(p: Project):
                 seen[key] = n
 
 
+def rule_relay(p: Project):
+    """nightshift.yaml's relay block serves known routes, the three built ones included, and every
+    relay route a factory's tool or grant names is one it serves (relay plan, T4). A reserved host
+    route (S15) counts as served but is noted "not built". Findings go under the existing rule ids:
+    the block's under ``schema``, a route a tool or grant names under ``roles``."""
+    from .relay import BUILT, RESERVED
+    relay = p.config.get("relay")
+    served = None
+    if isinstance(relay, dict):
+        served = [r for r in relay.get("routes") or [] if isinstance(r, str)]
+        for r in served:
+            if r not in BUILT + RESERVED:
+                p.add("schema", "nightshift.yaml", f"relay route {r!r} isn't one the relay has "
+                                                  f"({', '.join(BUILT + RESERVED)})")
+        for r in BUILT:
+            if r not in served:
+                p.add("schema", "nightshift.yaml", f"the relay block lacks the {r} route, which every relay serves")
+        url = str(relay.get("url") or "")
+        if not url.startswith("https://") or any(c.isspace() for c in url):
+            p.add("schema", "nightshift.yaml", "the relay's url must be one https address")
+    elif relay is not None:
+        p.add("schema", "nightshift.yaml", "relay must be a block with url, version and routes")
+
+    def need(route, where):
+        if served is None:
+            p.add("roles", where, f"relay route {route!r} is named, but nightshift.yaml has no relay block")
+        elif route not in served:
+            p.add("roles", where, f"the relay doesn't serve route {route!r} (nightshift.yaml relay.routes)")
+        elif route in RESERVED:
+            p.notes.append({"rule": "roles", "path": where,
+                            "message": f"relay route {route!r} is reserved for the host routes: not built yet"})
+
+    for name, f in p.factories.items():
+        d = f["effective"]
+        tools = d.get("tools") or {}
+        relayed = {t for t, v in tools.items() if isinstance(v, dict) and v.get("via") == "relay"}
+        for t in sorted(relayed):
+            for route in tools[t].get("routes") or []:
+                need(route, _f(name, f"tools.{t}"))
+        for agent, a in (d.get("agents") or {}).items():
+            for grant in (a.get("tools") if isinstance(a, dict) else None) or []:
+                tool, _, route = str(grant).partition(":")
+                if route and tool in relayed:
+                    need(route, _f(name, f"agents.{agent}.tools"))
+
+
 # --- inputs, provides ---------------------------------------------------------
 
 
@@ -919,7 +966,7 @@ def rule_end(p: Project):
 
 
 RULES = [rule_schema, rule_names, rule_repos, rule_plan_home, rule_roles, rule_area_overlap, rule_calendars,
-         rule_provides, rule_primary,
+         rule_relay, rule_provides, rule_primary,
          rule_principles, rule_models, rule_other_model, rule_actions, rule_registry,
          rule_schedules, rule_lock, rule_secrets, rule_end]
 RULE_IDS = ["schema", "names", "repos", "plan-home", "roles", "area-overlap", "provides", "primary", "principles", "models",
@@ -952,15 +999,19 @@ def validate(root, factory: str | None = None, change: str | None = None) -> dic
             rules = dict(f["effective"])
             rules["effects"] = f["effects"]
             hashes[name] = eff.rules_hash(rules)
-    findings = p.findings
+    findings, notes = p.findings, p.notes
     if factory is not None:
         mine = _f(factory)
         findings = [x for x in findings if x["path"].startswith(mine + "/") or x["path"] == mine
                     or not x["path"].startswith("factories/") or mine in x["message"]]
+        notes = [x for x in notes if x["path"].startswith(mine + "/")]
         checked = hashes.get(factory) or digest("")
     else:
         checked = digest("".join(f"{k}\t{v}\n" for k, v in sorted(hashes.items())))
-    return {"findings": findings, "checked_hash": checked, "rules": RULE_IDS}
+    out = {"findings": findings, "checked_hash": checked, "rules": RULE_IDS}
+    if notes:
+        out["notes"] = notes
+    return out
 
 
 def report_text(result: dict) -> str:
@@ -1107,6 +1158,8 @@ def cli(argv: list[str], ctx) -> dict:
         raise UsageError("--write-into-change needs --change")
     result = validate(root, factory, change)
     out = {"findings": result["findings"], "checked_hash": result["checked_hash"]}
+    if result.get("notes"):
+        out["notes"] = result["notes"]
     if write:
         out["change_file"] = write_into_change(root, change, result, eff._ctx(ctx, "run"))
     if result["findings"]:

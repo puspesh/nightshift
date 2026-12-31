@@ -7,7 +7,9 @@ services and triggers its type uses. Where each step comes from:
 - the core itself: two project steps every project needs (the project
   instructions lines; and, per factory with targets, its network allowlist
   entries), plus "choose an adapter" for a service role a factory uses that
-  nightshift.yaml hasn't chosen yet;
+  nightshift.yaml hasn't chosen yet, and for a factory that takes alerts the
+  relay's route-table rows and, when the uptime adapter doesn't notify the
+  owner, an outside watcher (``relay_rows``);
 - each used service role's adapter: its manifest's ``setup`` steps;
 - the type: its ``setup`` steps keyed ``service:<role>``, ``trigger:<kind>`` or ``tool:<name>``,
   raised only when that service is used, that trigger is switched on, or that tool is in tools.
@@ -34,7 +36,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import NotEnabled, NotFound, UsageError, adapters, ledger, records
+from . import UsageError, adapters, ledger, records
 from . import effective as eff
 
 CORE_PROJECT = [
@@ -130,9 +132,8 @@ def _steps(root: Path, factory: str | None, raised=()) -> list[dict]:
                 # an adapter named by a tools entry also passes: the same lookup that raised the to-do
                 result=(True, f"an adapter is chosen for the {role.replace('_', ' ')}") if name else None)
         if name:
-            try:
-                man = adapters.manifest(adapters.find(role, name))
-            except (NotFound, NotEnabled):
+            man = _manifest_of(role, name)
+            if man is None:
                 add(factory, {"id": f"adapter-{name}",
                               "text": f"The {role.replace('_', ' ')} adapter {name} isn't in this skill version.",
                               "done_check": f"adapters/{role}/{name}/adapter.yaml exists."}, "core")
@@ -151,6 +152,8 @@ def _steps(root: Path, factory: str | None, raised=()) -> list[dict]:
     for tool in rules.get("tools") or {}:
         for step in setup.get(f"tool:{tool}") or []:
             add(factory, step, f"type, tool:{tool}")
+    for step in _relay_steps(root, factory, rules, ns):
+        add(factory, step, "core")
     urls = [t.get("url") or t.get("name") for t in rules.get("targets") or [] if isinstance(t, dict)]
     if urls:
         add(factory, {"id": "allowlist",
@@ -162,6 +165,86 @@ def _steps(root: Path, factory: str | None, raised=()) -> list[dict]:
             seen.add(t["topic"])
             unique.append(t)
     return unique
+
+
+# --- the relay (relay plan, T4) ------------------------------------------------
+#
+# A factory takes alerts when an alert trigger is switched on in its effective rules. Its sites
+# are watched through the relay's route table (schemas/config/relay-routes.schema.json), which only
+# the owner can change and redeploy, so /factory new raises a to-do with the rows to paste, and
+# /factory end (apply._outside) and remove (its undo to-dos) ask for them to be taken out.
+
+CHECK_DEFAULT = {"expect_status": 200, "timeout_ms": 10000}
+
+
+def takes_alerts(rules: dict) -> bool:
+    return any(isinstance(t, dict) and t.get("kind") == "alert" and t.get("enabled", True) is not False
+               for t in rules.get("triggers") or [])
+
+
+def _manifest_of(role: str, name: str) -> dict | None:
+    """An installed adapter's manifest, or None. Read from adapter.yaml alone: an adapter may be a manifest
+    without an adapter.py (the builtin uptime adapter runs inside the relay), and its setup steps still count."""
+    for d in adapters.search_dirs(role):
+        if (d / name / "adapter.yaml").is_file():
+            return adapters.manifest(d / name)
+    return None
+
+
+def _uptime_manifest(ns: dict, rules: dict) -> tuple[str | None, dict]:
+    """(adapter name, its capabilities) for the alerts' service role. An uptime adapter may be a manifest
+    alone (the builtin one runs inside the relay), so its adapter.yaml is read without an adapter.py."""
+    role = next((t.get("source") for t in rules.get("triggers") or []
+                 if isinstance(t, dict) and t.get("kind") == "alert" and t.get("source")), "uptime")
+    name = _adapter_name(ns, rules, role)
+    if not name:
+        return None, {}
+    return name, (_manifest_of(role, name) or {}).get("capabilities") or {}
+
+
+def relay_rows(root, factory: str, rules: dict | None = None) -> list[dict]:
+    """The route-table monitor rows for a factory that takes alerts: one per target with an address.
+    Empty for a factory that takes none. Severity is fixed per row: ``normal`` when the type queues
+    urgent alerts, else ``urgent``. A builtin check gets its expected answer; an outside service's row
+    names that service as its sender."""
+    root = Path(root)
+    rules = rules if rules is not None else eff.effective(root, factory)[0]
+    if not takes_alerts(rules):
+        return []
+    ns = eff.read_yaml_if(root / "nightshift.yaml") or {}
+    name, man = _uptime_manifest(ns, rules)
+    severity = "normal" if (rules.get("incident") or {}).get("urgent_alerts") == "queue" else "urgent"
+    rows = []
+    for t in rules.get("targets") or []:
+        if not isinstance(t, dict) or not t.get("url") or not t.get("name"):
+            continue
+        row = {"monitor": f"{factory}-{t['name']}", "factory": factory, "severity": severity, "target": t["url"]}
+        if man.get("checks_by") == "service" and name:
+            row["sender"] = name
+        else:
+            row["check"] = dict(CHECK_DEFAULT)
+        rows.append(row)
+    return rows
+
+
+def _relay_steps(root: Path, factory: str, rules: dict, ns: dict) -> list[dict]:
+    rows = relay_rows(root, factory, rules)
+    if not rows:
+        return []
+    steps = [{"id": "relay-route-row",
+              "text": f"Add the route-table rows for {factory} in the relay, then redeploy it. The rows to paste "
+                      "under monitors:\n" + records.dump_yaml(rows).rstrip(),
+              "done_check": f"The relay's uptime route lists {', '.join(r['monitor'] for r in rows)}."}]
+    _, man = _uptime_manifest(ns, rules)
+    if man.get("notifies_owner") is False:
+        relay = ns.get("relay") if isinstance(ns.get("relay"), dict) else {}
+        health = f"{str(relay['url']).rstrip('/')}/health" if relay.get("url") else "the relay's health address"
+        steps.append({"id": "outside-watcher",
+                      "text": "Set up an outside watcher that checks " + ", ".join(r["target"] for r in rows)
+                              + f" and {health} on its own, and tells you directly when one stops answering. "
+                              "The uptime adapter doesn't notify you, and a relay that is down can't say so.",
+                      "done_check": "Stopping one of the checked addresses gets you the watcher's notice."})
+    return steps
 
 
 def _requests_by_topic(root: Path) -> dict[str, str]:

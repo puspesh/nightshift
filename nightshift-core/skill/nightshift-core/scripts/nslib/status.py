@@ -264,10 +264,10 @@ def build_schedules(ctx, notes, findings) -> dict:
             for s in (records.read_json(_status_dir(ctx) / "schedules.json", {}) or {}).get("schedules", [])}
     out = []
 
-    def add(factory, role, when, zone, on):
+    def add(factory, role, when, zone, on, by=None):
         sid = f"{factory or 'project'}:{role}:{when}"
         old = prev.get((factory, role, when), {})
-        change = old.get("change") or _last_change(ctx, factory)
+        change = old.get("change") or by or _last_change(ctx, factory)
         if change is None:
             findings.append({"part": "schedules", "what": sid, "problem": "no applied change explains it"})
             return
@@ -277,10 +277,16 @@ def build_schedules(ctx, notes, findings) -> dict:
 
     from . import apply  # a paused factory's schedules stay off until its resume is applied
     paused = apply.paused(ctx.root)
-    # The steward's daily run, daily report and weekly review; after /factory remove they stay off.
-    for key in ("steward", "daily_report", "weekly_review"):
-        if ns.get(key):
-            add(None, "steward", str(ns[key]), ns.get("time_zone"), apply.removed(ctx.root) is None)
+    # The steward's daily run from its time; the daily report and weekly review only once an applied
+    # change switched them on (init, or a change the owner approved), never from a time in the config
+    # alone. After /factory remove they stay listed, switched off, until a later init.
+    live = apply.removed(ctx.root) is None
+    on = apply.switched_on(ctx.root)
+    if ns.get("steward"):
+        add(None, "steward", str(ns["steward"]), ns.get("time_zone"), live)
+    for key in ("daily_report", "weekly_review"):
+        if ns.get(key) and key in on:
+            add(None, "steward", str(ns[key]), ns.get("time_zone"), live, on[key])
     for f in ns.get("factories") or []:
         eff = _effective(ctx, f, notes)
         if not eff:

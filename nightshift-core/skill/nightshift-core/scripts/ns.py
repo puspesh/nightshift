@@ -64,6 +64,7 @@ TABLE = {
     "factory end-check": "nslib.endcheck",
     "rule check": "nslib.rules",
     "rule suspend": "nslib.rules",
+    "rule revoke": "nslib.rules",
     "ask-model": "nslib.other_model",
     "flow": "nslib.status:flow_cli",
     "releases": "nslib.releases",

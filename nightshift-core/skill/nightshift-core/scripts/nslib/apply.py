@@ -1101,6 +1101,33 @@ def _apply_files(root: Path, fields: dict, files: dict):
         _write_text(path, text)
 
 
+RULE_FILE = re.compile(r"^rules/(AR-[1-9][0-9]*)\.md$")
+
+
+def _rule_events(ctx, cid: str, fields: dict, files: dict):
+    """One ``rule`` event per rule file the change writes (docs/formats.md, "Approval rules"): ``added`` for a
+    file that didn't exist when the change was proposed, else ``changed``; ``change`` is the change's id,
+    the hash is the rule file as written, and the source is the change's own ledger event. A change that
+    writes no rule writes none, and a rule already given an event for this change gets no second one."""
+    root = Path(ctx.root)
+    rules_in = sorted(m.group(1) for m in map(RULE_FILE.match, files) if m)
+    if not rules_in:
+        return
+    change_ev = next((e for e in ledger.events(root, kind="change") if e.get("change") == cid), None)
+    if change_ev is None:
+        raise Refused(f"change {cid} has no change event in the ledger yet; its rule events cite it")
+    done = {e.get("rule") for e in ledger.events(root, kind="rule") if e.get("change") == cid}
+    base = fields.get("base") or {}
+    for rule in rules_in:
+        if rule in done:
+            continue
+        rel = f"rules/{rule}.md"
+        action = "added" if base.get(rel) is None else "changed"
+        ledger.append(ctx, "rule", factory=None, source={"kind": "ledger", "id": change_ev["id"]},
+                      hash=hashing.digest(files[rel]),
+                      fields={"rule": rule, "action": action, "change": cid, "short": f"{rule} {action}"})
+
+
 INIT_MOVES = {"principles.md": "../principles.md"}  # the one move there is: init takes principles.md in
 
 
@@ -1135,6 +1162,7 @@ def _ns_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict | Non
                           fields=extra, body=eff.files_to_body(files) if files else "")
     elif do == "files":
         _apply_files(root, fields, files)
+        _rule_events(ctx, cid, fields, files)
     elif do == "moves":
         _apply_moves(root, fields, cid)
     elif do == "policy":

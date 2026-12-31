@@ -16,7 +16,11 @@
 //             secret(name) -> the value of ${NAME} from the platform's secret store,
 //             probe(url, timeoutMs) -> { status, ms }, the builtin checks' one outside request,
 //             fire(fields) -> { ok }, starts the alert task with fixed fields (the alert sender),
-//             limits: { at_once, fire_limit }, its own fires allowed in any 10 minutes }
+//             limits: { at_once, fire_limit }, its own fires allowed in any 10 minutes,
+//             host: the host backend, one call per host operation (SHIM.md, "The host"), or none }
+//
+//   The host routes (status, deploys, logs, rollback, promote) call the host, so they run in
+//   handle, never in step: step answers them only when there is no host ("not built").
 //
 // An ES module, so both kinds of runtime load it as it is. Its one import is relay/checks.js,
 // the builtin uptime checks, which sit beside it and are deployed with it.
@@ -29,7 +33,11 @@ import { applyResults, builtinMonitors, probeAll } from "./checks.js";
 const VERSION = "0.1.0";
 const STATE_KEY = "relay-state";
 const BUILT = ["health", "keys", "uptime"];
-const RESERVED = ["status", "deploys", "logs", "rollback", "promote"];
+const HOST_ROUTES = ["status", "deploys", "logs", "rollback", "promote"];
+const HOST_READS = ["status", "deploys", "logs"];
+const HOST_CHANGES = ["rollback", "promote"];
+const LIVE_CHANGE = ["pending", "running"]; // a change the host hasn't finished: it holds the target
+const HOST_ERRORS = { not_found: 404, refused: 409, busy: 409, held: 409, depth: 422, down: 502 };
 const STILL_DOWN_MS = 5 * 60 * 1000;
 const KEY_OPEN_MS = 24 * 60 * 60 * 1000;
 const KEEP_CLOSED_MS = 7 * 24 * 60 * 60 * 1000;
@@ -109,7 +117,7 @@ function expire(state, nowMs) {
     state.events = state.events.filter((e) => !gone.has(e.outage));
     changed = true;
   }
-  return changed;
+  return expireChanges(state, nowMs) || changed;
 }
 
 function store(state, key, event) {
@@ -225,6 +233,12 @@ function planFire(state, key, nowMs, config) {
     repeat: state.events.filter((e) => e.outage === key.id && e.kind === "still-down").length,
     test: key.test === true, fired_at: at,
   };
+  if (event.kind === "deploy") {
+    // A deploy fires like an alert, through the incidents path, with its final state and no monitor.
+    fields.monitor = null;
+    fields.since = null;
+    fields.state = event.state;
+  }
   return { event: event.id, at, result: "sent", reason: null, fields };
 }
 
@@ -268,9 +282,11 @@ function deployEvent(state, fields, sender, row, nowMs) {
   if (state.keys.some((k) => k.id === fields.deploy)) return "dropped";
   const now = iso(nowMs);
   // A deploy's key holds the one event and is closed at once: it never waits for anything.
+  // A deploy is never urgent: an urgent row's deploys are kept and fired as normal.
   const key = {
-    id: fields.deploy, factory: row.factory, severity: row.severity, incident: null, opened_at: now,
-    closed_at: now, closed_by: null, last_still_down_at: null, events: [], test: fields.test,
+    id: fields.deploy, factory: row.factory, severity: row.severity === "urgent" ? "normal" : row.severity,
+    incident: null, opened_at: now, closed_at: now, closed_by: null, last_still_down_at: null, events: [],
+    test: fields.test,
   };
   state.keys.push(key);
   store(state, key, {
@@ -326,8 +342,14 @@ function inbound(request, state, nowMs, config, name) {
     if (factories.length !== 1) return reply(422, { ok: false, error: "no-single-factory" });
     row = rows[0];
   }
-  if (sender.kind !== "uptime") return reply(200, { ok: true, result: deployEvent(state, fields, sender.name, row, nowMs) });
-  const { result, fire } = uptimeAndFire(state, fields, sender.name, row, nowMs, config);
+  let result;
+  let fire = null;
+  if (sender.kind !== "uptime") {
+    result = deployEvent(state, fields, sender.name, row, nowMs);
+    if (result === "stored") fire = planFire(state, state.keys[state.keys.length - 1], nowMs, config);
+  } else {
+    ({ result, fire } = uptimeAndFire(state, fields, sender.name, row, nowMs, config));
+  }
   const response = fire && fire.result === "refused"
     ? reply(429, { ok: false, error: "fire-refused", result, kept: true })
     : reply(200, { ok: true, result });
@@ -341,7 +363,7 @@ function agentRoute(request, state, nowMs, config, route) {
   if (!entry || !sameSecret(presented(request), secretValue(config, entry.token))) {
     return reply(401, { ok: false, error: "refused" });
   }
-  if (RESERVED.includes(route)) return reply(501, { ok: false, error: "not built" });
+  if (HOST_ROUTES.includes(route)) return reply(501, { ok: false, error: "not built" }); // no host backend
   if (route === "health") {
     const open = state.keys.filter((k) => k.closed_at === null).length;
     return reply(200, { ok: true, version: VERSION, store: "ok", keys: { open, closed: state.keys.length - open } });
@@ -381,6 +403,211 @@ function uptimeStates(state, config, path) {
   return out;
 }
 
+// ---------------------------------------------------------------- the host routes (S15)
+//
+// The core calls the host backend (config.host, SHIM.md, "The host") with one call per operation:
+// deployStatus, listDeploys, preview, rollback, promote and readLogs, plus `capabilities`, the host
+// adapter's declared capabilities. Agents never hold the host's token: only the relay calls the host.
+//
+//   GET  /status?deploy=ID  or  ?target=NAME    one deploy's state, or the target's live deploy
+//   GET  /deploys?target=NAME[&since=TIME]      the target's deploys, newest first, and its live one
+//   GET  /logs?deploy=ID[&since=TIME]           the deploy's log lines, passed on as data, never stored
+//   POST /rollback  { target, to, incident, effect, test }
+//   POST /promote   { target, deploy, effect, test }
+//
+// A change (rollback or promote) needs an effect key, `effect`: the id of the effect's intent in
+// the ledger, so no change runs without one. The relay keys a rollback by the incident key and the
+// target deploy (`rollback:<incident>:<to>`) and a promote by the target and the deploy
+// (`promote:<target>:<deploy>`), and passes that key to the host. It refuses a repeated key or a
+// repeated effect key (409 repeated), a test (422 test-key: a test key, or a test alert's incident
+// key, never changes anything), a second change on the target while one runs when the host has
+// one_change_at_a_time (409 busy), and a rollback past rollback_depth (422 depth). A rollback's
+// incident must be a key the relay holds. The relay records each change (ids, enums and times only)
+// in its state before calling the host, so two requests close together can't both pass as the first.
+
+function hostAnswer(err) {
+  const kind = err && typeof err.kind === "string" && Object.hasOwn(HOST_ERRORS, err.kind) ? err.kind : null;
+  if (!kind) return reply(502, { ok: false, error: "host-failed" });
+  return reply(HOST_ERRORS[kind], { ok: false, error: `host-${kind}` });
+}
+
+function queryOf(path) {
+  return new URLSearchParams(String(path || "").split("?")[1] || "");
+}
+
+function capabilitiesOf(config) {
+  const caps = (config.host && config.host.capabilities) || {};
+  return {
+    rollback_depth: Number.isInteger(caps.rollback_depth) && caps.rollback_depth >= 0 ? caps.rollback_depth : 0,
+    one_change_at_a_time: caps.one_change_at_a_time !== false,
+  };
+}
+
+// A read route: the query's ids and times are checked, then the host's answer is passed on.
+async function hostRead(route, request, config) {
+  const q = queryOf(request.path);
+  const since = q.get("since");
+  if (since !== null && !TIME.test(since)) return reply(400, { ok: false, error: "bad-fields" });
+  const deploy = q.get("deploy");
+  const target = q.get("target");
+  if (deploy !== null && !REF.test(deploy)) return reply(400, { ok: false, error: "bad-fields" });
+  if (target !== null && !NAME.test(target)) return reply(400, { ok: false, error: "bad-fields" });
+  const h = config.host;
+  try {
+    if (route === "status") {
+      if (deploy !== null) return reply(200, { ok: true, ...(await h.deployStatus({ deploy })) });
+      if (target === null) return reply(400, { ok: false, error: "bad-fields" });
+      const listed = await h.listDeploys({ target });
+      if (!listed.live) return reply(200, { ok: true, target, live: null, status: null });
+      return reply(200, { ok: true, target, live: listed.live, status: await h.deployStatus({ deploy: listed.live }) });
+    }
+    if (route === "deploys") {
+      if (target === null) return reply(400, { ok: false, error: "bad-fields" });
+      return reply(200, { ok: true, ...(await h.listDeploys({ target, since: since || undefined })) });
+    }
+    if (deploy === null) return reply(400, { ok: false, error: "bad-fields" });
+    // Log lines are outside text: passed on as data for the caller to treat as data (P11), never kept.
+    return reply(200, { ok: true, ...(await h.readLogs({ deploy, since: since || undefined })) });
+  } catch (e) {
+    return hostAnswer(e);
+  }
+}
+
+// A change's fixed fields, or null if one isn't an id, a name or a boolean.
+function changeFields(route, raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const str = (v) => typeof v === "string";
+  const test = raw.test === undefined ? false : raw.test;
+  if (typeof test !== "boolean") return null;
+  if (!str(raw.target) || !NAME.test(raw.target)) return null;
+  if (raw.effect !== undefined && (!str(raw.effect) || !REF.test(raw.effect))) return null;
+  const effect = raw.effect === undefined ? null : raw.effect;
+  if (route === "rollback") {
+    if (!str(raw.to) || !REF.test(raw.to) || !str(raw.incident) || !REF.test(raw.incident)) return null;
+    return { target: raw.target, to: raw.to, incident: raw.incident, effect, test,
+      key: `rollback:${raw.incident}:${raw.to}` };
+  }
+  if (!str(raw.deploy) || !REF.test(raw.deploy)) return null;
+  return { target: raw.target, to: raw.deploy, incident: null, effect, test, key: `promote:${raw.target}:${raw.deploy}` };
+}
+
+// Bring the relay's running changes on the target up to date from the host's own list of changes.
+function refreshChanges(changes, target, listed) {
+  const byKey = new Map(((listed && listed.changes) || []).map((c) => [c.key, c]));
+  for (const c of changes) {
+    if (c.target !== target || c.state !== "running") continue;
+    const got = byKey.get(c.key);
+    if (got && got.state === "done") c.state = "done";
+  }
+}
+
+// The checks a change must pass against the state and the host's list; null when it may go ahead.
+function refuseChange(route, f, state, listed, caps) {
+  const changes = state.changes || [];
+  const kept = (c) => c.state !== "failed"; // a change the host refused never happened: its key is free
+  if (changes.some((c) => kept(c) && (c.key === f.key || c.effect === f.effect))) {
+    return reply(409, { ok: false, error: "repeated", key: f.key });
+  }
+  if (route === "rollback") {
+    const incident = state.keys.find((k) => k.id === f.incident);
+    if (incident && incident.test) return reply(422, { ok: false, error: "test-key" });
+    if (!incident) return reply(404, { ok: false, error: "unknown-key" });
+  }
+  if (caps.one_change_at_a_time && changes.some((c) => c.target === f.target && LIVE_CHANGE.includes(c.state))) {
+    return reply(409, { ok: false, error: "busy" });
+  }
+  if (route === "rollback") {
+    // Only earlier production deploys that succeeded, counted back from the live one.
+    const list = (listed && listed.deploys) || [];
+    const at = list.findIndex((d) => d.deploy === listed.live);
+    if (at < 0) return reply(409, { ok: false, error: "nothing-live" });
+    const back = list.slice(at + 1).filter((d) => d.production && d.state === "success");
+    const n = back.findIndex((d) => d.deploy === f.to);
+    if (n < 0) return reply(404, { ok: false, error: "not-earlier" });
+    if (n + 1 > caps.rollback_depth) return reply(422, { ok: false, error: "depth", depth: caps.rollback_depth });
+  }
+  return null;
+}
+
+async function hostChange(route, request, store, clock, config) {
+  let raw;
+  try {
+    raw = JSON.parse(request.body || "");
+  } catch (e) {
+    return reply(400, { ok: false, error: "bad-body" });
+  }
+  const f = changeFields(route, raw);
+  if (!f) return reply(400, { ok: false, error: "bad-fields" });
+  if (f.effect === null) return reply(422, { ok: false, error: "no-effect-key" });
+  if (f.test) return reply(422, { ok: false, error: "test-key" });
+  const caps = capabilitiesOf(config);
+  let listed;
+  try {
+    listed = await config.host.listDeploys({ target: f.target }); // read before the state, like the probe
+  } catch (e) {
+    return hostAnswer(e);
+  }
+  const nowMs = clock();
+  // Reserve the change: written before the host is called, so a second request sees it.
+  const reserved = await commit(store, (state) => {
+    const next = JSON.parse(JSON.stringify(state));
+    next.changes = next.changes || [];
+    refreshChanges(next.changes, f.target, listed);
+    const refused = refuseChange(route, f, next, listed, caps);
+    if (refused) return { result: refused, state };
+    const change = { key: f.key, kind: route, target: f.target, effect: f.effect, incident: f.incident,
+      from: listed.live || null, to: f.to, state: "pending", at: iso(nowMs), done_at: null, error: null };
+    next.changes.push(change);
+    return { result: { change }, state: next };
+  });
+  if (!reserved) return reply(503, { ok: false, error: "busy" });
+  if (!reserved.change) return reserved;
+  let answer;
+  let failure = null;
+  try {
+    answer = route === "rollback"
+      ? await config.host.rollback({ target: f.target, to: f.to, key: f.key })
+      : await config.host.promote({ deploy: f.to, key: f.key });
+  } catch (e) {
+    failure = hostAnswer(e);
+  }
+  const doneMs = clock();
+  const state = failure ? "failed" : (answer && answer.state === "running" ? "running" : "done");
+  await commit(store, (current) => {
+    const next = JSON.parse(JSON.stringify(current));
+    const c = (next.changes || []).find((x) => x.key === f.key && x.state === "pending");
+    if (!c) return { result: null, state: current };
+    c.state = state;
+    c.done_at = state === "done" ? iso(doneMs) : null;
+    c.error = failure ? failure.body.error : null;
+    if (answer && typeof answer.live === "string" && REF.test(answer.live)) c.live = answer.live;
+    return { result: null, state: next };
+  });
+  if (failure) return failure;
+  return reply(200, { ok: true, key: f.key, effect: f.effect, kind: route, target: f.target, state,
+    from: reserved.change.from, live: answer && answer.live ? answer.live : null });
+}
+
+// Finished changes go 7 days after they finished, like closed keys; running ones stay.
+function expireChanges(state, nowMs) {
+  if (!state.changes) return false;
+  const before = state.changes.length;
+  state.changes = state.changes.filter((c) => LIVE_CHANGE.includes(c.state) ||
+    Date.parse(c.done_at || c.at) + KEEP_CLOSED_MS > nowMs);
+  return state.changes.length !== before;
+}
+
+async function hostRoute(route, request, store, clock, config) {
+  const entry = ((config.table || {}).routes || {})[route];
+  if (!entry || !sameSecret(presented(request), secretValue(config, entry.token))) {
+    return reply(401, { ok: false, error: "refused" });
+  }
+  const method = String(request.method || "GET").toUpperCase();
+  if (method !== (HOST_CHANGES.includes(route) ? "POST" : "GET")) return reply(405, { ok: false, error: "wrong-method" });
+  if (HOST_READS.includes(route)) return hostRead(route, request, config);
+  return hostChange(route, request, store, clock, config);
+}
+
 // One request against the state. Returns the response and the new state (a copy; the input is untouched).
 function step(request, state, nowMs, config) {
   const next = JSON.parse(JSON.stringify(state || emptyState()));
@@ -391,7 +618,10 @@ function step(request, state, nowMs, config) {
   let response;
   if (parts.length === 2 && parts[0] === "events" && method === "POST") {
     response = inbound(request, next, nowMs, config, parts[1]);
-  } else if (parts.length === 1 && (BUILT.includes(parts[0]) || RESERVED.includes(parts[0])) && method === "GET") {
+  } else if (parts.length === 1 && HOST_ROUTES.includes(parts[0])) {
+    // Only without a host: with one, handle runs these before step (they call the host).
+    response = agentRoute(request, next, nowMs, config, parts[0]);
+  } else if (parts.length === 1 && BUILT.includes(parts[0]) && method === "GET") {
     response = agentRoute(request, next, nowMs, config, parts[0]);
   } else {
     response = reply(404, { ok: false, error: "no-such-route" });
@@ -414,6 +644,10 @@ async function commit(store, fn) {
 }
 
 async function handle(request, store, clock, config) {
+  const parts = String(request.path || "/").split("?")[0].split("/").filter(Boolean);
+  if (config.host && parts.length === 1 && HOST_ROUTES.includes(parts[0])) {
+    return hostRoute(parts[0], request, store, clock, config);
+  }
   const nowMs = clock();
   const out = await commit(store, (state) => {
     const { response, state: next, fires } = step(request, state, nowMs, config);
@@ -466,4 +700,4 @@ async function tick(schedule, store, clock, config) {
     refused: out.fires.filter((f) => f.result === "refused").length, failed: failed.length };
 }
 
-export { VERSION, STATE_KEY, step, handle, tick, uptimeEvent, sameSecret, emptyState, FIRE_WINDOW_MS };
+export { VERSION, STATE_KEY, step, handle, tick, uptimeEvent, sameSecret, emptyState, FIRE_WINDOW_MS, HOST_ROUTES };

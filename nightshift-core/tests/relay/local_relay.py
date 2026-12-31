@@ -23,6 +23,13 @@ probe, so no builtin check runs.
 ``at_once`` and ``fire_limit`` are the alert sender's limits (relay/SHIM.md, "A fire"). Fires are kept
 in memory, in the node process, as the fixed fields the core sent; nothing is started.
 
+``host`` gives the local relay the shim's host (relay/SHIM.md, "The host"): the fake host from
+adapters/host/fake/, made with ``{"capabilities": ..., "switches": ...}`` and the relay's own clock, so
+the host routes run against it. ``relay.fake(op, **args)`` drives the fake host's test side (``deploy``,
+``setCheck``, ``log``, ``finishChange``, ``set``, ``held``, ``deployEvent``) and any of its operations,
+straight, not through the relay; a refusal comes back as ``{"error": kind}``. Without ``host`` the
+host routes answer "not built".
+
 ``table`` is a route table (schemas/config/relay-routes.schema.json); ``secrets`` maps each
 ``${NAME}`` the table uses to its made-up value, as a platform's secret store would. The time and
 tick calls go to control paths that need a random token only this object holds; the core never
@@ -43,10 +50,12 @@ from datetime import datetime
 from pathlib import Path
 
 CORE = Path(__file__).resolve().parents[2] / "relay" / "core.js"
+FAKE_HOST = Path(__file__).resolve().parents[2] / "adapters" / "host" / "fake" / "fake_host.js"
 
 SERVER = r"""
 import http from "node:http";
 import { handle, tick } from "CORE_URL";
+import { createFakeHost } from "FAKE_HOST_URL";
 
 const conf = JSON.parse(process.env.LOCAL_RELAY_CONFIG);
 // The alert task: each fire's fixed fields, kept in memory for the test to read.
@@ -69,6 +78,23 @@ const config = {
 };
 let now = Date.parse(conf.now);
 const clock = () => now;
+// The host: the fake one, on the relay's clock (relay/SHIM.md, "The host").
+const fake = conf.host ? createFakeHost({ ...conf.host, clock }) : null;
+if (fake) config.host = fake;
+const POSITIONAL = { setCheck: ["deploy", "result"], log: ["deploy", "text"], set: null, held: ["target"] };
+async function fakeCall(op, args) {
+  if (!fake || typeof fake[op] !== "function") return { error: "no-such-op" };
+  try {
+    let got;
+    if (op === "set") got = fake.set(args);
+    else if (POSITIONAL[op]) got = fake[op](...POSITIONAL[op].map((k) => args[k]));
+    else got = await fake[op](args);
+    return { ok: got === undefined ? null : got };
+  } catch (e) {
+    if (typeof e.kind === "string") return { error: e.kind };
+    throw e;
+  }
+}
 
 // The store: one Map in one process, so read-after-write and compare-and-set on one key hold.
 const data = new Map();
@@ -97,6 +123,7 @@ const server = http.createServer((req, res) => {
         const args = JSON.parse(body || "{}");
         if (req.url === "/_local/time") { now = Date.parse(args.now); return send(res, 200, { ok: true }); }
         if (req.url === "/_local/fires") return send(res, 200, { ok: true, fires: fired });
+        if (req.url === "/_local/host") return send(res, 200, await fakeCall(args.op, args.args || {}));
         if (req.url === "/_local/fire") { fireAnswer = args.answer; return send(res, 200, { ok: true }); }
         if (req.url === "/_local/tick") return send(res, 200, { ok: true, ...(await tick(args.schedule, store, clock, config)) });
         return send(res, 404, { ok: false, error: "no-such-route" });
@@ -116,8 +143,9 @@ server.listen(0, "127.0.0.1", () => { console.log(String(server.address().port))
 
 class LocalRelay:
     def __init__(self, table: dict, secrets: dict, now: str = "2026-12-31T02:00:00Z",
-                 at_once: int | None = None, fire_limit: int | None = None, targets: dict | None = None):
-        self.table, self.secrets, self.now, self.targets = table, secrets, now, targets
+                 at_once: int | None = None, fire_limit: int | None = None, targets: dict | None = None,
+                 host: dict | None = None):
+        self.table, self.secrets, self.now, self.targets, self.host = table, secrets, now, targets, host
         self.limits = {"at_once": at_once, "fire_limit": fire_limit}
         self.url = None
         self._proc = None
@@ -130,10 +158,11 @@ class LocalRelay:
             raise RuntimeError("node is not installed: the relay tests need it")
         self._dir = tempfile.TemporaryDirectory()
         script = Path(self._dir.name) / "local-relay.mjs"  # .mjs: an ES module whatever package.json says
-        script.write_text(SERVER.replace("CORE_URL", CORE.as_uri()), encoding="utf-8")
+        script.write_text(SERVER.replace("CORE_URL", CORE.as_uri()).replace("FAKE_HOST_URL", FAKE_HOST.as_uri()),
+                          encoding="utf-8")
         env = dict(os.environ, LOCAL_RELAY_CONFIG=json.dumps(
             {"table": self.table, "secrets": self.secrets, "now": self.now, "control": self._control,
-             "limits": self.limits, "targets": self.targets}))
+             "limits": self.limits, "targets": self.targets, "host": self.host}))
         self._proc = subprocess.Popen([node, str(script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       text=True, env=env, cwd=self._dir.name)
         line = self._proc.stdout.readline().strip()
@@ -195,3 +224,7 @@ class LocalRelay:
         if answer not in ("ok", "fail"):
             raise ValueError(f"answer is ok or fail, not {answer!r}")
         return self.request("POST", "/_local/fire", {"answer": answer}, headers={"x-local-control": self._control})
+
+    def fake(self, op: str, **args):
+        """Call the fake host straight (its test side or an operation); needs ``host``. -> {"ok": ...} or {"error": kind}."""
+        return self.request("POST", "/_local/host", {"op": op, "args": args}, headers={"x-local-control": self._control})[1]

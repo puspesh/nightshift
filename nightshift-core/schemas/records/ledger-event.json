@@ -414,6 +414,33 @@
           }
         }
       ]
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "review"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "plan",
+          "result"
+        ],
+        "properties": {
+          "factory": {
+            "type": "string"
+          },
+          "source": {
+            "properties": {
+              "kind": {
+                "const": "file"
+              }
+            }
+          }
+        }
+      }
     }
   ],
   "properties": {
@@ -440,7 +467,8 @@
         "announcement",
         "numbered",
         "rule",
-        "doc-edit"
+        "doc-edit",
+        "review"
       ]
     },
     "role": {
@@ -612,6 +640,18 @@
     "new_hash": {
       "$ref": "common.json#/$defs/hash",
       "description": "For doc-edit events: the hash of the exact text to be written (the owner's wording for reworded; of the empty text for retire). lessons apply refuses text whose hash differs."
+    },
+    "plan": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*/v[1-9][0-9]*$",
+      "description": "For review events: the frozen plan reviewed, <slug>/v<N>."
+    },
+    "result": {
+      "enum": [
+        "pass",
+        "fail"
+      ],
+      "description": "For review events: the reviewer's verdict on the frozen plan. A role's latest review of a plan and hash is the one that counts."
     }
   },
   "required": [
@@ -845,6 +885,22 @@
       "action": "accepted",
       "old_hash": "1111111111111111111111111111111111111111111111111111111111111111",
       "new_hash": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-31T08:30:00Z",
+      "id": "reviewer-2-20261231T083000Z-r2v2",
+      "kind": "review",
+      "role": "reviewer-2",
+      "factory": "example-content",
+      "source": {
+        "kind": "file",
+        "id": "factories/example-content/plans/launch-post/v1"
+      },
+      "hash": "7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b",
+      "policy_hash": "5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f",
+      "plan": "launch-post/v1",
+      "result": "pass"
     }
   ]
 }

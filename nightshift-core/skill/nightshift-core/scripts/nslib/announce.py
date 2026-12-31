@@ -112,17 +112,38 @@ def ack_name(agent) -> str:
     return thread
 
 
+def bad_thread(agent) -> bool:
+    """A thread value that is neither empty, a thread id nor the route word."""
+    thread = agent.get("thread")
+    if thread in (None, "", COORDINATOR_ROUTE):
+        return False
+    return not isinstance(thread, str) or not THREAD_RE.match(thread)
+
+
 def _acks(root, aid) -> set[str]:
     d = _dir(root) / aid / "acks"
     return {p.stem for p in d.glob("*.md")} if d.is_dir() else set()
 
 
+def _reach(root, ann) -> tuple[list[dict], list[str]]:
+    """(live agents the announcement is for, roles skipped for a bad thread value).
+
+    Live: not ended, with a thread or route, not the orchestrator (it sends, so it is never
+    messaged about its own announcement). An entry whose thread is neither a thread id nor the
+    route word is skipped and named, so the rest of the audience is still handled."""
+    live, bad = [], []
+    for a in records.load_agents(root):
+        if not a.get("thread") or records.role_kind(root, a.get("role")) == "orchestrator" or not is_for(ann, a):
+            continue
+        if bad_thread(a):
+            bad.append(a["role"])
+        else:
+            live.append(a)
+    return live, bad
+
+
 def _live(root, ann) -> list[dict]:
-    """Live agents the announcement is for: not ended, with a thread or route, not the
-    orchestrator (it sends, so it is never messaged about its own announcement)."""
-    return [a for a in records.load_agents(root)
-            if a.get("thread") and records.role_kind(root, a.get("role")) != "orchestrator"
-            and is_for(ann, a)]
+    return _reach(root, ann)[0]
 
 
 # --------------------------------------------------------------------------
@@ -269,7 +290,8 @@ def _factory_of(ann):
 def list_for(ctx, role=None, include_all=False) -> dict:
     role = role or records.need_role(ctx)
     agent = _agent(ctx, role)
-    name = ack_name(agent)
+    bad = bad_thread(agent)
+    name = None if bad else ack_name(agent)  # a bad thread value: whether it acked is unknown
     out = []
     for ann in all_announcements(ctx.root, ctx.now):
         if not is_for(ann, agent) or (ann["state"] != "active" and not include_all):
@@ -277,11 +299,11 @@ def list_for(ctx, role=None, include_all=False) -> dict:
         acks = _acks(ctx.root, ann["id"])
         item = {"id": ann["id"], "audience": ann["audience"], "urgency": ann["urgency"],
                 "text": ann["text"], "expires_at": ann["expires_at"], "holds": ann.get("holds") or [],
-                "acked": name in acks, "acks": len(acks)}
+                "acked": None if bad else name in acks, "acks": len(acks)}
         if include_all:
             item["state"] = ann["state"]
         out.append(item)
-    return {"announcements": out}
+    return {"announcements": out, "bad_thread": [role] if bad else []}
 
 
 def ack(ctx, aid) -> dict:
@@ -301,7 +323,7 @@ def ack(ctx, aid) -> dict:
 
 def due(ctx) -> dict:
     _orchestrator(ctx)
-    resend, flags = [], []
+    resend, flags, skipped = [], [], set()
     for ann in all_announcements(ctx.root, ctx.now):
         if ann["state"] != "active" or ann.get("urgency") != "urgent":
             continue
@@ -313,10 +335,12 @@ def due(ctx) -> dict:
         if ctx.now - since < RESEND_AFTER:
             continue
         acks = _acks(ctx.root, ann["id"])
-        for a in _live(ctx.root, ann):
+        live, bad = _reach(ctx.root, ann)
+        skipped.update(bad)
+        for a in live:
             if ack_name(a) not in acks:
                 bucket.append({"announcement": ann["id"], "role": a["role"], "thread": a["thread"]})
-    return {"resend": resend, "flags": flags}
+    return {"resend": resend, "flags": flags, "bad_thread": sorted(skipped)}
 
 
 def _still_active(ctx, aid) -> dict:

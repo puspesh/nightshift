@@ -38,6 +38,8 @@ announcement: null  # required if kind is announcement; the announcement's id
 rule: null  # required if kind is rule; AR-<n>
 conditions: []  # an approval under a rule must have them; each {name, result: pass, evidence}, as rule check printed it
 sampled: null  # true on every Nth approval under a rule, shown to the owner afterwards
+plan: null  # required if kind is review: the frozen plan reviewed, <slug>/v<N>
+result: null  # required if kind is review: pass | fail
 ---
 
 <!-- Body only for a change event: a full copy of the approved files. -->

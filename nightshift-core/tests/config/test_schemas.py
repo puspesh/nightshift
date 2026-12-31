@@ -45,6 +45,7 @@ BY_NAME = {
     "uptime": BASE + "schemas/adapters/uptime.schema.json",
     "task_store": BASE + "schemas/adapters/task-store.schema.json",
     "other_model": BASE + "schemas/adapters/other-model.schema.json",
+    "calendar": BASE + "schemas/adapters/calendar.schema.json",
 }
 
 
@@ -68,6 +69,7 @@ GOOD = {
     "spec-host-vercel.yaml": "host",
     "example-code-host.yaml": "code_host",
     "example-task-store.yaml": "task_store",
+    "example-calendar.yaml": "calendar",
 }
 
 

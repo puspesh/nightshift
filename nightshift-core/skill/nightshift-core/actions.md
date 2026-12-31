@@ -101,7 +101,7 @@ Roles are named by their kind (`docs/formats.md`, "role kind"), so these rules h
 ## Answers
 
 - The orchestrator writes each answer as an `answer` ledger event that cites the owner's card decision or message (`ledger append answer --source ...`), then messages the asking role. It finds the thread by role in `status/agents.json`, never by a remembered thread, so a replaced lead still gets the answer. A new lead loads its open request ids when it starts.
-- A role whose `thread` in `status/agents.json` is `coordinator` is reached by the coordinator route: answers, wakes and other messages to it go with `message_coordinator`, not to a thread.
+- A role whose `thread` in `status/agents.json` is `coordinator` is reached by the coordinator route: answers, wakes and other messages to it go with `message_coordinator`, not to a thread. Only the orchestrator, which has no thread of its own, is recorded that way: a lead, worker, reviewer, validator or steward each runs in a thread of its own, so `agents set` refuses the route word for them (exit 3). Rows already written are left as they are.
 - If the owner answers directly in another agent's thread, that agent cites the message id to the orchestrator. The orchestrator confirms the owner wrote it (`replies.md`), writes the event and closes the request. No agent treats a message as the owner's answer until that event exists.
 - An answer that can be reused goes into `context/answers.md` (writer: the orchestrator), so the same question isn't asked again.
 

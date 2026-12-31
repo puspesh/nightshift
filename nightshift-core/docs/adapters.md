@@ -1,10 +1,10 @@
 # Service roles and adapters
 
-Nightshift names every outside service by its **role**, never by provider: `host`, `code_host`, `uptime`, `task_store`, `other_model`. Each role has one small interface below. An **adapter** implements it for one provider and declares its capabilities in a manifest. The general flow (effect steps, the steward, roles, the validator) calls only these operations and reads only these capabilities, so a new provider is a new adapter, not a change to the core.
+Nightshift names every outside service by its **role**, never by provider: `host`, `code_host`, `uptime`, `task_store`, `other_model`, `calendar`. Each role has one small interface below. An **adapter** implements it for one provider and declares its capabilities in a manifest. The general flow (effect steps, the steward, roles, the validator) calls only these operations and reads only these capabilities, so a new provider is a new adapter, not a change to the core.
 
 Vendor names appear only inside an adapter's folder and manifest, and in a project's own choices (`services` in nightshift.yaml, `tools` in factory.yaml).
 
-In the core only `task_store` (task files) and `code_host` (GitHub) get code. The other three roles are defined here so formats don't change when stage 2 adds them.
+In the core only `task_store` (task files), `code_host` (GitHub) and `calendar` (files, calendar plan T2) get code. The other three roles are defined here so formats don't change when stage 2 adds them.
 
 ## Manifests
 
@@ -133,6 +133,24 @@ Another company's model, called once with a prompt the Claude agent wrote. Stage
 **No key anywhere.** The key is a network secret bound to `api_host`, so the platform adds it on the way out. The adapter never reads it, and no key appears in code, files, options, logs or the headers the adapter sets. Tests use a fake HTTP layer and never reach the network.
 
 Manifest capabilities (`schemas/adapters/other-model.schema.json`): `api_host` (the provider's API host: it goes on the network allowlist, and the key is a network secret for it), `key_as_network_secret` (true: the only way an adapter of this role gets a key), `spending_cap` (true when the provider supports a cap on the key, which the owner sets before granting the tool) and `reached_via` (`api`).
+
+## calendar
+
+Dated entries a factory plans by: a content calendar, releases, reviews, any kind. A calendar is a place in a factory's scope (`calendar: ["Content calendar"]`, docs/config.md), so it belongs to that factory: two factories that name the same calendar have two calendars. The first adapter, `files`, keeps one record file per entry in project files (decision D1 of the calendar plan).
+
+| Operation | In | Out | If missing |
+|---|---|---|---|
+| `list` | calendar, from date, to date | entries, oldest first | required |
+| `get` | entry id | the entry | required |
+| `add` | calendar, entry fields, actor | entry id | required |
+| `update` | entry id, fields, actor | the entry | required |
+| `cancel` | entry id, reason, actor | the entry, status `cancelled` | required |
+
+An entry is the record in `schemas/records/calendar-entry.json` (path and writer in docs/formats.md): `id`, `calendar`, `title`, `start` (a date, or a timestamp with its offset), `end` (optional, same form), `status` (`planned`, `confirmed`, `done` or `cancelled`), `refs` (the task, intake or request ids it belongs to), `notes`, `updated_by` and `updated_at`. Nothing is ever deleted: `cancel` sets the status and adds the reason to `notes`, so the record shows what was planned. Only the lead of the area whose scope holds the calendar writes to it; any role of that factory reads it (decision D3).
+
+Capabilities: `lives_in` (`project_files` or `outside`), `shared` (true when people outside the project see or change it), `timezones` (true when it stores a timestamp's offset as given), `reached_via` (`files` or `api`).
+
+**Shared calendars.** Writes to a calendar whose adapter has `shared: false` are internal writes, like the task store's: no approval and no effect intent. A `shared: true` calendar's writes are shared writes, which the owner approves. Its adapter's own plan adds an effect type for them; until that exists, every write to a shared calendar is refused (exit 3), and only reads work (decision D2).
 
 ## Adding a role or an adapter
 

@@ -207,6 +207,18 @@
           },
           "source": {
             "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Why the goal is off track, in a short line; filled by the lead when it is."
+          },
+          "fix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The lead's proposed fix for an off-track goal, in a short line."
           }
         },
         "required": [

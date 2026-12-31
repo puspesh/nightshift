@@ -1,6 +1,6 @@
 ---
 plan: approval-rules
-version: 1
+version: 2
 ---
 
 # S7 Approval rules: work plan

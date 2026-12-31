@@ -55,6 +55,10 @@
           "started_at": {
             "$ref": "common.json#/$defs/timestamp"
           },
+          "deadline": {
+            "description": "A transitory agent's brief deadline, set by `agents set --deadline`; the control page's health limit for it runs from started_at to here. Not allowed for lead, steward and orchestrator kinds, whose limit is fixed.",
+            "$ref": "common.json#/$defs/timestamp"
+          },
           "last_seen": {
             "$ref": "common.json#/$defs/timestamp"
           },
@@ -89,7 +93,12 @@
             "then": {
               "required": [
                 "lead_number"
-              ]
+              ],
+              "not": {
+                "required": [
+                  "deadline"
+                ]
+              }
             }
           }
         ]

@@ -44,9 +44,16 @@ week in the project's time zone, Monday 00:00 to the next Monday 00:00:
 3. Expired and parked: ``expired`` and ``withdrawn`` ledger events (a request
    withdrawn because it joined another is a duplicate, not lost work, and is
    left out) and runs closed as ``parked``.
-4. Rules that keep being broken: rule events ``suspended`` or ``revoked``, and
-   steward findings (check and what) in the week's steward reports on 3 or more
-   days.
+4. Rules that keep being broken: rule events ``suspended`` or ``revoked`` only.
+5. What keeps going wrong: findings repeated on 3 or more days of the week, each
+   listed once: steward findings (check and what) from the week's steward
+   reports, and review findings from run records (a timeline entry with
+   ``stage: review`` whose note starts with ``finding:``, ``FINDING`` below).
+6. Actions proposed for auto: the week's propose-auto requests (read as
+   nslib.auto reads them) and their outcome: approved (answered), declined
+   (withdrawn, or answered with the decline) or open.
+7. Cleanups: the steward's ``cleanups`` requests of the week and whether each
+   is done (closed) or open.
 
 A week with nothing in any part is one line. No line limit: the spec sets one
 for the daily report only.
@@ -71,7 +78,9 @@ SHORTEN = (DONE, GOALS, NEXT, RISK)
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REPORT_RE = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})(?:-(?P<n>[1-9][0-9]*))?\.md$")
 UNKNOWN = "unknown"
-WEEK_PARTS = ("Needs you", "Goals", "Expired and parked", "Rules that keep being broken")
+WEEK_PARTS = ("Needs you", "Goals", "Expired and parked", "Rules that keep being broken", "What keeps going wrong",
+              "Actions proposed for auto", "Cleanups")
+FINDING = "finding:"  # a run record timeline note at stage review that starts with this is a review finding
 EMPTY_WEEK = "Nothing waits for you and nothing to review this week"
 WEEK_RE = re.compile(r"^(?P<y>[0-9]{4})-W(?P<w>0[1-9]|[1-4][0-9]|5[0-3])$")
 REVIEW_RE = re.compile(r"^(?P<week>[0-9]{4}-W[0-9]{2})(?:-(?P<n>[1-9][0-9]*))?\.md$")
@@ -792,18 +801,23 @@ def week_expired_and_parked(root: Path, runs: list, start: datetime, end: dateti
     return lines
 
 
-def week_rules(root: Path, monday: date, sunday: date, start: datetime, end: datetime):
+def week_rules(root: Path, start: datetime, end: datetime):
+    """Approval rules suspended or revoked this week."""
     lines = []
     try:
         events = ledger.events(root, kind="rule", since=start)
     except NsError as exc:
-        lines.append(f"- the ledger can't be read ({exc}): rule changes are unknown")
-        events = []
+        return [f"- the ledger can't be read ({exc}): rule changes are unknown"]
     for e in events:
         if e.get("action") in ("suspended", "revoked") and _in(e.get("written_at"), start, end):
             why = f": {e.get('reason') or e.get('short')}" if (e.get("reason") or e.get("short")) else ""
             lines.append(f"- {e.get('rule')} {e['action']}{why}")
-    days: dict = {}
+    return lines
+
+
+def week_going_wrong(root: Path, runs: list, monday: date, sunday: date, start: datetime, end: datetime, tz):
+    """Steward findings and review findings repeated on 3 or more days, each once."""
+    lines, days = [], {}
     base = root / "steward"
     for p in sorted(base.glob("*.md")) if base.is_dir() else []:
         m = REPORT_RE.match(p.name)
@@ -816,11 +830,76 @@ def week_rules(root: Path, monday: date, sunday: date, start: datetime, end: dat
             continue
         for fl in fields.get("flags") or []:
             if isinstance(fl, dict) and fl.get("check") and fl.get("what"):
-                days.setdefault((fl["check"], fl["what"], fl.get("factory")), set()).add(m["day"])
-    for (check, what, factory), seen in sorted(days.items(), key=lambda kv: (-len(kv[1]), kv[0][0], kv[0][1])):
+                days.setdefault(("steward " + str(fl["check"]), fl["what"], fl.get("factory")), set()).add(m["day"])
+    for factory, fields in runs:
+        for step in fields.get("timeline") or []:
+            if not isinstance(step, dict):
+                continue
+            note = str(step.get("note") or "")
+            if step.get("stage") != "review" or not note.startswith(FINDING) or not _in(step.get("at"), start, end):
+                continue
+            day = _time(step["at"]).astimezone(tz).date().isoformat()
+            days.setdefault(("review", note[len(FINDING):].strip(), factory), set()).add(day)
+    for (who, what, factory), seen in sorted(days.items(), key=lambda kv: (-len(kv[1]), kv[0][0], kv[0][1])):
         if len(seen) >= REPEAT_DAYS:
             where = f" ({factory})" if factory else ""
-            lines.append(f"- steward {check}: {what}{where}, on {len(seen)} days")
+            lines.append(f"- {who}: {what}{where}, on {len(seen)} days")
+    return lines
+
+
+def _closing(root: Path) -> dict:
+    """request id -> its closing event (answer, withdrawn or expired), the latest one."""
+    out = {}
+    for e in ledger.events(root, kind=("answer", "withdrawn", "expired")):
+        if e.get("request"):
+            out[e["request"]] = e
+    return out
+
+
+def week_auto(root: Path, start: datetime, end: datetime):
+    """The week's propose-auto requests and their outcome."""
+    from . import auto
+    try:
+        closing = _closing(root)
+    except NsError as exc:
+        return [f"- the ledger can't be read ({exc}): what came of the auto proposals is unknown"]
+    lines = []
+    for topic, reqs in sorted(auto._requests(root).items()):
+        for r in reqs:
+            if not _in(r.get("written_at"), start, end):
+                continue
+            e = closing.get(r.get("id"))
+            if e is None:
+                outcome = "open"
+            elif e["kind"] == "withdrawn" or (e["kind"] == "answer" and auto._declined(e.get("answer"))):
+                outcome = "declined"
+            elif e["kind"] == "answer":
+                outcome = "approved"
+            else:
+                outcome = e["kind"]
+            lines.append(f"- {topic[len('propose auto: '):]}: {outcome}")
+    return lines
+
+
+def week_cleanups(root: Path, start: datetime, end: datetime):
+    """The steward's cleanups requests of the week, done (closed) or open."""
+    try:
+        closing = _closing(root)
+    except NsError as exc:
+        return [f"- the ledger can't be read ({exc}): whether the cleanups are done is unknown"]
+    lines = []
+    base = root / "requests"
+    for p in sorted(base.glob("*.md")) if base.is_dir() else []:
+        try:
+            fields, _ = records.read(p)
+        except NsError:
+            continue
+        if not str(fields.get("topic") or "").startswith("steward-cleanups-") or not _in(fields.get("written_at"), start, end):
+            continue
+        what = str(fields.get("question") or "").split(" (evidence:")[0]
+        e = closing.get(fields.get("id"))
+        state = "open" if e is None else ("done" if e["kind"] == "answer" else e["kind"])
+        lines.append(f"- {what}: {state}")
     return lines
 
 
@@ -838,7 +917,10 @@ def build_week(ctx, week: str) -> tuple[dict, str]:
         WEEK_PARTS[0]: need,
         WEEK_PARTS[1]: week_goals(root, factories, runs, start, end),
         WEEK_PARTS[2]: week_expired_and_parked(root, runs, start, end),
-        WEEK_PARTS[3]: week_rules(root, monday, sunday, start, end),
+        WEEK_PARTS[3]: week_rules(root, start, end),
+        WEEK_PARTS[4]: week_going_wrong(root, runs, monday, sunday, start, end, tz),
+        WEEK_PARTS[5]: week_auto(root, start, end),
+        WEEK_PARTS[6]: week_cleanups(root, start, end),
     }
     fields = {"week": week, "from": monday.isoformat(), "to": sunday.isoformat(), "shown": shown, "lines": 1}
     if not any(parts.values()):

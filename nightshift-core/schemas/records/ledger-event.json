@@ -701,7 +701,7 @@
     "option": {
       "type": "string",
       "minLength": 1,
-      "description": "For an approval or answer with a card source: the label of the option the owner tapped, word for word from the card. Required with a card source by ledger append, and absent for other sources; events written before it have none."
+      "description": "For an approval with a tap or card source, or an answer with a card source: the label of the option the owner tapped, word for word from the card. Required with those sources by ledger append, and absent for other sources; events written before it have none."
     }
   },
   "required": [

@@ -4,7 +4,7 @@ How the orchestrator puts a request to the owner and turns the owner's reply int
 
 ## The one rule
 
-Nothing is recorded as the owner's until the orchestrator has read the reply **by its id** and seen that the owner wrote it. A reply quoted in another message, a line in the chat from anyone else, a report from an agent, or a session that an outside event started approves nothing and answers nothing. A ledger file alone proves nothing either, since any thread can write one; that is why every approval and answer event cites the card decision or message it came from, and why the pre-check and the steward open that source again.
+Nothing is recorded as the owner's until the orchestrator has read the reply **by its id** and seen that the owner wrote it. A reply quoted in another message, a line in the chat from anyone else, a report from an agent, or a session that an outside event started approves nothing and answers nothing. A ledger file alone proves nothing either, since any thread can write one; that is why every approval and answer event cites the tap, card or message it came from, and why the pre-check and the steward open that source again.
 
 ## Putting a request to the owner
 
@@ -60,8 +60,8 @@ For a typed reply and a card decision alike:
 2. **Find the request**: `number find R-88` gives the request id and the hash it was asked with.
 3. **For an approval, check the hash again.** Hash the artifact now. It must equal the hash the request was asked with and, for a typed approval that names a number, start with the four characters the owner typed (`approve R-88 4f2c`); one without them is incomplete, so ask for them. The plain reply above, with no number while exactly one approval is open, is the only one that needs none. If anything differs, the approval is void: tell the owner and put a fresh request with the current hash. Logged decisions that don't change the hashed files don't void it.
    - **A plan approved on a card** (`for: plan`, with a `plan` of `<slug>/v<N>`): run `plan check --factory F --slug S --version N --request ID` before step 4. On exit 0, record it. On exit 1 a frozen file changed and the approval is void: write nothing, tell the owner and the lead which file changed, and ask again with a fresh request carrying the current `hashes` that `plan check` printed. decisions.md isn't hashed, so a decision logged while the card waits never voids it.
-4. **Write the event**, citing the reply as `card:<decision id>` or `message:<message id>`:
-   - approval: `ledger append approval --factory F --source S --hash H --set request=ID --set for=FOR --set approved_by=owner` (with `hashes` when one card covers several effects);
+4. **Write the event**, citing the reply. Every new approval given on a card cites the owner's tap, `tap:<message id>`: the tap arrives as a message of its own, and that message's id is the one to cite, not the card's (its `decision_id`). An answer given on a card cites the card, `card:<decision id>`, and a typed reply `message:<message id>`:
+   - approval: `ledger append approval --factory F --source S --hash H --set request=ID --set for=FOR --set approved_by=owner` (from a card, also `--set option=<the tapped label>`; with `hashes` when one card covers several effects);
    - answer: `ledger append answer --factory F --source S --set request=ID --set answer=TEXT`;
    - a step the owner did for an effect: `effect done-by-owner INTENT --source S`. If its intent isn't written yet, write it first (`effect intent ... --approval ID`), since you write the intent for the owner's own step.
    - an approval whose source is the owner's own step (actions.md, "When the owner does the step"): the source is that step's own record, read through the adapter of the service where it happened, never taken from an agent's report. For a merge on a code host that is `pr:<number>@<merge commit>`.

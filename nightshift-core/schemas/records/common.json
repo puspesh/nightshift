@@ -137,6 +137,7 @@
         "kind": {
           "enum": [
             "card",
+            "tap",
             "message",
             "pr",
             "ledger",
@@ -145,11 +146,11 @@
             "relay",
             "url"
           ],
-          "description": "card = decision card id; message = chat message id; pr = PR number with commit; ledger = an earlier ledger event; file = a project file path; url = something read outside, such as a live page or post (url, optionally its object id)."
+          "description": "card = decision card id; tap = the message id of the owner's tap on a decision card; message = chat message id; pr = PR number with commit; ledger = an earlier ledger event; file = a project file path; url = something read outside, such as a live page or post (url, optionally its object id)."
         },
         "id": {
           "type": "string",
-          "description": "The card decision id, message id, event id or file path."
+          "description": "The card decision id, tap or other message id, event id or file path."
         },
         "pr": {
           "type": "integer",

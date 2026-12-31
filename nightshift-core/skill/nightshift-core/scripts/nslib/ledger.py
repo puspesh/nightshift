@@ -28,7 +28,7 @@ from . import NotEnabled, NotFound, Refused, UsageError, hashing, ids, records
 # Writer rules (docs/formats.md, "Written by"); the kinds themselves come from the schema.
 ORCHESTRATOR_ONLY = ("approval", "answer", "change", "hand-off", "withdrawn", "expired")
 # The owner's word is checkable only from where it was given (docs/formats.md).
-OWNER_SOURCES = {"approval": ("card", "message", "pr"), "answer": ("card", "message")}
+OWNER_SOURCES = {"approval": ("tap", "card", "message", "pr"), "answer": ("card", "message")}
 NEEDS_REQUEST = ("approval", "answer", "withdrawn", "expired")
 
 
@@ -40,18 +40,19 @@ def kinds() -> list:
 def effect_kinds() -> list:
     """Kinds that are effect steps: the schema requires effect_id for them."""
     return [k for k in kinds() if "effect_id" in records.missing_fields("ledger-event", {"kind": k})]
-SOURCE_KINDS = ("card", "message", "pr", "ledger", "schedule", "file", "relay", "url")
+SOURCE_KINDS = ("card", "tap", "message", "pr", "ledger", "schedule", "file", "relay", "url")
 
 
 def _check_option(kind, source, fields):
-    """A card-sourced approval or answer carries ``option``, the tapped option's label word for word
-    (the steward checks it against the card); a message or pr source carries none."""
-    card = source is not None and parse_source(source)["kind"] == "card"
+    """An approval or answer from a card (a ``tap`` or ``card`` source) carries ``option``, the tapped
+    option's label word for word (the steward checks it); a message or pr source carries none."""
+    kind_of = parse_source(source)["kind"] if source is not None else None
+    card = kind_of in ("card", "tap")
     option = fields.get("option")
     if card and not (isinstance(option, str) and option.strip()):
-        raise UsageError(f"an {kind} with a card source needs --set option=<the tapped option's label>")
+        raise UsageError(f"an {kind} with a {kind_of} source needs --set option=<the tapped option's label>")
     if not card and "option" in fields:
-        raise UsageError(f"option is only for a card source: this {kind} cites {source!r}")
+        raise UsageError(f"option is only for a card source or a tap: this {kind} cites {source!r}")
 
 
 RULE_APPROVER = re.compile(r"^AR-[1-9][0-9]*$")

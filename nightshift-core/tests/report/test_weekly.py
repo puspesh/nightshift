@@ -77,6 +77,13 @@ def busy_week(p):
     p.event("rule", written=iso(at(3)), rule="AR-2", action="suspended", reason="a merge was undone")
     for d in ("2026-12-28", "2026-12-30", "2027-01-02"):
         steward_report(p, d, [{"check": "records", "what": "intake file misses its source"}])
+    p.md("requests/steward-20261229T070000Z-au01.md", {"id": "steward-20261229T070000Z-au01", "kind": "question",
+                                                        "topic": "propose auto: website:publish_post",
+                                                        "written_at": iso(at(1)), "factory": "website"})
+    p.md("requests/steward-20261229T070000Z-cl01.md", {"id": "steward-20261229T070000Z-cl01", "kind": "question",
+                                                        "topic": "steward-cleanups-0a1b2c3d", "written_at": iso(at(1)),
+                                                        "question": "1 branch older than 14 days with no open task",
+                                                        "factory": "website"})
 
 
 def test_sections_in_order_needs_you_first_and_front_matter(p):
@@ -144,9 +151,8 @@ def test_rules_broken_and_findings_on_three_days(p):
     steward_report(p, "2026-12-31", [{"check": "commits", "what": "merge with no ledger event"}])
     steward_report(p, "2027-01-05", [{"check": "commits", "what": "merge with no ledger event"}])  # next week
     _, _, body = run(p.root)
-    assert part(body, "Rules that keep being broken") == [
-        "- AR-2 suspended: a merge was undone",
-        "- steward records: intake file misses its source, on 3 days"]
+    assert part(body, "Rules that keep being broken") == ["- AR-2 suspended: a merge was undone"]
+    assert part(body, "What keeps going wrong") == ["- steward records: intake file misses its source, on 3 days"]
 
 
 def test_an_empty_week_is_one_line(p):
@@ -163,7 +169,7 @@ def test_unreadable_sources_show_unknown(p):
     (p.root / "steward/2026-12-29.md").write_bytes(b"---\nflags: [\xff\n---\n")
     _, fields, body = run(p.root)
     assert "what waits for you is unknown" in part(body, "Needs you")[0]
-    assert part(body, "Rules that keep being broken") == ["- steward/2026-12-29.md can't be read: its findings are unknown"]
+    assert part(body, "What keeps going wrong") == ["- steward/2026-12-29.md can't be read: its findings are unknown"]
     assert fields["shown"] == []
 
 

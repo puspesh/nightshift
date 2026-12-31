@@ -376,8 +376,13 @@ SETTABLE_KINDS = ("lead", "worker", "reviewer", "steward", "validator")
 COORDINATOR_ROUTE = "coordinator"
 
 
-def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
+def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None, deadline=None):
     _orchestrator(ctx)
+    if deadline is not None:
+        try:
+            records.parse_time(deadline)
+        except NsError:
+            raise UsageError(f"--deadline is an ISO time, not {deadline!r}") from None
     ids.check_role(role)
     if factory is not None:
         records.check_name(factory, "factory")
@@ -401,6 +406,8 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
         role if role in SETTABLE_KINDS else None)
     if kind not in records.GENERIC_KINDS or (kind in records.NAMED_KINDS and kind != role):
         raise UsageError(f"give --kind for {role} (one of {', '.join(k for k in SETTABLE_KINDS if k != 'steward')})")
+    if deadline is not None and kind in records.LONG_RUNNING:
+        raise UsageError(f"{role} is a {kind}: only a transitory agent (worker, reviewer, validator) has a deadline")
     now = records.now_iso(ctx)
     if entry is None:
         entry = {"role": role, "started_at": now}
@@ -419,8 +426,11 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
     })
     if kind in records.LONG_RUNNING:
         entry["lead_number"] = entry.get("lead_number") or 1
+        entry.pop("deadline", None)
     else:
         entry.pop("lead_number", None)
+        if deadline is not None:  # without the flag, a stored deadline stays
+            entry["deadline"] = deadline
     _save_agents(ctx, agents)
     return {"role": role, "thread": thread, "lead_number": entry.get("lead_number")}
 
@@ -633,8 +643,9 @@ def agents_cli(argv, ctx) -> dict:
         p.add_argument("--factory")
         p.add_argument("--kind")
         p.add_argument("--area")
+        p.add_argument("--deadline")
         a = records._parse(p, rest)
-        return agents_set(ctx, a.role, a.thread, a.model, a.factory, a.kind, a.area)
+        return agents_set(ctx, a.role, a.thread, a.model, a.factory, a.kind, a.area, a.deadline)
     if sub == "raise-lead":
         p = records._parser("agents raise-lead")
         p.add_argument("role")

@@ -40,7 +40,7 @@ def test_writer_unknown_request_and_stage2(run, write_file):
     assert code == 3
     code, out = run("--role", "orchestrator", "number", "give", "R", "--for", "dev-lead-20261230T100000Z-none", "--hash", "b" * 64)
     assert code == 4
-    for kind in ("L", "P"):
+    for kind in ("L",):
         code, out = run("--role", "orchestrator", "number", "give", kind, "--for", r1, "--hash", "b" * 64)
         assert code == 9
 

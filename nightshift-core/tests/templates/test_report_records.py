@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = ROOT / "schemas" / "records"
 DAILY_PARTS = ["Needs you", "Done since the last report", "At risk or blocked", "Bottleneck", "Goals", "Next",
                "Health"]
-WEEKLY_PARTS = ["Needs you", "Goals", "Expired and parked", "Rules that keep being broken"]
+WEEKLY_PARTS = ["Needs you", "Goals", "Expired and parked", "Rules that keep being broken", "What keeps going wrong",
+                "Actions proposed for auto", "Cleanups"]
 
 
 def validator(name):

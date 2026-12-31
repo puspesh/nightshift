@@ -42,6 +42,14 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 - `beyond_envelope` asks the owner about any plan task whose size cell isn't exactly S, M or L, with or without `largest_plan`, so a task store that doesn't check sizes can't create such a task unapproved (decision D3).
 - decisions.md is read strictly: one `# Decisions` title. A "none" line passes only as exactly `None`, `None open` or `None yet`, with or without a full stop. Anything else outside a decision makes the file unreadable, and `no_product_decision` fails closed on it (decision D4).
 
+### The relay and uptime checks (plan relay v1)
+
+- The relay is one small, always-on place for outside events, such as a site going down or a production deploy. It checks each sender's shared secret, keeps one key per outage, drops repeats except one "still down" every 5 minutes, and closes the key when the site recovers or after 24 hours. It keeps only ids, fixed values and times, never free text. Agents read it through three routes, `health`, `keys` and `uptime`, each with its own route token. The host routes are reserved and answer "not built". The contract is in docs/adapters.md, "relay", and names no platform.
+- `relay/core.js` holds all of the relay's logic with no dependencies. relay/SHIM.md lists the six things a platform must give it: requests in and out, a store with read-after-write and compare-and-set on one key, a clock, a timer, secrets, and a probe for the checks. The platform is chosen later, and nothing is deployed in this version.
+- The first uptime adapter, `builtin`, runs its checks inside the relay on its 5-minute timer. Two failed checks open a key, and two passes close it. Because the relay can't tell the owner when it is down itself, a factory that takes alerts gets a setup to-do for an outside watcher, and one for the relay's route-table row.
+- `ns.py relay health` and `ns.py relay keys [--open]` read the relay with the role's route token, which is never printed or stored. When the orchestrator runs them, they fill the relay's line in status/tools.json. They never follow a redirect, so the token only ever goes to the relay's own address. The validator checks nightshift.yaml's `relay` block and every route a role is granted.
+- An end-to-end test from the release zip runs the relay locally. Its built-in checks see a site go down, stay down and recover, and a role reads the key through `ns.py relay keys`.
+
 ## 0.2.0
 
 Stage 2 items finished since 0.1.0, packaged from one commit of the nightshift-core branch. Parts of later plans already merged are listed too; commands they don't build yet still exit 9.

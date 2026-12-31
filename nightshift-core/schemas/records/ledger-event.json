@@ -309,6 +309,45 @@
       }
     },
     {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "doc-edit"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "number",
+          "action",
+          "old_hash",
+          "new_hash"
+        ],
+        "properties": {
+          "number": {
+            "pattern": "^L-[1-9][0-9]*$"
+          },
+          "action": {
+            "enum": [
+              "accepted",
+              "rejected",
+              "reworded"
+            ]
+          },
+          "source": {
+            "properties": {
+              "kind": {
+                "const": "message"
+              }
+            }
+          },
+          "role": {
+            "const": "orchestrator"
+          }
+        }
+      }
+    },
+    {
       "description": "An approval under a rule (approved_by AR-<n>) is for a plan and carries hashes and conditions, each passed; conditions and sampled appear on no other event. Written as anyOf so ns.py's required-field reader (const and enum only) skips it; jsonschema and the ledger code check it.",
       "anyOf": [
         {
@@ -400,7 +439,8 @@
         "pending-check",
         "announcement",
         "numbered",
-        "rule"
+        "rule",
+        "doc-edit"
       ]
     },
     "role": {
@@ -504,9 +544,12 @@
         "added",
         "changed",
         "suspended",
-        "revoked"
+        "revoked",
+        "accepted",
+        "rejected",
+        "reworded"
       ],
-      "description": "For announcement events: sent (the record was written), resent (urgent, unacked threads messaged again) or ended (lifted early; source cites why, such as the owner's message or the effect that lifts a freeze). For rule events: added or changed (an approved change wrote the rule; source is the change's ledger event), suspended (a bad outcome; source is its evidence) or revoked (the owner's own card or message, applied at once). Each kind allows only its own actions."
+      "description": "For announcement events: sent (the record was written), resent (urgent, unacked threads messaged again) or ended (lifted early; source cites why, such as the owner's message or the effect that lifts a freeze). For rule events: added or changed (an approved change wrote the rule; source is the change's ledger event), suspended (a bad outcome; source is its evidence) or revoked (the owner's own card or message, applied at once). Each kind allows only its own actions. For doc-edit events: accepted, rejected or reworded (the owner typed new wording, stored as the edit's new text)."
     },
     "announcement": {
       "$ref": "common.json#/$defs/id",
@@ -561,6 +604,14 @@
     "sampled": {
       "type": "boolean",
       "description": "For an approval under a rule: true on every Nth approval under it, in ledger order (the rule's `sample`), which is shown to the owner afterwards."
+    },
+    "old_hash": {
+      "$ref": "common.json#/$defs/hash",
+      "description": "For doc-edit events: the hash of the edit's old text (of the empty text for add)."
+    },
+    "new_hash": {
+      "$ref": "common.json#/$defs/hash",
+      "description": "For doc-edit events: the hash of the exact text to be written (the owner's wording for reworded; of the empty text for retire). lessons apply refuses text whose hash differs."
     }
   },
   "required": [
@@ -760,6 +811,40 @@
       "rule": "AR-1",
       "action": "suspended",
       "reason": "a plan approved under AR-1 failed its acceptance check 2"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T07:30:00+08:00",
+      "role": "steward",
+      "id": "steward-20261229T233000Z-m4n5",
+      "kind": "asked",
+      "factory": "development",
+      "source": {
+        "kind": "file",
+        "id": "lessons/2026-12/steward-20261229T232900Z-a1b2.md"
+      },
+      "hash": "5555555555555555555555555555555555555555555555555555555555555555",
+      "policy_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+      "number": "L-12",
+      "request": "steward-20261229T232900Z-a1b2"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2026-12-30T09:12:00+08:00",
+      "role": "orchestrator",
+      "id": "orchestrator-20261230T011200Z-k8l9",
+      "kind": "doc-edit",
+      "factory": "development",
+      "source": {
+        "kind": "message",
+        "id": "cmsg_ExampleMessage0002"
+      },
+      "hash": "3333333333333333333333333333333333333333333333333333333333333333",
+      "policy_hash": "4444444444444444444444444444444444444444444444444444444444444444",
+      "number": "L-12",
+      "action": "accepted",
+      "old_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+      "new_hash": "2222222222222222222222222222222222222222222222222222222222222222"
     }
   ]
 }

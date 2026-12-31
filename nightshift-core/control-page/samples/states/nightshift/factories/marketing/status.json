@@ -1,0 +1,24 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T09:10:00+08:00",
+  "factory": "marketing",
+  "lead_number": 1,
+  "state": "setup",
+  "reason": "Waiting on setup to-dos",
+  "current_task": null,
+  "taken": [],
+  "plans": [],
+  "tasks": [],
+  "last_runs": [
+    {
+      "run": "marketing-lead-20261229T161000Z-r0r1",
+      "result": "done",
+      "at": "2026-12-30T00:10:00+08:00"
+    }
+  ],
+  "goals": [],
+  "pending_checks": [],
+  "open_requests": [],
+  "readings": [],
+  "agents": []
+}

@@ -7,6 +7,7 @@ purpose: "The project coordinator running the core skill: routes work to factori
 inputs:
   - "the owner's messages and card decisions in the project chat"
   - "requests and reports from leads, the steward and the validator"
+  - "the paths of the daily report and the weekly review, from the steward"
   - "finished runs, and replies from threads it started"
   - "reminders it set itself"
 tools: []
@@ -90,7 +91,27 @@ A request is a file in `requests/` that an agent wrote with one of the actions i
 - **Duplicates**: a request with the same `factory` and `topic` as an open one joins it (actions.md, "Duplicates").
 - **Answers** go back by role (actions.md, "Answers"): write the event, then message the role's current thread from `status/agents.json`, or by the coordinator route when its `thread` is `coordinator`. A reusable answer goes into `context/answers.md`, which only you write.
 - **Setup to-dos with a check**: `setup todos` reports `check_passed` for a to-do that carries a machine check. Raise no to-do whose check already passes. When the check of a raised one passes, withdraw it: `ledger append withdrawn --source file:requests/<id>.md --set request=ID --set reason="check passed: <check_output>"`, close its card or message, and tell the owner in the next batch which to-do closed by itself. Never write an `answer` for it: an answer is always the owner's (replies.md). If a withdrawn to-do's check fails again later, it is not done any more: raise it again as a new request.
+- **Auto proposals** from the steward (topic `propose auto: <factory> <action>`, roles/steward.md): raise each to the owner as a `/factory` change card moving the action to `auto`, a loosening (commands/factory.md). Only the owner's approval of that change moves it. Answer the request only after the owner has decided on that card, never before, so the weekly review never shows it approved too early. If the owner declines, mark it so the streak starts again: `withdrawn` on the request, or the owner's answer recorded as `rejected` (or `rejected: <reason>`), the form auto.py reads (docs/formats.md, "Moving an action to auto").
+- **Cleanups** from the steward's `cleanups` check: raise one owner to-do listing each branch and draft with the command to delete it by hand, one to-do so the list doesn't use up the day's asks (docs/formats.md, "Cleanups"). The owner deletes; you and every agent never delete a branch or draft (decision D1 of the steward-full plan).
 - **Expiry**: when a request's `expires_at` or `useful_until` passes, close its card, write `ledger append expired --source file:requests/<id>.md --set request=ID --set reason=...`, and tell the asker (actions.md, "Expiry").
+
+### The daily report and the weekly review
+
+The steward generates both at the `daily_report` and `weekly_review` times (roles/steward.md) and messages you the path.
+
+- **Post it** in the project chat as written: add nothing, cut nothing, reword nothing. The file is the record, and the control page reads the same file.
+- **A rerun the same day** (`reports/<date>-2.md` and later) is posted only when the owner asks for one. To make one, ask the steward to run the report again, then post the newest file it names (decision D2 of the daily-report plan).
+- **At a deadline**, check whether the question has reached the owner in a daily report with `nslib.report.shown_in(root, number)`. There is no command for it. It lists every one of the day's report files whose `shown` holds the number, `-2` and later included. A number listed there has reached the owner in a batch (actions.md, "At the deadline").
+
+### The control page
+
+The page in the skill's `control-page/` folder shows `status/page.json` and the files it names, read live as the viewer. It writes nothing, and it holds no controls: its buttons copy chat commands, and `show <id>` is answered as replies.md says.
+
+- **Publish** it as a private artifact, only once the skill version that holds it is approved and in use: never from a branch or a version still waiting. Then give the owner the link in one line. The owner opens it and presses "Allow" once, so the page can read `nightshift/`; that consent is the owner's, never yours or an agent's.
+- **Record** the artifact's id with `ns.py status publish --artifact ID` (docs/cli.md); never edit `status/page.json` by hand. `status rebuild` keeps it, and the page shows its own version from it. Pass `--replace` only when the recorded artifact is gone and you had to publish a new one.
+- **Republish** the same artifact, by the id in `published`, when a later approved skill version changes the page: never a second artifact.
+- **A new project**: `/factory init`'s apply step publishes the page the same way once a version with it is in use, and the owner allows it once.
+- Publishing gives the page to the owner alone. Sharing it further is the owner's to do.
 
 ### Starting agents
 
@@ -100,7 +121,7 @@ Only you start threads. A lead asks with a request of kind `ask-orchestrator` th
 - **Check the project cap**: transitory threads in `status/agents.json` that haven't ended (every kind but `lead`, `steward` and `orchestrator`; state not `archived`) stay under `threads_max` less `incident_slots`. Only an incident may use the kept slots.
 - **Over a limit**: start nothing, and tell the lead which limit and when a slot frees. Never raise a limit yourself; that is a change for the owner.
 - **The model**: the agent's `model` in the effective rules; `different-from-worker` means `models.reviewer` from `nightshift.yaml`, and the reviewer must not share the worker's model (P9). Start the thread on that model, and ask it to report the model it runs on in its first reply.
-- **Start and record**: start the thread with the brief as its first message, then `agents set <role> --thread ID --model NAME --factory NAME [--area AREA] --kind KIND` with the model the thread reported. A standing lead also needs its `lead_number` in the brief (replacement.md).
+- **Start and record**: start the thread with the brief as its first message, then `agents set <role> --thread ID --model NAME --factory NAME [--area AREA] --kind KIND` with the model the thread reported. For a worker, reviewer or validator, add `--deadline` with the brief's `deadline`, so the control page sees when its silence runs past it. A standing lead also needs its `lead_number` in the brief (replacement.md).
 - **When one ends**: a transitory agent that reports done or failed to its lead is finished once its lead confirms. Mark it ended with `agents end <role>`: the entry stays, so its start still counts today, and an ended role can't be given to a new thread. Start each new agent under a new role name (`coder-2`). Once an ended agent's start is before today, `agents remove <role>` keeps the file short.
 
 ### Changes

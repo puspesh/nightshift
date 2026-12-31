@@ -17,8 +17,8 @@ TEMPLATES = ROOT / "skill" / "nightshift-core" / "templates" / "records"
 ACTIONS = ROOT / "skill" / "nightshift-core" / "actions.md"
 CLI = ROOT / "docs" / "cli.md"
 
-# Written only by ns.py (status rebuild, agents set), so they need no template.
-GENERATED = {"agents", "flow", "releases", "schedules", "tools", "waiting"}
+# Written only by ns.py (status rebuild, agents set, report daily and weekly, lessons draft), so they need no template.
+GENERATED = {"agents", "flow", "page", "releases", "schedules", "tools", "waiting", "daily-report", "weekly-review", "seen"}
 NOT_A_RECORD = {"common"}
 JSON_RECORDS = {"status"}  # status.json is plain JSON, so its template is a JSON skeleton
 EMPTY = {"null", "[]", "{}", "false", ""}

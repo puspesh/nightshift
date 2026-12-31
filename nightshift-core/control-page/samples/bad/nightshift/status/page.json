@@ -1,0 +1,502 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T10:09:00+08:00",
+  "role": "orchestrator",
+  "needs_you": [
+    {
+      "group": "incident",
+      "number": "R-93",
+      "request": "dev-lead-20261230T015200Z-q8w1",
+      "kind": "approval",
+      "for": "effect",
+      "icon": "urgent",
+      "factory": "development",
+      "short": "Roll back the last deploy",
+      "since": "2026-12-30T09:52:00+08:00",
+      "unblocks": 0,
+      "command": "show R-93",
+      "source": "status/waiting.json"
+    },
+    {
+      "group": "doable",
+      "number": "R-91",
+      "request": "dev-lead-20261230T010500Z-a7k2",
+      "kind": "approval",
+      "for": "effect",
+      "icon": "approve",
+      "factory": "development",
+      "short": "Approve env var for flags",
+      "since": "2026-12-30T09:05:00+08:00",
+      "unblocks": 2,
+      "command": "show R-91",
+      "source": "status/waiting.json"
+    },
+    {
+      "group": "doable",
+      "number": "R-90",
+      "request": "dev-lead-20261230T012000Z-b5c6",
+      "kind": "question",
+      "for": null,
+      "icon": "question",
+      "factory": "development",
+      "short": "Keep the old pricing API?",
+      "since": "2026-12-30T09:20:00+08:00",
+      "unblocks": 1,
+      "command": "show R-90",
+      "source": "status/waiting.json"
+    },
+    {
+      "group": "held",
+      "number": "R-92",
+      "request": "dev-lead-20261230T014000Z-h6j7",
+      "kind": "approval",
+      "for": "merge",
+      "icon": "approve",
+      "factory": "development",
+      "short": "Merge pricing toggle UI",
+      "since": "2026-12-30T09:40:00+08:00",
+      "unblocks": 1,
+      "command": "show R-92",
+      "source": "status/waiting.json"
+    },
+    {
+      "group": "doc_edits",
+      "count": 2,
+      "numbers": [
+        "L-12",
+        "L-13"
+      ],
+      "since": "2026-12-30T07:00:00+08:00",
+      "short": "2 doc edits in today's report",
+      "command": "show report 2026-12-30",
+      "source": "status/waiting.json"
+    }
+  ],
+  "blocks": [
+    {
+      "name": "development",
+      "kind": "factory",
+      "source": "factories/development/status.json",
+      "readable": true,
+      "written_at": "2026-12-30T10:07:00+08:00",
+      "state": "incident",
+      "reason": "Site down since 09:52",
+      "open_work": 4,
+      "run_deadline": "2026-12-30T14:00:00+08:00",
+      "ended_at": null,
+      "setup_todos_open": 0,
+      "goal": {
+        "goal": "G1",
+        "value": 3,
+        "target": 4,
+        "pace_needed": 3,
+        "measured_at": "2026-12-30T10:00:00+08:00",
+        "measured_from": "task store",
+        "better": "higher"
+      },
+      "stuck": {
+        "stage": "build",
+        "oldest_wait": 2400,
+        "limit": 14400,
+        "blocked": 1,
+        "oldest_blocked_wait": 2400,
+        "source": "status/flow.json"
+      },
+      "icons": {
+        "incident": {
+          "key": "site-down",
+          "source": "factories/development/intake/orchestrator-20261230T014000Z-i9n8.md"
+        },
+        "release": {
+          "number": "P-46",
+          "short": "Pricing toggle API",
+          "check": "failed",
+          "done_at": "2026-12-30T09:48:00+08:00",
+          "source": "status/releases.json"
+        },
+        "needs_you": {
+          "count": 4,
+          "items": [
+            "R-93",
+            "R-91",
+            "R-90",
+            "R-92"
+          ],
+          "source": "status/waiting.json"
+        },
+        "agents": {
+          "running": 4,
+          "all": 6,
+          "items": [
+            {
+              "role": "development-lead",
+              "kind": "lead",
+              "state": "running",
+              "last_seen": "2026-12-30T10:06:00+08:00"
+            },
+            {
+              "role": "coder-1",
+              "kind": "worker",
+              "state": "running",
+              "last_seen": "2026-12-30T10:07:00+08:00"
+            },
+            {
+              "role": "reviewer-1",
+              "kind": "reviewer",
+              "state": "waiting",
+              "last_seen": "2026-12-30T09:58:00+08:00"
+            },
+            {
+              "role": "coder-2",
+              "kind": "worker",
+              "state": "running",
+              "last_seen": "2026-12-30T10:05:00+08:00"
+            },
+            {
+              "role": "coder-3",
+              "kind": "worker",
+              "state": "blocked",
+              "last_seen": "2026-12-30T10:02:00+08:00"
+            },
+            {
+              "role": "incident-lead",
+              "kind": "lead",
+              "state": "running",
+              "last_seen": "2026-12-30T10:07:00+08:00"
+            }
+          ],
+          "source": "status/agents.json"
+        },
+        "in_progress": {
+          "count": 3,
+          "items": [
+            "pricing-toggle/v2/T2",
+            "pricing-toggle/v2/T3",
+            "site-down/v1/T1"
+          ],
+          "source": "factories/development/status.json"
+        },
+        "blocked": {
+          "count": 1,
+          "items": [
+            "pricing-toggle/v2/T3"
+          ],
+          "source": "factories/development/status.json"
+        }
+      }
+    },
+    {
+      "name": "content",
+      "kind": "factory",
+      "source": "factories/content/status.json",
+      "readable": true,
+      "written_at": "2026-12-29T04:10:00+08:00",
+      "state": "running",
+      "reason": "Drafting the launch post",
+      "open_work": 1,
+      "run_deadline": null,
+      "ended_at": null,
+      "setup_todos_open": 0,
+      "goal": {
+        "goal": "G1",
+        "value": 2,
+        "target": 1,
+        "pace_needed": null,
+        "measured_at": "2026-12-29T04:10:00+08:00",
+        "measured_from": "task store",
+        "better": "lower"
+      },
+      "stuck": null,
+      "icons": {
+        "incident": {
+          "key": null,
+          "source": null
+        },
+        "release": null,
+        "needs_you": {
+          "count": 0,
+          "items": [],
+          "source": "status/waiting.json"
+        },
+        "agents": {
+          "running": 1,
+          "all": 1,
+          "items": [
+            {
+              "role": "content-lead",
+              "kind": "lead",
+              "state": "running",
+              "last_seen": "2026-12-29T04:10:00+08:00"
+            }
+          ],
+          "source": "status/agents.json"
+        },
+        "in_progress": {
+          "count": 1,
+          "items": [
+            "launch-post/v1/T2"
+          ],
+          "source": "factories/content/status.json"
+        },
+        "blocked": {
+          "count": 0,
+          "items": [],
+          "source": "factories/content/status.json"
+        }
+      }
+    },
+    {
+      "name": "orchestrator",
+      "kind": "orchestrator",
+      "source": "status/agents.json",
+      "readable": true,
+      "written_at": "2026-12-30T10:08:00+08:00",
+      "threads": {
+        "in_use": 6,
+        "max": 6,
+        "source": "status/agents.json"
+      }
+    }
+  ],
+  "health_inputs": {
+    "tools_failing": [
+      {
+        "name": "code_host",
+        "last_error_at": "2026-12-30T09:55:00+08:00",
+        "last_error": "rate: 403 from the code host",
+        "last_success_at": "2026-12-30T09:30:00+08:00",
+        "source": "status/tools.json"
+      }
+    ],
+    "agents": [
+      {
+        "role": "orchestrator",
+        "kind": "orchestrator",
+        "factory": null,
+        "state": "running",
+        "last_seen": "2026-12-30T10:08:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "steward",
+        "kind": "steward",
+        "factory": null,
+        "state": "idle",
+        "last_seen": "2026-12-30T06:00:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "development-lead",
+        "kind": "lead",
+        "factory": "development",
+        "state": "running",
+        "last_seen": "2026-12-30T10:06:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "coder-1",
+        "kind": "worker",
+        "factory": "development",
+        "state": "running",
+        "last_seen": "2026-12-30T10:07:00+08:00",
+        "limit": 14400,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "reviewer-1",
+        "kind": "reviewer",
+        "factory": "development",
+        "state": "waiting",
+        "last_seen": "2026-12-30T09:58:00+08:00",
+        "limit": 14400,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "content-lead",
+        "kind": "lead",
+        "factory": "content",
+        "state": "running",
+        "last_seen": "2026-12-29T04:10:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "coder-2",
+        "kind": "worker",
+        "factory": "development",
+        "state": "running",
+        "last_seen": "2026-12-30T10:05:00+08:00",
+        "limit": 14400,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "coder-3",
+        "kind": "worker",
+        "factory": "development",
+        "state": "blocked",
+        "last_seen": "2026-12-30T10:02:00+08:00",
+        "limit": 14400,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "incident-lead",
+        "kind": "lead",
+        "factory": "development",
+        "state": "running",
+        "last_seen": "2026-12-30T10:07:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "triage-1",
+        "kind": "triage",
+        "factory": null,
+        "state": "running",
+        "last_seen": "2026-12-30T10:09:00+08:00",
+        "limit": 14400,
+        "source": "status/agents.json"
+      }
+    ],
+    "threads": {
+      "in_use": 6,
+      "max": 6,
+      "source": "status/agents.json"
+    },
+    "readings": [
+      {
+        "factory": "development",
+        "role": "development-lead",
+        "at": "2026-12-30T10:07:00+08:00",
+        "memory": 83,
+        "cpu": 64,
+        "disk": 91,
+        "line": 85,
+        "over": [
+          "disk"
+        ],
+        "source": "factories/development/status.json"
+      }
+    ],
+    "status_files": [
+      {
+        "path": "status/waiting.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:07:00+08:00"
+      },
+      {
+        "path": "status/agents.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:08:00+08:00"
+      },
+      {
+        "path": "status/schedules.json",
+        "readable": true,
+        "written_at": "2026-12-30T06:10:00+08:00"
+      },
+      {
+        "path": "status/tools.json",
+        "readable": true,
+        "written_at": "2026-12-30T09:55:00+08:00"
+      },
+      {
+        "path": "status/flow.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:06:00+08:00"
+      },
+      {
+        "path": "status/releases.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:06:00+08:00"
+      },
+      {
+        "path": "factories/development/status.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:07:00+08:00"
+      },
+      {
+        "path": "factories/content/status.json",
+        "readable": true,
+        "written_at": "2026-12-29T04:10:00+08:00"
+      }
+    ]
+  },
+  "latest": [
+    {
+      "type": "release",
+      "at": "2026-12-30T09:48:00+08:00",
+      "id": "dev-lead-20261230T014600Z-e2f2",
+      "number": "P-46",
+      "short": "Pricing toggle API",
+      "factory": "development",
+      "check": "failed",
+      "source": "status/releases.json"
+    },
+    {
+      "type": "release",
+      "at": "2026-12-30T08:35:00+08:00",
+      "id": "dev-lead-20261230T003300Z-e0f0",
+      "number": "P-45",
+      "short": "Pricing page copy",
+      "factory": "development",
+      "check": "verified",
+      "source": "status/releases.json"
+    },
+    {
+      "type": "announcement",
+      "at": "2026-12-30T08:00:00+08:00",
+      "id": "orchestrator-20261230T000000Z-f9z0",
+      "number": null,
+      "short": "Merges paused until 14:00",
+      "factory": null,
+      "check": null,
+      "source": "ledger/2026-12/orchestrator-20261230T000000Z-k2l3.md"
+    },
+    {
+      "type": "change",
+      "at": "2026-12-30T06:30:00+08:00",
+      "id": "orchestrator-20261229T223000Z-c1v2",
+      "number": null,
+      "short": "Review rounds down to 1",
+      "factory": "development",
+      "check": null,
+      "source": "ledger/2026-12/orchestrator-20261229T223000Z-c1v2.md"
+    },
+    {
+      "type": "release",
+      "at": "2026-12-29T12:30:00+08:00",
+      "id": "dev-lead-20261229T042800Z-e1f1",
+      "number": "P-44",
+      "short": "Signup form fix",
+      "factory": "development",
+      "check": "verified",
+      "source": "status/releases.json"
+    }
+  ],
+  "freeze": [
+    {
+      "announcement": "orchestrator-20261230T000000Z-f9z0",
+      "audience": "all",
+      "holds": [
+        "merge_code_pr"
+      ],
+      "ends_at": "2026-12-30T14:00:00+08:00",
+      "source": "announcements/orchestrator-20261230T000000Z-f9z0/announcement.md"
+    },
+    {
+      "announcement": "orchestrator-20261230T015400Z-f8z9",
+      "audience": "factory:development",
+      "holds": [
+        "merge_code_pr",
+        "deploy"
+      ],
+      "ends_at": "2026-12-30T16:10:00+08:00",
+      "source": "announcements/orchestrator-20261230T015400Z-f8z9/announcement.md"
+    }
+  ],
+  "published": {
+    "artifact": null
+  }
+}

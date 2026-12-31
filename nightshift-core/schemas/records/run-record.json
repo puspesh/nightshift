@@ -110,27 +110,43 @@
     },
     "other_model_calls": {
       "type": "array",
+      "description": "One entry per call to another model (ns.py ask-model), appended in step 4 on success or on an adapter error; never edited.",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "properties": {
           "at": {
             "$ref": "common.json#/$defs/timestamp"
           },
           "tool": {
-            "$ref": "common.json#/$defs/name"
+            "$ref": "common.json#/$defs/name",
+            "description": "The tools entry used."
+          },
+          "adapter": {
+            "$ref": "common.json#/$defs/name",
+            "description": "The provider's adapter name."
           },
           "sent": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "description": "The prompt exactly as sent, byte for byte."
           },
           "result": {
-            "type": "string"
+            "type": "string",
+            "description": "The answer as data, or the error."
+          },
+          "effect": {
+            "$ref": "common.json#/$defs/id",
+            "description": "The other_model_request intent's id."
           }
         },
         "required": [
           "at",
           "tool",
+          "adapter",
           "sent",
-          "result"
+          "result",
+          "effect"
         ]
       }
     },
@@ -253,7 +269,16 @@
         "dev-lead-20261230T142240Z-t6y3"
       ],
       "lessons": [],
-      "other_model_calls": [],
+      "other_model_calls": [
+        {
+          "at": "2026-12-30T14:20:00+08:00",
+          "tool": "second_opinion",
+          "adapter": "example-provider",
+          "sent": "Review this diff for correctness bugs only. Reply with a numbered list, or 'none'.\n\n--- a/app/toggle.py\n+++ b/app/toggle.py\n@@ -1,3 +1,4 @@\n def enabled(flags):\n-    return flags.get('pricing')\n+    return bool(flags.get('pricing', False))\n",
+          "result": "none",
+          "effect": "dev-lead-20261230T142000Z-m2p8"
+        }
+      ],
       "result": "done",
       "result_note": "merged #42; merged commit is the reviewed one",
       "goal_readings": [

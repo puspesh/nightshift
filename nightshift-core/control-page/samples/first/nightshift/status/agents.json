@@ -1,0 +1,30 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T10:08:00+08:00",
+  "agents": [
+    {
+      "role": "orchestrator",
+      "kind": "orchestrator",
+      "factory": null,
+      "thread": "coordinator",
+      "model": "example-model",
+      "lead_number": 1,
+      "standing": true,
+      "state": "running",
+      "started_at": "2026-12-29T00:50:00+08:00",
+      "last_seen": "2026-12-30T10:09:00+08:00"
+    },
+    {
+      "role": "steward",
+      "kind": "steward",
+      "factory": null,
+      "thread": "cmsg_Examplesteward",
+      "model": "example-model",
+      "lead_number": 1,
+      "standing": true,
+      "state": "idle",
+      "started_at": "2026-12-29T00:50:00+08:00",
+      "last_seen": "2026-12-30T09:40:00+08:00"
+    }
+  ]
+}

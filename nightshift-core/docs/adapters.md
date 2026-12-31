@@ -73,8 +73,14 @@ Branches, pull requests, merges and the commit log.
 | `find_merge` | repo, PR, head commit | merge commit or none | search hook for `merge_code_pr`; without it a crashed merge asks the owner |
 | `commit_log` | repo, branch, since | commits with author, trailers, parents | the steward can't compare main with the ledger and says so |
 | `watch_pr` | repo, PR | merge event to the watching thread | the lead checks `pr_state` when its reminder fires (always so on a public repo) |
+| `list_branches` | repo | each branch's name and last commit time | the steward's `cleanups` check flags "can't run: code host has no list_branches" |
+| `list_drafts` | repo | each draft PR's number, branch and updated time | `cleanups` flags "can't run: code host has no list_drafts" |
+| `search_code` | repo, query | each match's path and line number, with the line's text | work proposals from TODOs flag "can't run: code host has no search_code" |
+| `commits_by_path` | repo, paths, since (a commit or a time) | commit ids and times that touch the paths | `stale-docs` flags "can't run: code host has no commits_by_path" for a doc that watches a repo path |
 
 `merge` refuses when the PR head is not the expected commit, and always makes a merge commit, so the merge check can compare the merged commit with the reviewed one.
+
+`list_branches`, `list_drafts`, `search_code` and `commits_by_path` only read: they change nothing on the code host, so the steward, whose code host access is read-only, may call them. A check that needs one the adapter lacks raises a flag saying so, never silence. Text they return from a repo is data (P11), untrusted on a public repo or wherever outside people can write.
 
 `close_pr` is an internal write, like `open_pr`: it needs no approval or effect intent, because reopening the PR undoes it.
 
@@ -116,15 +122,17 @@ Capabilities: `lives_in` (`project_files` or `repo`), `needs_private_repo`, `syn
 
 ## other_model
 
-Another company's model, called once with a prompt the Claude agent wrote. Stage 2. Granted only to a lead's role; never acts or leads.
+Another company's model, called once with a prompt the Claude agent wrote. Stage 2, and it ships off: it works only once the owner grants the tool to a lead's role, stores the key as a network secret and sets a spending cap. It never acts outside and never leads. Its answer is data (P11). Only a lead, or a subagent under the lead's run, calls it, through `ns.py ask-model` (docs/cli.md), never directly.
 
 | Operation | In | Out | If missing |
 |---|---|---|---|
-| `request` | prompt (only material inside the factory's scope, never secrets, the ledger or run records) | answer as data | the tool is off |
+| `request` | `prompt` (the exact text to send: only material inside the factory's scope, never secrets, the ledger, run records or checkpoints) and `options` (from the adapter's entry in `nightshift.yaml` `services.other_model`, such as the model name, which is never a constant in the code) | `answer` (the text, as data) plus the provider's request id and status, the evidence for the effect's done event | the tool is off |
 
-The run record logs exactly what was sent and the answer.
+`request(prompt, options) -> answer` sends one HTTPS request to the manifest's `api_host` and nothing else. A request that spends money is called only from an effect's done step, after its intent is written (registry type `other_model_request`). On any error it raises, and the caller reports `blocked: tool:<name>:down`. The run record logs exactly what was sent, the adapter's name, the answer or the error, and the effect's intent id (`other_model_calls`).
 
-Capabilities: `api_host` (goes on the allowlist; the key is a network secret for it), `key_as_network_secret`, `spending_cap`, `reached_via` (`api`).
+**No key anywhere.** The key is a network secret bound to `api_host`, so the platform adds it on the way out. The adapter never reads it, and no key appears in code, files, options, logs or the headers the adapter sets. Tests use a fake HTTP layer and never reach the network.
+
+Manifest capabilities (`schemas/adapters/other-model.schema.json`): `api_host` (the provider's API host: it goes on the network allowlist, and the key is a network secret for it), `key_as_network_secret` (true: the only way an adapter of this role gets a key), `spending_cap` (true when the provider supports a cap on the key, which the owner sets before granting the tool) and `reached_via` (`api`).
 
 ## Adding a role or an adapter
 

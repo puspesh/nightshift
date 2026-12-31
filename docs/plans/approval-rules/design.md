@@ -1,6 +1,6 @@
 ---
 plan: approval-rules
-version: 1
+version: 2
 factory: nightshift-dev
 area: core
 lead: dev-lead
@@ -42,7 +42,7 @@ All paths are in `nightshift-core/`. In this plan a bare D-number names a decisi
 | `covers` | one line: the class of plans, in words |
 | `factories` | the factories it applies to (names), or `all` |
 | `when` | a list of conditions, each one of the kinds below with its value |
-| `reviewer` | `fresh_different_model`: a reviewer other than the plan's own reviewer checked the plan, on a model different from both the lead's and the plan's reviewer's (D1) |
+| `reviewer` | `fresh_different_model`: a reviewer other than the plan's own reviewer passed the plan, on a model different from both the lead's and the plan reviewer's. The evidence is each reviewer's own `review` ledger event for the frozen plan's hash (D1, D2) |
 | `sample` | N: every Nth approval under the rule is shown to the owner afterwards |
 | `expires` | a date; no approval after it |
 | `status` | `active`, `suspended` or `revoked` |
@@ -93,10 +93,10 @@ Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The p
 
 ## Acceptance checks
 
-Frozen for version 1 (P7).
+Frozen for version 2 (P7). Version 2 changes only what the decisions D2 changed; tasks not changed carry over from version 1.
 
 1. `schemas/records/rule.json` and its template have a filled example that validates; the ledger kind `rule` (actions `added`, `changed`, `suspended`, `revoked`) and the approval fields `conditions` and `sampled` are defined; a change under rules/ is classed as the owner's. Tested.
-2. `rule check` passes a plan that meets every condition and fails, naming it, each condition kind in turn (one test per kind), the reviewer condition (no fresh reviewer, or one on the lead's or the plan reviewer's model), and each fixed exclusion even when the rule's `when` omits it, including a plan whose decisions.md holds a major, open or owner's decision; exit 3 for a suspended, revoked or expired rule, another factory, or a request not for a plan. Tested.
+2. `rule check` passes a plan that meets every condition and fails, naming it, each condition kind in turn (one test per kind), the reviewer condition (no fresh reviewer, or one on the lead's or the plan reviewer's model), and each fixed exclusion even when the rule's `when` omits it, including a plan whose decisions.md holds a major, open or owner's decision; the reviewer condition reads only `review` events: a `review` written by a role that isn't a reviewer of that factory is refused by the ledger, a review for another factory, plan or hash doesn't count, and a pass followed by a fail from the same role is a fail; exit 3 for a suspended, revoked or expired rule, another factory, or a request not for a plan. Tested.
 3. The ledger refuses `approved_by: AR-n` from any role but the orchestrator, for anything but a plan, under a rule not active at the time, with a failed condition, or with `conditions` missing any of the rule's conditions or fixed exclusions; it accepts a valid one. `tasks from-plan` creates tasks from a card plan approved under an active rule and refuses one approved under a rule suspended before the approval. Tested.
 4. The Nth approval under a rule is `sampled: true` and a request is raised for it; others are not. `rule suspend` writes the event and later rule checks exit 3; an owner's revoke applies at once. Tested.
 5. The steward's `rules` check reports each of its three findings. Tested.

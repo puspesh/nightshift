@@ -1,0 +1,126 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T10:09:00+08:00",
+  "role": "orchestrator",
+  "needs_you": [
+    {
+      "group": "doable",
+      "number": "R-1",
+      "request": "orchestrator-20261230T015000Z-u1u2",
+      "kind": "approval",
+      "for": "setup",
+      "icon": "approve",
+      "factory": null,
+      "short": "Approve project settings",
+      "since": "2026-12-30T09:50:00+08:00",
+      "unblocks": 0,
+      "command": "show R-1",
+      "source": "status/waiting.json"
+    },
+    {
+      "group": "doable",
+      "number": "R-2",
+      "request": "orchestrator-20261230T015200Z-u3u4",
+      "kind": "todo",
+      "for": null,
+      "icon": "todo",
+      "factory": null,
+      "short": "Allow the page to read files",
+      "since": "2026-12-30T09:52:00+08:00",
+      "unblocks": 0,
+      "command": "show R-2",
+      "source": "status/waiting.json"
+    }
+  ],
+  "blocks": [
+    {
+      "name": "orchestrator",
+      "kind": "orchestrator",
+      "source": "status/agents.json",
+      "readable": true,
+      "written_at": "2026-12-30T10:09:00+08:00",
+      "threads": {
+        "in_use": 0,
+        "max": 6,
+        "source": "status/agents.json"
+      }
+    }
+  ],
+  "health_inputs": {
+    "tools_failing": [],
+    "agents": [
+      {
+        "role": "orchestrator",
+        "kind": "orchestrator",
+        "factory": null,
+        "state": "running",
+        "last_seen": "2026-12-30T10:09:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      },
+      {
+        "role": "steward",
+        "kind": "steward",
+        "factory": null,
+        "state": "idle",
+        "last_seen": "2026-12-30T09:40:00+08:00",
+        "limit": 93600,
+        "source": "status/agents.json"
+      }
+    ],
+    "threads": {
+      "in_use": 0,
+      "max": 6,
+      "source": "status/agents.json"
+    },
+    "readings": [],
+    "status_files": [
+      {
+        "path": "status/waiting.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:07:00+08:00"
+      },
+      {
+        "path": "status/agents.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:08:00+08:00"
+      },
+      {
+        "path": "status/schedules.json",
+        "readable": true,
+        "written_at": "2026-12-30T06:10:00+08:00"
+      },
+      {
+        "path": "status/tools.json",
+        "readable": true,
+        "written_at": "2026-12-30T09:50:00+08:00"
+      },
+      {
+        "path": "status/flow.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:06:00+08:00"
+      },
+      {
+        "path": "status/releases.json",
+        "readable": true,
+        "written_at": "2026-12-30T10:06:00+08:00"
+      }
+    ]
+  },
+  "latest": [
+    {
+      "type": "change",
+      "at": "2026-12-30T09:45:00+08:00",
+      "id": "orchestrator-20261230T014500Z-n1n2",
+      "number": null,
+      "short": "Nightshift set up",
+      "factory": null,
+      "check": null,
+      "source": "ledger/2026-12/orchestrator-20261230T014500Z-n1n2.md"
+    }
+  ],
+  "freeze": [],
+  "published": {
+    "artifact": null
+  }
+}

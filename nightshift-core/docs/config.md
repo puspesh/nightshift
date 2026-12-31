@@ -34,7 +34,9 @@ The **effective definition** of a factory is its pinned type with factory.yaml c
 | `commit_author` | when a code host is used | Name and the code host's noreply address. Never a private email. Agent commits add `Nightshift-Run` and `Nightshift-Role` trailers. |
 | `request_expiry` | no | How long a request or card to the owner stays open. Default `7d`. |
 | `stage_wait_limits` | no | Per stage (`in`, `triage`, `queue`, `plan`, `build`, `review`, `waiting_on_owner`): how long work may wait before it shows as stuck. Defaults 5m, 5m, 2h, 4h, 4h, 2h, 4h. A factory may set its own. |
-| `daily_report`, `weekly_review`, `triage`, `relay` | no | Stage 2. Defined now so the format only gains fields later. |
+| `daily_report` | no | When the steward generates the daily report (HH:MM), after its daily run (roles/steward.md). |
+| `weekly_review` | no | When the steward generates the weekly review (`Mon 09:00`: day and HH:MM). |
+| `triage`, `relay` | no | Stage 2. Defined now so the format only gains fields later. |
 
 ## Factory type (type.yaml)
 
@@ -57,13 +59,14 @@ A type must also give `mode`, `lifetime`, `agents`, `areas`, `envelope`, `action
 
 Only `factory` (its name) is required. Every other field is an override of the type's value. The type's name and version are not repeated here: they come from type.lock.yaml, so there is one source. Type-only fields can't appear; changing them means a new type version and `/factory <name> update type`.
 
-Shared fields (both files): `mode`, `lifetime`, `ends_when`, `scope`, `goals`, `guardrails`, `areas`, `envelope`, `approvals_waiting_max`, `asks_per_day`, `lessons`, `stage_wait_limits`, `tools`, `agents`, `actions`, `triggers`, `intake`, `out_of_scope`, `targets`, `provides`, `incident`. Their meaning is in each field's `description` in `definition.schema.json`.
+Shared fields (both files): `mode`, `lifetime`, `ends_when`, `scope`, `goals`, `guardrails`, `areas`, `envelope`, `approvals_waiting_max`, `asks_per_day`, `proposals_per_week`, `auto_after`, `lessons`, `stage_wait_limits`, `tools`, `agents`, `actions`, `triggers`, `intake`, `out_of_scope`, `targets`, `provides`, `incident`. Their meaning is in each field's `description` in `definition.schema.json`.
 
 Some points worth stating here:
 
 - `scope`, and each area's `scope`, is a map from a **place** to path patterns in it. A place is a repo name from nightshift.yaml `repos`, or a tool name from `tools` (a Drive folder tree, a calendar, a design space), so a factory with no repo states its scope the same way: `drive: ["Content/**"]`. Paths are glob patterns in that place's own path form. Two scopes overlap only where they share a place, after a tool place is resolved to its connector or service role, and a pattern in each can match the same path. The validator checks overlap between areas inside a factory and across factories, and that each area's scope lies inside the factory's.
 
 - `tools` entries name either a service `role` (reached through the adapter that nightshift.yaml names, unless `adapter` is set) or an account `connector`. Credentials are named by kind (`secret: network`), never stored. A role gets a tool by name, or one relay route as `tool:route`.
+- `auto_after` (`runs`, default 10; `days`, default 30) is when the steward proposes moving an action to auto (docs/formats.md, "Moving an action to auto"). `runs` is `replace`: a lower count is a loosening, so any change to it needs the owner. `days` is `down`: a shorter window tightens. `proposals_per_week` (default 5, `down`) caps the work proposals the steward files for the factory in a week.
 - A tool's `options` are settings its adapter reads, named in that adapter's section of docs/adapters.md (for a code host, `base_branch`: the branch each repo's PRs go into). They keep role-specific settings out of the shared definition, so a factory with no code host never carries a branch. Any change to them needs the owner.
 - The validator checks `repo_settings` (every key is in `repos`; every repo in the scope of a factory with a tool whose service role needs repo settings has an entry) and `options` (only names the tool's service role declares; a repo-keyed option such as `base_branch` names only repos in the factory's scope). Both are read from annotations on the role's schema in `schemas/adapters/`: `x-repo-settings: true` and `x-tool-options` (each option, with `keys: repo` when its keys are repos), so a new role or option needs no code.
 - `actions` names effect types from the registry, each `auto` or `approval`. Anything not listed needs approval.
@@ -98,7 +101,7 @@ A change that mixes directions is a loosening. These annotations are the field-l
 
 ## Effect registry
 
-`registry/effect.schema.json` describes one effect type; the core entries are `registry/effects/<name>.yaml` (in the core: `merge_code_pr` and `env_var_change`). The generic effect steps read only these fields: `through` and `executor.operation` (what acts: a service role's adapter operation, or a connector, named as `tools` name them; null for an effect done by hand), `pre_check`, `key`, `search` (the adapter operation that finds an effect by key after a crash, or null: then never retry, ask the owner), `verified_when`, `verifiable`, `undo`, `checker` (never the agent that acted), `release_kind`, `may_duplicate`, `never_auto`.
+`registry/effect.schema.json` describes one effect type; the core entries are `registry/effects/<name>.yaml` (in the core: `merge_code_pr`, `env_var_change` and `other_model_request`). The generic effect steps read only these fields: `through` and `executor.operation` (what acts: a service role's adapter operation, or a connector, named as `tools` name them; null for an effect done by hand), `pre_check`, `key`, `search` (the adapter operation that finds an effect by key after a crash, or null: then never retry, ask the owner), `verified_when`, `verifiable`, `undo`, `checker` (never the agent that acted), `release_kind`, `may_duplicate`, `never_auto`.
 
 **A key names one effect, not the object it acts on.** The fields in `key` must tell this occurrence apart from every later effect of the same type on the same object, because a key that was done once is refused for good and an open one blocks its key. So a key adds what makes one occurrence unique: a commit (`merge_code_pr`: `repo`, `pr` and `head_commit`, so two repos never share a key, new commits make a new merge, and a revert is a new PR), or the request that asked for it (`env_var_change`: `variable`, `target` and `request`, so the same variable can be changed again and its undo is its own effect). The key is put inside the effect where the service allows, so `search` can find it.
 

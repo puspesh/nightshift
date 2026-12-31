@@ -428,7 +428,7 @@ def test_counts_verified_runs_in_a_row(project):
     effect(project, 4, None, "2026-12-23T07:00:00Z")
     effect(project, 5, "verified", "2026-12-24T07:00:00Z")
     effect(project, 6, "verified", "2026-11-01T07:00:00Z", etype="env_var_change")
-    assert steward.counts_per_action(ctx(project)) == {"merge_code_pr": 2, "env_var_change": 0}
+    assert steward.counts_per_action(ctx(project)) == {"dev:merge_code_pr": 1, "dev:env_var_change": 0}
 
 
 # --------------------------------------------------------------------------

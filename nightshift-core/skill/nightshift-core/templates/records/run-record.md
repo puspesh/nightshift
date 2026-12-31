@@ -16,7 +16,7 @@ timeline: []  # required; each {at: ..., note: ...} plus stage and task when a t
 decisions: []  # required; decision ids in decisions.md, or one-line decisions
 ledger_events: []  # required; ledger event ids this run wrote or relied on
 lessons: []  # required
-other_model_calls: []  # each {at, tool, sent, result}
+other_model_calls: []  # each {at, tool, adapter, sent, result, effect}, appended by ns.py ask-model
 probe_answers: []  # each {question, answer}, at a lead replacement
 result: null  # required; null while open, then done | failed | expired | ...
 result_note: null

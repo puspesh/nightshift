@@ -2,7 +2,8 @@
 
 - ``status rebuild`` (orchestrator): ``status/waiting.json`` from requests and
   the ledger; ``schedules.json`` and ``tools.json`` from the applied config;
-  ``agents.json`` is checked, not rebuilt.
+  ``agents.json`` is checked, not rebuilt; ``page.json`` last, from the others
+  (nslib.page).
 - ``status write`` (a factory's lead): its own ``factories/<name>/status.json``
   (``status-<area>.json`` with areas), checked against its lead number.
 - ``agents set | raise-lead | end | remove`` (orchestrator): who holds each role.
@@ -24,7 +25,7 @@ from . import CheckFailed, NotFound, NsError, Refused, UsageError, ids, ledger, 
 CLOSING = ("approval", "answer", "withdrawn", "expired")
 CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
 WAITING_KINDS = ("question", "todo", "fyi", "approval", "lesson")
-PARTS = ("waiting", "agents", "schedules", "tools")
+PARTS = ("waiting", "agents", "schedules", "tools", "page")  # page last: it reads the others
 
 
 def _orchestrator(ctx):
@@ -276,8 +277,10 @@ def build_schedules(ctx, notes, findings) -> dict:
 
     from . import apply  # a paused factory's schedules stay off until its resume is applied
     paused = apply.paused(ctx.root)
-    if ns.get("steward"):  # after /factory remove, the steward's run stays off
-        add(None, "steward", str(ns["steward"]), ns.get("time_zone"), apply.removed(ctx.root) is None)
+    # The steward's daily run, daily report and weekly review; after /factory remove they stay off.
+    for key in ("steward", "daily_report", "weekly_review"):
+        if ns.get(key):
+            add(None, "steward", str(ns[key]), ns.get("time_zone"), apply.removed(ctx.root) is None)
     for f in ns.get("factories") or []:
         eff = _effective(ctx, f, notes)
         if not eff:
@@ -367,8 +370,13 @@ SETTABLE_KINDS = ("lead", "worker", "reviewer", "steward", "validator")
 COORDINATOR_ROUTE = "coordinator"
 
 
-def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
+def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None, deadline=None):
     _orchestrator(ctx)
+    if deadline is not None:
+        try:
+            records.parse_time(deadline)
+        except NsError:
+            raise UsageError(f"--deadline is an ISO time, not {deadline!r}") from None
     ids.check_role(role)
     if factory is not None:
         records.check_name(factory, "factory")
@@ -392,6 +400,8 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
         role if role in SETTABLE_KINDS else None)
     if kind not in records.GENERIC_KINDS or (kind in records.NAMED_KINDS and kind != role):
         raise UsageError(f"give --kind for {role} (one of {', '.join(k for k in SETTABLE_KINDS if k != 'steward')})")
+    if deadline is not None and kind in records.LONG_RUNNING:
+        raise UsageError(f"{role} is a {kind}: only a transitory agent (worker, reviewer, validator) has a deadline")
     now = records.now_iso(ctx)
     if entry is None:
         entry = {"role": role, "started_at": now}
@@ -410,8 +420,11 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None):
     })
     if kind in records.LONG_RUNNING:
         entry["lead_number"] = entry.get("lead_number") or 1
+        entry.pop("deadline", None)
     else:
         entry.pop("lead_number", None)
+        if deadline is not None:  # without the flag, a stored deadline stays
+            entry["deadline"] = deadline
     _save_agents(ctx, agents)
     return {"role": role, "thread": thread, "lead_number": entry.get("lead_number")}
 
@@ -495,6 +508,13 @@ def tool_result(ctx, name, ok, error=None, factory=None):
 # status rebuild and status write
 # --------------------------------------------------------------------------
 
+def build_page(ctx, notes) -> dict:
+    """status/page.json for the control page (nslib.page). An unreadable file is a note, never a finding."""
+    from . import page
+    ns = _nightshift(ctx)
+    return page.build(ctx, ns, _requests(ctx, []), notes)
+
+
 def rebuild(ctx, only=None):
     _orchestrator(ctx)
     parts = only or list(PARTS)
@@ -511,7 +531,8 @@ def rebuild(ctx, only=None):
             continue
         data = {"waiting": lambda: build_waiting(ctx, notes, findings),
                 "schedules": lambda: build_schedules(ctx, notes, findings),
-                "tools": lambda: build_tools(ctx, notes)}[part]()
+                "tools": lambda: build_tools(ctx, notes),
+                "page": lambda: build_page(ctx, notes)}[part]()
         (written if records.write_json_if_changed(path, data, ctx) else unchanged).append(records.rel(ctx, path))
     result = {"written": written, "unchanged": unchanged}
     if notes:
@@ -616,8 +637,9 @@ def agents_cli(argv, ctx) -> dict:
         p.add_argument("--factory")
         p.add_argument("--kind")
         p.add_argument("--area")
+        p.add_argument("--deadline")
         a = records._parse(p, rest)
-        return agents_set(ctx, a.role, a.thread, a.model, a.factory, a.kind, a.area)
+        return agents_set(ctx, a.role, a.thread, a.model, a.factory, a.kind, a.area, a.deadline)
     if sub == "raise-lead":
         p = records._parser("agents raise-lead")
         p.add_argument("role")

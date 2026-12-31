@@ -1,0 +1,31 @@
+{
+  "skill": "0.1.0",
+  "written_at": "2026-12-30T07:10:00+08:00",
+  "factory": "content",
+  "lead_number": 1,
+  "state": "idle",
+  "reason": "Nothing queued",
+  "current_task": null,
+  "taken": [],
+  "plans": [],
+  "tasks": [
+    {
+      "id": "launch-post/v1/T1",
+      "stage": "done",
+      "stage_since": "2026-12-29T19:10:00+08:00",
+      "blocked": false
+    }
+  ],
+  "last_runs": [
+    {
+      "run": "content-lead-20261229T161000Z-r0r1",
+      "result": "done",
+      "at": "2026-12-30T00:10:00+08:00"
+    }
+  ],
+  "goals": [],
+  "pending_checks": [],
+  "open_requests": [],
+  "readings": [],
+  "agents": []
+}

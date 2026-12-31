@@ -68,16 +68,19 @@ tools:
 agents:
   content-lead:
     kind: lead
+    role_file: roles/content-lead.md
     lifetime: persistent
     standing: true
     tools: [drive, calendar, tasks]
   writer:
     kind: worker
+    role_file: roles/writer.md
     lifetime: transitory
     max_at_once: 2
     tools: [drive, design]
   post-checker:
     kind: reviewer
+    role_file: roles/post-checker.md
     lifetime: transitory
     model: different-from-worker
     max_at_once: 1

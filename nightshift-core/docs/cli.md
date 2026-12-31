@@ -81,7 +81,7 @@ Library calls other modules share, so there is one of each:
 | `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
 | `announce` | `nslib.announce` | S1 (announcements T2) |
 | `plan freeze`, `plan check` | `nslib.plans` | S4 (card-plans T1) |
-| `flow`, `releases` | `nslib.flow`, `nslib.releases`; exit 9 until they are wired | S2 (status-generators T2 to T4) |
+| `flow`, `releases` | `nslib.flow` (through `nslib.status`'s `flow_cli`), `nslib.releases` | S2 (status-generators T2 to T4) |
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
 | `report daily`, `report weekly` | `nslib.report` | S5 (daily-report T1 to T3) |
@@ -140,7 +140,7 @@ Writer: orchestrator. Writes the `asked` event and returns the next free number.
 Writer: steward, when `lessons draft` saves a draft (decision D1 of the learning plan; the spec: the steward gives L-numbers when it drafts an edit). Writes the `asked` event with `request` set to the doc edit's id and `hash` the doc edit's hash, and returns the next free L-number. It is the only `asked` event the steward writes. Result: `number` (such as `L-412`), `event`. Exit 3 for another role or if the doc edit already has an L-number (named in the error message); 4 if there is no such doc edit.
 
 `number give P --for EFFECT_ID`
-Writer: orchestrator; `releases` calls it for each new release, so it is rarely run by hand. Writes a `numbered` event (docs/formats.md, "Ledger events") for the effect whose intent id is EFFECT_ID, citing its `done` or `done-by-owner` event, and returns the next free P-number. Result: `number` (such as `P-12`), `event`. Exit 3 if the effect already has a P-number (named in the error message) or isn't done; 4 if there is no such effect. Exits 9 until status-generators T3 is merged.
+Writer: orchestrator; `releases` calls it for each new release, so it is rarely run by hand. Writes a `numbered` event (docs/formats.md, "Ledger events") for the effect whose intent id is EFFECT_ID, citing its `done` or `done-by-owner` event, and returns the next free P-number. Result: `number` (such as `P-12`), `event`. Exit 3 if the effect already has a P-number (named in the error message) or isn't done; 4 if there is no such effect.
 
 `number find <number>`
 Result: `for`, `hash`, `event`. Exit 4 if never given.
@@ -150,8 +150,8 @@ Rebuilds the whole map from the ledger. Result: `numbers`, `next` per kind. Exit
 
 ### status and agents (T4)
 
-`status rebuild [--only waiting,agents,schedules,tools,page]`
-Writer: orchestrator. Rebuilds `status/waiting.json` from requests and the ledger, and `schedules.json` and `tools.json` from the applied config; `agents.json` is checked, not rebuilt (its entries come from `agents` below). Rewrites a file only if its content changed; each carries `written_at`. Result: `written`, `unchanged`, and `notes` when a part needing `config effective` was skipped. Exit 1 with `findings` if agents.json has a problem, a request can't be read (the rest is still built), or a schedule has no applied `change` event to explain it.
+`status rebuild [--only waiting,agents,schedules,tools,flow,releases,page]`
+Writer: orchestrator. Rebuilds `status/waiting.json` from requests and the ledger, and `schedules.json` and `tools.json` from the applied config; `agents.json` is checked, not rebuilt (its entries come from `agents` below). Then it writes `flow.json` and `releases.json` as `flow` and `releases` do (below), and `page.json` last, which reads them. Rewrites a file only if its content changed; each carries `written_at`. Result: `written`, `unchanged`, `numbered` when `releases` gave P-numbers, and `notes` when a part needing `config effective` was skipped. Exit 1 with `findings` if agents.json has a problem, a request can't be read (the rest is still built), or a schedule has no applied `change` event to explain it.
 
 How each part is built, so a compacted orchestrator gets the same files back:
 - `waiting.json`: `items` are requests with an R-number and no `approval`, `answer`, `withdrawn` or `expired` event (`ask-orchestrator` requests never wait on the owner). An approval item has `held_by_freeze: true` (left out otherwise) when an active freeze holds one of its effect types for at least one role that could write the intent: its effect type and `hashes`, or for a request with neither, the registry entries whose `executor.operation` is its `for`; the writers are the entry's `executor.who` (the factory's live agents of that kind, and the orchestrator for an owner step). `plan_prs` are open `for: plan` requests whose evidence has `pr:<n>` (and a link, if any). `pending_checks` are effects whose latest check is `pending-check` and that belong to a factory; waiting.json's schema needs a factory and a `next_check_at`, so effects done but not yet checked, and project-level ones, are in `effect open`, not here. `queued` are open requests with no number yet whose factory reached its effective `asks_per_day` (asked events today, in the project's time zone) or `approvals_waiting_max`.
@@ -370,7 +370,7 @@ Anyone (the orchestrator runs it before it writes the approval for a plan card).
 
 ### flow and releases (S2)
 
-Defined here; both exit 9 until status-generators T4 wires them. Formats: docs/formats.md, "Work stages and releases", and `schemas/records/flow.json` and `releases.json`.
+`status rebuild` runs both, before `page.json`. Formats: docs/formats.md, "Work stages and releases", and `schemas/records/flow.json` and `releases.json`.
 
 `flow`
 Writer: orchestrator, which is the only writer of `status/` (docs/formats.md). It only reads records, then writes `status/flow.json` when its content changed and prints that content. Every stage is read from the record its owner writes, the limits from the effective `stage_wait_limits` (as `config effective` reads them), and stage times from run record timelines of the last 7 days, never from a task store. Result: the file's fields (`stages`, `bottleneck`, `factories`) and `written` or `unchanged`. Exit 3 for another role; 1 if a record it reads can't be read (naming the file). Other roles read the file itself.
@@ -378,7 +378,6 @@ Writer: orchestrator, which is the only writer of `status/` (docs/formats.md). I
 `releases`
 Writer: orchestrator, because it gives P-numbers (`number give P`, which writes a `numbered` event) to releases that have none. Writes `status/releases.json` when its content changed and prints that content: the releases of the last 48 hours, newest first. Result: `releases`, `numbered` (the P-numbers given in this run) and `written` or `unchanged`. Exit 3 for another role; 1 if a ledger event can't be read.
 
-`status rebuild` runs both after the other status files once they are wired.
 
 ### factory end and remove (S3)
 

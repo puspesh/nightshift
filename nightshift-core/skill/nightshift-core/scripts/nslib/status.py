@@ -2,7 +2,8 @@
 
 - ``status rebuild`` (orchestrator): ``status/waiting.json`` from requests and
   the ledger; ``schedules.json`` and ``tools.json`` from the applied config;
-  ``agents.json`` is checked, not rebuilt; ``page.json`` last, from the others
+  ``agents.json`` is checked, not rebuilt; ``flow.json`` and ``releases.json``
+  (nslib.flow, nslib.releases) after those; ``page.json`` last, from the others
   (nslib.page).
 - ``status write`` (a factory's lead): its own ``factories/<name>/status.json``
   (``status-<area>.json`` with areas), checked against its lead number.
@@ -25,7 +26,7 @@ from . import CheckFailed, NotFound, NsError, Refused, UsageError, ids, ledger, 
 CLOSING = ("approval", "answer", "withdrawn", "expired")
 CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
 WAITING_KINDS = ("question", "todo", "fyi", "approval", "lesson")
-PARTS = ("waiting", "agents", "schedules", "tools", "page")  # page last: it reads the others
+PARTS = ("waiting", "agents", "schedules", "tools", "flow", "releases", "page")  # page last: it reads the others
 
 
 def _orchestrator(ctx):
@@ -558,13 +559,25 @@ def build_page(ctx, notes) -> dict:
     return page.build(ctx, ns, _requests(ctx, []), notes)
 
 
+def _generator(part):
+    from . import flow, releases
+    return {"flow": flow, "releases": releases}[part]
+
+
+def flow_cli(argv, ctx) -> dict:
+    """``ns.py flow``: write status/flow.json when its content changed and print it (nslib.flow)."""
+    if argv:
+        raise UsageError("flow takes no arguments")
+    return _generator("flow").write(ctx)
+
+
 def rebuild(ctx, only=None):
     _orchestrator(ctx)
     parts = only or list(PARTS)
     for p in parts:
         if p not in PARTS:
             raise UsageError(f"unknown status part {p!r}; parts: {', '.join(PARTS)}")
-    written, unchanged, notes, findings = [], [], [], []
+    written, unchanged, notes, findings, numbered = [], [], [], [], []
     for part in PARTS:
         if part not in parts:
             continue
@@ -572,12 +585,19 @@ def rebuild(ctx, only=None):
         if part == "agents":
             findings += check_agents(records.load_agents(ctx.root, include_ended=True))
             continue
+        if part in ("flow", "releases"):  # each writes its own file, only when its content changed
+            out = _generator(part).write(ctx)
+            (written if "written" in out else unchanged).append(records.rel(ctx, path))
+            numbered += out.get("numbered") or []
+            continue
         data = {"waiting": lambda: build_waiting(ctx, notes, findings),
                 "schedules": lambda: build_schedules(ctx, notes, findings),
                 "tools": lambda: build_tools(ctx, notes),
                 "page": lambda: build_page(ctx, notes)}[part]()
         (written if records.write_json_if_changed(path, data, ctx) else unchanged).append(records.rel(ctx, path))
     result = {"written": written, "unchanged": unchanged}
+    if numbered:
+        result["numbered"] = numbered
     if notes:
         result["notes"] = sorted(set(notes))
     if findings:

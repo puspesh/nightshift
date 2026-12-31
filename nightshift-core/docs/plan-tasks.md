@@ -4,7 +4,7 @@ Every plan's `work-plan.md` holds one task table. The task store adapter reads i
 
 ## Where it goes
 
-Under a heading `## Tasks` in `work-plan.md`, as one markdown table with these columns in this order. The header row must match exactly; other tables in the file are ignored.
+Under a heading `## Tasks` in `work-plan.md`, as one markdown table with these columns in this order. The header row must match exactly; other tables in the file are ignored. The core and every task store read it with one reader, `nslib.plans.read_task_table`, so the card plan approval gate and `tasks from-plan` always see the same table.
 
 ```markdown
 ## Tasks

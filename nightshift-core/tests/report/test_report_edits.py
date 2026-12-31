@@ -136,7 +136,9 @@ def test_edits_are_outside_the_15_lines_and_never_cut(p):
     out, fields, body = daily(p.root)
     assert out["cut"]  # the other parts were cut to the limit
     assert fields["lines"] <= report.LIMIT
-    assert fields["lines"] == sum(len(part(body, n)) for n in report.PARTS[1:])
+    assert fields["lines"] == sum(len([x for x in body.split(f"## {n}\n", 1)[1].split("\n## ", 1)[0].splitlines()
+                                       if x.startswith(("- ", "  - "))]) if f"## {n}\n" in body else 0
+                                  for n in report.PARTS[1:])  # a plan's lines are indented under it
     assert numbers(part(body, report.EDITS)) == ["L-1", "L-2", "L-3", "L-4", "L-5"]
     block = body.split(f"## {report.EDITS}\n", 1)[1]
     assert block.count("  - now: ") == 5 and block.count("  - new: ") == 5 and "more" not in block
@@ -292,7 +294,7 @@ def test_the_schemas_hold_the_edits_fields():
 def test_formats_and_cli_describe_the_edits():
     formats = (ROOT / "docs" / "formats.md").read_text()
     sec = formats.split("## Daily report and weekly review", 1)[1].split("\n## ", 1)[0]
-    assert "8. **Doc edits**" in sec and "at most 5" in sec and "outside the 15 lines and never cut" in sec
+    assert "9. **Doc edits**" in sec and "at most 5" in sec and "outside the 25 lines and never cut" in sec
     assert "**Doc edits dropped**" in sec and "Doc edits dropped is added by S10" not in sec
     learning = formats.split("## Learning", 1)[1].split("\n## ", 1)[0]
     assert "`first_shown` and `dropped` are mirror fields that the daily report sets, like `state`" in learning

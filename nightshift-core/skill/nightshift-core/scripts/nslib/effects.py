@@ -75,7 +75,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import NeedsOwner, NotEnabled, NotFound, Refused, UsageError
+from . import NeedsOwner, NotEnabled, NotFound, NsError, Refused, UsageError
 from . import adapters as _adapters
 from . import announce as _announce
 from . import effective as _effective
@@ -489,6 +489,8 @@ def done(ctx, intent_id: str, evidence: dict) -> dict:
     if it.get("executor") == "owner":
         raise Refused("the owner carries out this effect; record it with done-by-owner")
     ev = _evidence(evidence)
+    if "task" in ev and not TASK_ID.match(str(ev["task"])):
+        raise UsageError("evidence task must be a task id, <plan>/v<N>/T<n>")
     src = {"kind": "url", "url": ev["url"]} if ev.get("url") else {"kind": "ledger", "id": intent_id}
     matches = ev.get("content_hash", it["hash"]) == it["hash"]
     event_id, path = _write(
@@ -496,7 +498,23 @@ def done(ctx, intent_id: str, evidence: dict) -> dict:
         fields={**_effect_fields(it), "evidence": ev, "content_matches": matches,
                 "policy_hash": it.get("policy_hash")},
     )
-    return {"event": event_id, "path": str(path), "content_matches": matches}
+    out = {"event": event_id, "path": str(path), "content_matches": matches}
+    if not str(ev.get("short") or "").strip() and _is_merge(ctx.root, it):
+        out["warning"] = ("this merge has no short: the daily report shows it as its PR number only; "
+                          "set short to what changed in plain words and the PR number on the next merge")
+    return out
+
+
+TASK_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*/v[0-9]+/T[0-9]+(?:\.[0-9]+)*$")  # common.json task_id
+
+
+def _is_merge(root, intent: dict) -> bool:
+    """Is the intent's registry entry a merge (its executor's operation)? False when unsure."""
+    try:
+        entry = (_rules(root, intent.get("factory"))[0].get("effects") or {}).get(intent.get("effect_type")) or {}
+    except NsError:
+        return False
+    return (entry.get("executor") or {}).get("operation") == "merge"
 
 
 def done_by_owner(ctx, intent_id: str, source: str, evidence: dict) -> dict:

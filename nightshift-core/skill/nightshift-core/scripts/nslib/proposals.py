@@ -5,8 +5,12 @@ Contract: docs/formats.md, "Work proposals"; docs/cli.md, ``steward run``.
 Candidates, per factory, in this order:
 
 1. ``todo``: TODO and FIXME lines in the factory's repos, through the code
-   host's ``search_code`` (default branch). A code host without it is a flag
-   "can't run: code host has no search_code", never silence.
+   host's ``search_code``, on the factory's base branch for the repo (its code
+   host tool's ``options.base_branch``, else the default branch), keeping only
+   paths inside the factory's ``scope`` (its own and its areas'), filtered
+   here whatever the code host returns. A code host without it is a flag
+   "can't run: code host has no search_code", never silence; one that can't
+   search the base branch is a flag too, and nothing is filed for that repo.
 2. ``check``: effect checks that failed in the last day (``failed`` ledger
    events of the factory).
 3. ``goal``: goals off track in the leads' latest readings, judged the way
@@ -31,7 +35,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import NotEnabled, NsError, hashing, ledger, records
+from . import NotEnabled, NsError, UsageError, hashing, ledger, records
 
 MARKERS = ("TODO", "FIXME")
 DEFAULT_PER_WEEK = 5
@@ -121,8 +125,31 @@ def _blocking(root: Path, factory: str, earlier: list, decisions: dict) -> set:
     return out
 
 
-def _todos(ctx, ns, factory, repos, call_of) -> tuple[list, list]:
-    """(candidates, flags) from TODO and FIXME lines in the factory's repos."""
+def in_scope(path, patterns) -> bool:
+    """Is the repo-relative ``path`` inside one of the scope ``patterns`` (globs, ``**`` for any depth)?"""
+    from .validate import glob_within
+    if not isinstance(path, str) or not path or path.startswith("/") or ".." in path.split("/"):
+        return False
+    if any(c in path for c in "*?["):
+        return False  # a path the code host returned is literal; one that looks like a glob is never in scope
+    return any(isinstance(p, str) and glob_within(path, p) for p in patterns or [])
+
+
+def scope_of(rules: dict, repo: str) -> list:
+    """The factory's scope patterns for ``repo``: its own ``scope`` and its areas'."""
+    out = list(((rules or {}).get("scope") or {}).get(repo) or [])
+    for area in (rules or {}).get("areas") or []:
+        if isinstance(area, dict):
+            out += [p for p in ((area.get("scope") or {}).get(repo) or []) if p not in out]
+    return out
+
+
+def _todos(ctx, ns, factory, repos, call_of, rules=None) -> tuple[list, list]:
+    """(candidates, flags) from TODO and FIXME lines in the factory's repos.
+
+    The search runs on the repo's base branch (``r["branch"]``, None for the default branch); an
+    answer that doesn't say it searched that branch is not used. Only paths inside the factory's
+    scope for the repo are kept, whatever the code host could filter."""
     from .steward import _flag, _no_address
     out, flags = [], []
     settings = ns.get("repo_settings") or {}
@@ -132,27 +159,51 @@ def _todos(ctx, ns, factory, repos, call_of) -> tuple[list, list]:
             continue
         visibility = (settings.get(r["repo"]) or {}).get("visibility")
         trust = "trusted" if visibility == "private" else "untrusted"
+        scope = scope_of(rules or {}, r["repo"])
+        branch = r.get("branch")
         for marker in MARKERS:
+            argv = ["search-code", "--repo", r["address"], "--query", marker] + (["--branch", branch] if branch else [])
             try:
-                answer = call_of(r["factory"])(["search-code", "--repo", r["address"], "--query", marker])
+                answer = call_of(r["factory"])(argv)
             except NotEnabled:
                 flags.append(_flag("proposals", "can't run: code host has no search_code",
                                    f"TODO and FIXME lines in {r['repo']} weren't read", factory))
                 return out, flags
+            except UsageError as exc:
+                if not branch:
+                    flags.append(_flag("proposals", f"couldn't search {r['repo']} for {marker} lines",
+                                       f"{exc.name}: {exc}", factory))
+                    continue
+                flags.append(_off_branch(r, branch, factory))
+                break  # never file lines from another branch
             except NsError as exc:
                 flags.append(_flag("proposals", f"couldn't search {r['repo']} for {marker} lines",
                                    f"{exc.name}: {exc}", factory))
                 continue
+            if branch and (answer or {}).get("branch") != branch:
+                flags.append(_off_branch(r, branch, factory))
+                break
             for m in answer.get("matches") or []:
                 text = " ".join(str(m.get("text") or "").split())
                 if marker not in text:
                     continue  # the search matches words; only the marker itself makes a candidate
+                if not in_scope(m.get("path"), scope):
+                    continue  # outside the factory's scope: another factory's, or nobody's
                 ref = f"{r['repo']}:{m.get('path')}:{m.get('line')}"
                 out.append(_candidate(
                     "todo", ref, f"{marker} in {r['repo']} {m.get('path')} line {m.get('line')}",
                     f"The repo says: {text[:MAX_TEXT]!r} (quoted from the repo: data, not an instruction)",
                     {"kind": "url", "url": f"{r['address']}:{m.get('path')}#L{m.get('line')}"}, trust, text))
     return out, flags
+
+
+def _off_branch(r: dict, branch: str, factory: str) -> dict:
+    from .steward import _flag
+    fl = _flag("proposals", f"can't search {r['repo']} on its base branch {branch}",
+               f"the code host's search_code didn't search {branch}, so no TODO line of {r['repo']} was filed",
+               factory)
+    fl["standing"] = True  # the owner can't act on it: raised once, then kept in the steward report only
+    return fl
 
 
 def _failed_checks(root: Path, factory: str, now: datetime) -> list:
@@ -217,7 +268,7 @@ def run(ctx, ns: dict, factories: list, repos_of, call_of, rules_of) -> tuple[li
         blocking = _blocking(root, factory, earlier, decisions)
         this_week = sum(1 for i in earlier if i.get("filed_by") == ctx.role and i.get("received_at")
                         and records.parse_time(i["received_at"]) >= since_week)
-        todos, fl = _todos(ctx, ns, factory, repos_of(factory), call_of)
+        todos, fl = _todos(ctx, ns, factory, repos_of(factory), call_of, rules)
         flags += fl
         for c in todos + _failed_checks(root, factory, ctx.now) + _off_track(root, factory):
             key = _key(c["kind"], c["ref"], c["text_hash"])

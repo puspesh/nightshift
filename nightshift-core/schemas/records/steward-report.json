@@ -267,6 +267,35 @@
           }
         }
       }
+    },
+    "standing": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "check",
+          "what"
+        ],
+        "properties": {
+          "check": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          },
+          "factory": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "new": {
+            "type": "boolean",
+            "description": "First seen, or changed, on this run: the daily report shows it once."
+          }
+        }
+      },
+      "description": "Standing flags: ones the owner can't act on, such as a code host that can't search a factory's base branch. They file no request. One is new (new: true) on the run where it first appears or changes, and the daily report shows it once, on its Health line; while it stays the same it is listed only here and the daily report stays quiet."
     }
   },
   "required": [

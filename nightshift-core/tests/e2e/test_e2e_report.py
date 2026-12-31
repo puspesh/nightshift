@@ -25,7 +25,7 @@ from e2e_support import ADDRESS, BASE, CORE, Project, build_and_unpack, fake_gh,
 from test_scenario import LEAD, init, new_factory, open_branch_pr
 
 SKILL = CORE / "skill" / "nightshift-core"
-DAILY_PARTS = ["Needs you", "Done since the last report", "At risk or blocked", "Bottleneck", "Goals", "Next",
+DAILY_PARTS = ["Needs you", "Done since the last report", "In progress", "At risk or blocked", "Bottleneck", "Goals", "Next",
                "Health"]
 WEEKLY_PARTS = ["Needs you", "Goals", "Expired and parked", "Rules that keep being broken"]
 
@@ -55,11 +55,12 @@ def headings(body: str) -> list[str]:
     return [line[3:] for line in body.splitlines() if line.startswith("## ")]
 
 
-def part(body: str, name: str) -> list[str]:
+def part(body: str, name: str, nested: bool = False) -> list[str]:
     head = f"## {name}\n"
     if head not in body:
         return []
-    return [x for x in body.split(head, 1)[1].split("\n## ", 1)[0].splitlines() if x.startswith("- ")]
+    return [x for x in body.split(head, 1)[1].split("\n## ", 1)[0].splitlines()
+            if x.startswith("- ") or (nested and x.startswith("  - "))]
 
 
 def read(p: Project, rel: str) -> tuple[dict, str]:
@@ -129,18 +130,18 @@ def test_a_day_and_a_week_of_reports(running):
     fields, body = read(p, out["path"])
     assert fields["role"] == "steward" and fields["date"] == '"2026-12-30"'
     heads = headings(body)
-    assert heads == DAILY_PARTS, heads  # all seven, in order
-    assert 1 <= out["lines"] <= 15 and out["lines"] == sum(len(part(body, n)) for n in DAILY_PARTS[1:])
+    assert heads == DAILY_PARTS, heads  # all eight, in order
+    assert 1 <= out["lines"] <= 25 and out["lines"] == sum(len(part(body, n, nested=True)) for n in DAILY_PARTS[1:])
 
     needs = part(body, "Needs you")
     assert any(line.startswith(f"- {day['today']} Pick the launch day") for line in needs)
     assert day["later"] not in body.split("## Done")[0]  # whenever waits for the weekly review
     risk = part(body, "At risk or blocked")
     assert any(f"commit {day['stray_sha']}" in x and "no ledger event" in x for x in risk), risk
-    assert f"- example/v1/T1 blocked: {day['today']}; owner {LEAD}" in risk
-    assert any(x.startswith("- plan approved:") for x in part(body, "Done since the last report"))
+    assert f"- task T1 blocked: {day['today']}; owner {LEAD}" in risk
+    assert any(x.startswith("  - Plan approved") for x in part(body, "Done since the last report", nested=True))
     assert part(body, "Bottleneck")[0].startswith("- build: 2 items, 1 blocked")
-    assert "- task example/v1/T2 ready (dev)" in part(body, "Next")
+    assert "- Next to start in Example: task T2" in part(body, "Next")
     health = part(body, "Health")
     assert health[0].startswith("- Status age: dev ") and "with flags" in health[0]
     assert "1 wait for the weekly review" in health[-1]
@@ -148,7 +149,7 @@ def test_a_day_and_a_week_of_reports(running):
     # A rerun the same day writes -2 and never touches the first; the deadline check reads both.
     again = p.ok("steward", "report", "daily")
     assert again["path"] == "reports/2026-12-30-2.md"
-    assert (p.root / out["path"]).read_text().count("## ") == 7
+    assert (p.root / out["path"]).read_text().count("## ") == 8
     assert shown_in(p, day["today"]) == ["reports/2026-12-30.md", "reports/2026-12-30-2.md"]
     assert shown_in(p, day["later"]) == []
 
@@ -177,6 +178,13 @@ def test_a_quiet_day_and_an_empty_week_are_one_line(running):
     p.ok(LEAD, "status", "write", "--factory", "dev", "--lead-number", "1", body=json.dumps({
         "state": "idle", "reason": "nothing to do", "current_task": None, "taken": [], "plans": [],
         "last_runs": [], "goals": [], "pending_checks": [], "open_requests": [], "tasks": []}))
+    # The code host can't search the base branch, which an earlier day's report showed once: while it
+    # stays the same it is kept in the steward's report only, so the day stays quiet.
+    (p.root / "steward").mkdir(exist_ok=True)
+    (p.root / "steward" / "latest.json").write_text(json.dumps({"standing": [{
+        "check": "proposals", "what": "can't search nightshift on its base branch nightshift-core", "factory": "dev",
+        "evidence": "the code host's search_code didn't search nightshift-core, so no TODO line of nightshift was filed",
+        "new": True}]}))
     p.ok("steward", "steward", "run")
     out = p.ok("steward", "report", "daily")
     _, body = read(p, out["path"])

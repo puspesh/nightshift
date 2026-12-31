@@ -103,7 +103,7 @@ def part(body, name):
     head = f"## {name}\n"
     if head not in body:
         return []
-    return [x for x in body.split(head, 1)[1].split("\n## ", 1)[0].splitlines() if x.startswith("- ")]
+    return [x for x in body.split(head, 1)[1].split("\n## ", 1)[0].splitlines() if x.startswith(("- ", "  - "))]
 
 
 def validate(fields):
@@ -162,8 +162,8 @@ def test_needs_you_from_waiting_and_requests(p):
     lines = part(body, "Needs you")
     # A lesson item (an L-number) is shown once, under Doc edits, not under Needs you (learning T4).
     assert [x.split()[1] for x in lines] == ["R-5", "R-4", "R-3", "R-6"]
-    assert [x.split()[1] for x in part(body, "Doc edits")] == ["L-2"]
-    assert lines[0].endswith("answer on its card") and lines[1].endswith("reply with R-4")
+    assert [x.split()[1] for x in part(body, "Doc edits") if x.startswith("- ")] == ["L-2"]
+    assert lines[0].endswith("Answer on its card.") and lines[1].endswith("Reply with R-4.")
     assert "(after the freeze)" in lines[-1]
     assert fields["shown"] == ["R-5", "R-4", "R-3", "R-6", "L-2"]
     also = part(body, "Health")[-1]
@@ -180,11 +180,12 @@ def test_done_since_the_last_report_from_the_ledger_and_tasks(p):
                                {"id": "post/v1/T0", "stage": "done", "stage_since": ago(hours=40)}])
     _, _, body = run(p.root)
     lines = part(body, report.DONE)
-    assert "- Post published (content)" in lines
-    assert "- Domain signed in (website), done by you" in lines
-    assert "- plan approved: pricing/v2 (website)" in lines
-    assert "- task post/v1/T1 done (content)" in lines
-    assert len(lines) == 4
+    assert "  - Post published (content)" in lines
+    assert "  - Domain signed in, done by you (website)" in lines
+    assert "  - Plan approved: pricing/v2 (website)" in lines
+    assert "  - task T1, task closed (content)" in lines
+    assert lines.count("- Other changes: 3 done") == 1 and "- Post: 1 done" in lines
+    assert len(lines) == 6
 
 
 def test_at_risk_has_blocked_red_and_unapproved_merges_with_owner(p):
@@ -200,7 +201,7 @@ def test_at_risk_has_blocked_red_and_unapproved_merges_with_owner(p):
     lines = part(body, report.RISK)
     assert "- merge on site@main with no ledger event (commit abc1234); owner web-lead" in lines
     assert "- website incident: site down; owner web-lead" in lines
-    assert "- web/v1/T3 blocked: R-12; owner web-lead" in lines
+    assert "- task T3 blocked: R-12; owner web-lead" in lines
     assert "- content review is red: 4 items, oldest waiting 5h; owner content-lead" in lines
     assert not any("broken record" in x for x in lines)
     assert "Also" not in "".join(x for x in part(body, "Health") if "merge" in x)
@@ -252,8 +253,9 @@ def test_next_has_schedules_and_ready_tasks(p):
     p.status("content", tasks=[{"id": "post/v1/T2", "stage": "ready", "stage_since": ago(hours=1)}])
     p.event("done", short="Post published")  # what runs next alone is a day with nothing to report
     _, _, body = run(p.root)
-    assert part(body, report.NEXT) == ["- 07:00 steward", "- 13:00 web-lead (website)",
-                                       "- task post/v1/T2 ready (content)"]
+    assert part(body, report.NEXT) == ["- Every day at 7:00 AM, the steward checks the records",
+                                       "- Every day at 1:00 PM, the web lead checks in (website)",
+                                       "- Next to start in Post (content): task T2"]
 
 
 def test_health_line_ages_steward_and_also(p):
@@ -286,10 +288,10 @@ def test_a_failed_steward_run_is_named(p):
     assert fields["steward_run"]["result"] == "failed"
 
 
-def test_fifteen_lines_outside_needs_you_cut_and_counted(p):
+def test_fifteen_lines_outside_needs_you_cut_and_counted(p):  # now 25 lines (core-follow-ups-5, D2)
     for i in range(20):
         p.request(f"R-{i + 1}", f"question {i + 1}")
-    for i in range(12):
+    for i in range(22):
         p.event("done", short=f"effect {i}", factory="website")
     p.targets("website", {f"G{i}": ">= 4" for i in (0, 1, 2, 9)})
     p.status("website", goals=[{"goal": f"G{i}", "value": 9, "target": 4, "measured_at": ago(hours=1),
@@ -298,25 +300,26 @@ def test_fifteen_lines_outside_needs_you_cut_and_counted(p):
     p.json("status/schedules.json", {"schedules": [{"role": "web-lead", "when": f"1{i}:00", "on": True}
                                                    for i in range(3)]})
     out, fields, body = run(p.root)
-    assert fields["lines"] <= 15 and fields["lines"] == sum(len(part(body, n)) for n in report.PARTS[1:])
+    assert fields["lines"] <= 25 and fields["lines"] == sum(len(part(body, n)) for n in report.PARTS[1:])
     assert len(part(body, "Needs you")) == 20 and len(fields["shown"]) == 20  # never cut
     assert part(body, report.GOALS) == ["- website G9: 0 against >= 4, off track", "- and 3 on track"]
-    done = part(body, report.DONE)
-    assert done[-1] == f"- and {12 - (len(done) - 1)} more"
-    assert out["cut"][report.GOALS] == 3 and out["cut"][report.DONE] == 12 - (len(done) - 1)
-    assert part(body, report.NEXT) == [f"- 1{i}:00 web-lead" for i in range(3)]
+    done = part(body, report.DONE)  # a plan heading, its lines, then the count
+    assert done[-1] == f"- and {22 - (len(done) - 2)} more in the control page"
+    assert out["cut"][report.GOALS] == 3 and out["cut"][report.DONE] == 22 - (len(done) - 2)
+    assert part(body, report.NEXT) == [f"- Every day at {t}, the web lead checks in"
+                                       for t in ("10:00 AM", "11:00 AM", "12:00 PM")]
     validate(fields)
 
 
-def test_never_over_fifteen_even_when_everything_is_long(p):
+def test_never_over_fifteen_even_when_everything_is_long(p):  # now 25 lines (core-follow-ups-5, D2)
     for i in range(30):
         p.event("done", short=f"effect {i}")
     p.status("website", tasks=[{"id": f"w/v1/T{i}", "stage": "ready", "stage_since": ago(hours=1)} for i in range(30)]
              + [{"id": f"w/v1/B{i}", "stage": "build", "stage_since": ago(hours=1), "blocked": True}
                 for i in range(30)])
     out, fields, body = run(p.root)
-    assert fields["lines"] == 15
-    assert part(body, report.RISK)[-1].startswith("- and ") and part(body, report.NEXT)[-1].startswith("- and ")
+    assert fields["lines"] == 25
+    assert part(body, report.RISK)[-1].startswith("- and ") and part(body, report.NEXT)[-1].endswith("and 27 more")
 
 
 def test_a_day_with_nothing_is_one_line(p):

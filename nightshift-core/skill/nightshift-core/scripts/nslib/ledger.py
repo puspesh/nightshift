@@ -54,6 +54,59 @@ def _check_option(kind, source, fields):
         raise UsageError(f"option is only for a card source: this {kind} cites {source!r}")
 
 
+RULE_APPROVER = re.compile(r"^AR-[1-9][0-9]*$")
+
+
+def _under_rule(ctx, kind, fields, source, factory):
+    """An approval under a rule (docs/formats.md, "Approval rules"). Refuses (exit 3) ``approved_by: AR-n``
+    on anything but the orchestrator's plan approval under a rule in force now, whose ``conditions`` list
+    every condition ``rule check`` evaluates, each passed, as rule check finds them again now. Sets
+    ``sampled``: true on the Nth, 2Nth, ... approval under the rule, in ledger order. ``conditions`` and
+    ``sampled`` are refused on any other event."""
+    by = fields.get("approved_by")
+    if not (isinstance(by, str) and RULE_APPROVER.match(by)):
+        extra = [k for k in ("conditions", "sampled") if k in fields]
+        if extra:
+            raise Refused(f"{', '.join(extra)} appear only on an approval under a rule (approved_by: AR-<n>)")
+        return source
+    if kind != "approval":
+        raise Refused(f"approved_by {by} is for an approval of a plan under a rule, not a {kind} event")
+    if fields.get("for") != "plan":
+        raise Refused(f"a rule approves plans only: approved_by {by} with for: {fields.get('for')!r}")
+    if "sampled" in fields:
+        raise Refused("sampled is set by ledger append from the rule's sample, never given")
+    want = f"file:rules/{by}.md"
+    if source is not None and parse_source(source) != parse_source(want):
+        raise Refused(f"an approval under {by} cites the rule file ({want}), not {source!r}")
+    from . import CheckFailed, rules
+    try:
+        found = rules.check(ctx, by, fields.get("request"))
+    except CheckFailed as exc:
+        raise Refused(f"rule check fails now, so {by} can't approve it: {exc}") from None
+    req = records.read(Path(ctx.root) / "requests" / f"{fields['request']}.md")[0]
+    if factory != req.get("factory"):
+        raise Refused(f"the approval's factory {factory!r} isn't the request's ({req.get('factory')!r})")
+    given = fields.get("conditions")
+    if not isinstance(given, list) or not all(isinstance(c, dict) for c in given):
+        raise Refused(f"an approval under {by} lists its conditions: each name, result and evidence")
+    names = [c.get("name") for c in given]
+    need = [c["name"] for c in found["conditions"]]
+    missing, unknown = [n for n in need if n not in names], [n for n in names if n not in need]
+    failed = [c.get("name") for c in given if c.get("result") != "pass"]
+    if missing or unknown or failed or len(names) != len(set(names)):
+        raise Refused(f"conditions must list each of {', '.join(need)} once, each passed"
+                      + (f"; missing {', '.join(missing)}" if missing else "")
+                      + (f"; not {by}'s: {', '.join(map(str, unknown))}" if unknown else "")
+                      + (f"; not passed: {', '.join(map(str, failed))}" if failed else ""))
+    rule = rules.read_rule(ctx.root, by)[0]
+    n = rule.get("sample")
+    if not isinstance(n, int) or isinstance(n, bool) or n < 1:
+        raise Refused(f"{by} has no readable sample (N); nothing can be approved under it")
+    before = sum(1 for e in events(ctx.root, kind="approval") if e.get("approved_by") == by)
+    fields["sampled"] = (before + 1) % n == 0
+    return want
+
+
 def parse_source(value):
     """A source as docs/formats.md defines it, from a dict or ``<kind>:<value>``.
 
@@ -255,13 +308,15 @@ def cli(argv, ctx) -> dict:
             records.check_id(req, "request")
             if not (Path(ctx.root) / "requests" / f"{req}.md").is_file():
                 raise NotFound(f"no request {req}")
-        if a.kind in OWNER_SOURCES and source is not None:
+        factory = a.factory if a.factory is not None else fields.pop("factory", None)
+        under_rule = bool(RULE_APPROVER.match(str(fields.get("approved_by") or "")))
+        source = _under_rule(ctx, a.kind, fields, source, factory)  # under a rule: the rule file
+        if not under_rule and a.kind in OWNER_SOURCES and source is not None:
             if parse_source(source)["kind"] not in OWNER_SOURCES[a.kind]:
                 raise Refused(f"an {a.kind} cites a {', '.join(OWNER_SOURCES[a.kind])}, where the owner gave it")
         if a.kind in OWNER_SOURCES:
             _check_option(a.kind, source, fields)
         h = a.hash or fields.pop("hash", None) or _default_hash(ctx, a.kind, fields)
-        factory = a.factory if a.factory is not None else fields.pop("factory", None)
         if a.kind == "review":
             source = _review_source(ctx, factory, fields, source)
         eid, path = append(ctx, a.kind, factory=factory, source=source, hash=h, fields=fields, body=body)

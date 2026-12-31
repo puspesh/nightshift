@@ -956,9 +956,35 @@ class _Parser(argparse.ArgumentParser):
         raise UsageError(f"{self.prog}: {message}")
 
 
+def shown(ctx, argv) -> dict:
+    """``report shown NUMBER [--day D]``: any role, read-only. The deadline check as a command."""
+    from .numbers import NUMBER_RE
+    p = _Parser(prog="report shown", add_help=False)
+    p.add_argument("number", nargs="?")
+    p.add_argument("--day")
+    a, extra = p.parse_known_args(argv)
+    if extra or not a.number:
+        raise UsageError("usage: report shown NUMBER [--day D]")
+    if not NUMBER_RE.match(a.number):
+        raise UsageError(f"report shown: {a.number!r} isn't an R-, L- or P-number")
+    day = a.day
+    if day is None:
+        day = ctx.now.astimezone(_zone(_config(Path(ctx.root)))).date().isoformat()
+    try:
+        if not DATE_RE.match(day):
+            raise ValueError
+        date.fromisoformat(day)
+    except ValueError:
+        raise UsageError(f"report shown: --day {day!r} isn't yyyy-mm-dd") from None
+    files = shown_in(ctx.root, a.number, day)
+    return {"number": a.number, "day": day, "files": files, "shown": bool(files)}
+
+
 def cli(argv, ctx) -> dict:
+    if argv and argv[0] == "shown":
+        return shown(ctx, argv[1:])
     if not argv or argv[0] not in ("daily", "weekly"):
-        raise UsageError("usage: report daily [--date D] | report weekly [--week W]")
+        raise UsageError("usage: report daily [--date D] | report weekly [--week W] | report shown NUMBER [--day D]")
     sub = argv[0]
     p = _Parser(prog=f"report {sub}", add_help=False)
     p.add_argument("--date" if sub == "daily" else "--week", dest="when")

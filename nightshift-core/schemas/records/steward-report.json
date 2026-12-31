@@ -126,6 +126,50 @@
         "$ref": "common.json#/$defs/id"
       }
     },
+    "followed": {
+      "type": "array",
+      "description": "Approval or answer events that a flag named in `events` (roles/steward.md, step 3), followed through the flag's request (new, or the open one it joined) instead of staying in to_confirm, so they are never flagged again as still unconfirmed. Carried each run until that request closes: the owner's answer moves an entry to settled; a withdrawal with reason `joins <id>` moves it to the joined request; an expiry or any other withdrawal puts it back in to_confirm with a flag. Silence never settles one.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event",
+          "request"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "request": {
+            "$ref": "common.json#/$defs/id"
+          }
+        }
+      }
+    },
+    "settled": {
+      "type": "array",
+      "description": "Followed events whose request the owner answered since the last run, each with the answer event's id. Listed in this one report, then dropped.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event",
+          "request",
+          "answer"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "request": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "answer": {
+            "$ref": "common.json#/$defs/id"
+          }
+        }
+      }
+    },
     "proposals": {
       "type": "array",
       "description": "The work proposals this run filed as intake items of kind proposal (docs/formats.md, \"The steward's proposals, audit and cleanups\"). A candidate skipped as a duplicate or past the factory's proposals_per_week is not listed.",
@@ -279,6 +323,19 @@
       ],
       "confirmed": [
         "orchestrator-20261230T093000Z-a1b2"
+      ],
+      "followed": [
+        {
+          "event": "orchestrator-20261229T081500Z-e6f7",
+          "request": "steward-20261230T070130Z-h4j5"
+        }
+      ],
+      "settled": [
+        {
+          "event": "orchestrator-20261228T090000Z-m1n2",
+          "request": "steward-20261229T070120Z-q3r4",
+          "answer": "orchestrator-20261230T201000Z-t5u6"
+        }
       ],
       "proposals": [
         {

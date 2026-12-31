@@ -151,14 +151,21 @@ def test_needs_you_from_waiting_and_requests(p):
     p.request("R-5", "Incident fix", blocks_incident=True, card="card-5")
     p.request("R-6", "Held one", held_by_freeze=True)
     p.request("L-2", "Doc edit to principles", kind="lesson")
+    p.md("lessons/2026-12/steward-20261230T050000Z-de02.md", {
+        "id": "steward-20261230T050000Z-de02", "number": "L-2", "factory": None, "doc": "principles.md",
+        "doc_kind": "principles", "place": "[P-3]", "action": "reword", "old": "Old.", "new": "New.",
+        "why": "Seen twice", "origins": ["web-lead-20261229T010000Z-ls01"], "state": "open", "first_shown": None,
+        "written_at": ago(hours=4), "role": "steward"})
     p.request("R-7", "Some time", urgency="whenever")
     p.request("R-8", "Site moved", kind="fyi")
     _, fields, body = run(p.root)
     lines = part(body, "Needs you")
-    assert [x.split()[1] for x in lines] == ["R-5", "R-4", "R-3", "L-2", "R-6"]
+    # A lesson item (an L-number) is shown once, under Doc edits, not under Needs you (learning T4).
+    assert [x.split()[1] for x in lines] == ["R-5", "R-4", "R-3", "R-6"]
+    assert [x.split()[1] for x in part(body, "Doc edits")] == ["L-2"]
     assert lines[0].endswith("answer on its card") and lines[1].endswith("reply with R-4")
     assert "(after the freeze)" in lines[-1]
-    assert fields["shown"] == ["R-5", "R-4", "R-3", "L-2", "R-6"]
+    assert fields["shown"] == ["R-5", "R-4", "R-3", "R-6", "L-2"]
     also = part(body, "Health")[-1]
     assert "notices: Site moved" in also and "1 wait for the weekly review" in also
 

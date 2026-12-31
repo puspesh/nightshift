@@ -4,6 +4,20 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Core follow-ups (plan core-follow-ups v1)
+
+- The card plan approval gate runs in the core's `tasks from-plan` path before any task store adapter is called, so every task store gets it, including one with no gate of its own. The core and every task store read the task table with one reader, `nslib.plans.read_task_table`.
+- The route word `coordinator` is refused for every role kind that runs in a thread of its own (lead, worker, reviewer, validator, steward). It stays allowed for the orchestrator and for a role with no kind yet. `announce due` and `announce list` skip an agents.json entry with a bad thread value and report it under `bad_thread`, instead of failing for the whole audience.
+- The schemas describe fields the code already writes: the steward report's `since`, `to_confirm` and `confirmed` (approval event ids only), and a setup step's optional machine `check` (exactly one of `path_exists` or `config_set`). `ledger list` shows an announcement event's `action` and announcement id.
+- `ns.py plan graph --plan PATH [--write] [--base REF]` writes a plan's Graph section from its task table: waves by `depends` and shared `touches`, who runs each task (a subagent for size S, a worker for larger), and the integration line after a wave of parallel build tasks. `--write` refuses a frozen `v<N>/` copy, and, with `--base`, a plan already on the base branch. It no longer exits 9, and the plan template points to it.
+- Merge commits an agent makes, base merges included, carry both trailers (nightshift-core/CLAUDE.md and the development type's coder role). docs/genericity-check.md lists checkpoint.md's credit link as the one outside link kept.
+
+### Work stages and releases (plan status-generators v1)
+
+- `ns.py flow` writes `status/flow.json`. It holds the eight work stages (in, triage, queue, plan, build, review, waiting on the owner, live), for all factories and for each one. Each stage has its count, oldest wait, blocked count, limit, 7-day median, finished in the last 24 hours and a state. The file also names the bottleneck. Each stage is counted from the record its owner already writes, and task stages come from the leads' status.json and run record timelines, so the numbers are the same with any task store. Blocked is a flag that counts in the task's stage, never a stage of its own. The limits are the effective `stage_wait_limits`, and a factory's own value wins.
+- `ns.py releases` writes `status/releases.json`: the releases of the last 48 hours, newest first. A release is a done effect whose registry entry has a `release_kind` and whose done evidence shows one, such as a merge whose evidence holds its `deploy`, so a merge that didn't deploy isn't listed. Each release has a P-number (`number give P`), which it keeps across rebuilds and which is never reused. Each entry also gives its check state, its undo, and its host's limits when it went through a host.
+- Only the orchestrator runs either command. `status rebuild` runs both before `page.json`, writes each file only when its content changed, and lists the P-numbers it gave. Neither command exits 9 any more. An end-to-end test from the release zip merges two PRs, one that deployed and one that didn't, and checks that the merges show in both files before and after the reviewer's check.
+
 ### Report schedules, goal reasons and ending fixes (plan core-follow-ups-2 v1)
 
 - The daily report and weekly review schedules are listed in `status/schedules.json` only after an applied change switched them on. An applied change records the steward schedule keys it switched on as `schedules_on`, inside the hash the owner approves. Init switches on all three, and a later change that sets a time switches on that one. A time already in nightshift.yaml, or a new skill version, never adds a schedule by itself. After `/factory remove` they stay listed but off until a later init. The steward's schedule check uses the same list.

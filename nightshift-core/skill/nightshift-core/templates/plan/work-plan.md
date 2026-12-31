@@ -14,8 +14,8 @@ version: null  # required; same as design.md
 
 <!-- Waves from the Tasks table: tasks that touch different things run in parallel, tasks that touch the
 same thing form a chain, S-size tasks go to subagents, parallel waves end in one integration step that is
-reviewed as a whole. `ns.py plan graph` writes this in stage 2; until then the lead writes it from the table
-by these rules and changes nothing else. -->
+reviewed as a whole. `ns.py plan graph --plan work-plan.md --write` writes this from the table by these
+rules; nobody edits it by hand. -->
 
 ## Envelope
 

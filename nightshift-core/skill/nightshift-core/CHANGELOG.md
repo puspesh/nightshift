@@ -4,6 +4,13 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Report schedules, goal reasons and ending fixes (plan core-follow-ups-2 v1)
+
+- The daily report and weekly review schedules are listed in `status/schedules.json` only after an applied change switched them on. An applied change records the steward schedule keys it switched on as `schedules_on`, inside the hash the owner approves. Init switches on all three, and a later change that sets a time switches on that one. A time already in nightshift.yaml, or a new skill version, never adds a schedule by itself. After `/factory remove` they stay listed but off until a later init. The steward's schedule check uses the same list.
+- `report shown NUMBER [--day D]`: any role can check, read-only, whether an R- or P-number was shown in a day's reports (later reports of the day and that week's review included). The orchestrator's deadline step uses it instead of a library call.
+- Goal readings may carry `reason` and `fix` (short strings) in a lead's status and in run records, and the weekly review prints them. A lead fills both when a goal is off track and reports a goal's value in the unit of its target. Plan rows may carry `since`, the time the plan was opened, and the flow measures a plan's wait from it.
+- Ending a factory closes each task its end block marks `close` through the task store's `close` operation, for any store, before the folder is archived. The files store takes `tasks close --end-change ID` from the orchestrator, only for a task that change marks close once the change is being applied. A second `/factory init` is refused (exit 3) while another init change waits. `/factory remove` raises each setup to-do to undo once, even when two factories share the step.
+
 ### The content factory type (plan content-type v1)
 
 - A second factory type, `content` (S12), in `types/content/`. It plans, drafts and checks posts and emails from a calendar: the lead plans the week on a card, writers draft, a post-checker on another model checks, and the owner publishes and sends by hand. It has no repo and no code host. Its places are connectors and the calendar, and its plans live in project files and are approved on a card. It needs the `task_store` and `calendar` services. Which drive, design tool and calendar provider it uses are settings, never special cases.

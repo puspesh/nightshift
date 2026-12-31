@@ -76,6 +76,7 @@ Library calls other modules share, so there is one of each:
 | `config effective` · `config validate`, `config check-hash` · `config classify` · `secrets` | `nslib.effective` · `nslib.validate` · `nslib.classify` · `nslib.secrets` | T6 |
 | `tasks` | task store adapter (`adapters/task_store/files/`) | T7 |
 | `code` | code host adapter (`adapters/code_host/github/`) | T8 |
+| `calendar` | `nslib.calendar`, over the calendar adapter (`adapters/calendar/files/`) | calendar T2 |
 | `init`, `type`, `change`, `policy`, `setup` | `nslib.apply`, `nslib.policy`, `nslib.setup_todos` | T12 |
 | `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
 | `announce` | `nslib.announce` | S1 (announcements T2) |
@@ -306,6 +307,32 @@ Only these commands touch the code host. `merge` runs only under an effect inten
 | `code capabilities` | on top: the adapter's manifest | `operations`, `capabilities`, `setup`, `limits` | read-only |
 
 `watch_pr` has no command: watching is the lead thread's own subscription to the PR, not a script call. Where the adapter or the repo can't watch (always on a public repo), the lead calls `code pr-state` when its reminder fires, as adapters.md says.
+
+### calendar (calendar plan)
+
+`calendar list|get|add|update|cancel --factory F --tool T ...` uses any calendar through the same commands (docs/adapters.md, "calendar"). T is a tool of factory F whose `role` is `calendar`; its adapter is the tool's `adapter`, else `services.calendar` in nightshift.yaml. A calendar is a place in F's scope (`scope: {T: ["Content calendar"]}`), and entries are the records in docs/formats.md ("Calendar entry"). The checks run before the adapter is called, and each refusal is exit 3:
+
+- a calendar that F's scope doesn't hold for T;
+- a caller that isn't a role of F in `status/agents.json` (any role of F may read);
+- a write by anyone but the lead of the area whose scope holds the calendar, or F's lead when it has no areas (one writer);
+- any write to a calendar whose adapter says `shared: true`: its writes wait for an effect type of their own, so only reads work.
+
+Exit 2 for a tool that isn't a calendar or a value that isn't a date (yyyy-mm-dd) or a timestamp with its offset, 4 for a tool or entry that doesn't exist, 9 for an adapter without the operation. Nothing deletes an entry.
+
+`calendar list --factory F --tool T --calendar NAME --from DATE --to DATE`
+Anyone of F. The calendar's entries whose `start` falls between the two dates (both included), oldest first, read from those months only. Result: `entries` (each entry's fields and its `path`).
+
+`calendar get <id> --factory F --tool T`
+Anyone of F. Result: `entry` (its fields and `path`).
+
+`calendar add --factory F --tool T --calendar NAME --title TEXT --start WHEN [--end WHEN] [--status planned|confirmed|done|cancelled] [--ref ID ...] [--notes TEXT]`
+Writer: the calendar's lead. Writes a new entry (status `planned` unless given), with `updated_by` and `updated_at` stamped. Result: `id`, `path`.
+
+`calendar update <id> --factory F --tool T [--title TEXT] [--start WHEN] [--end WHEN] [--status S] [--ref ID ...] [--notes TEXT]`
+Writer: the calendar's lead. Changes only the fields given (`--ref` replaces the list) and restamps `updated_by` and `updated_at`. A `--start` in another month is refused (exit 3): the entry's file stays in its month, so cancel it and add a new one. Result: `entry`.
+
+`calendar cancel <id> --factory F --tool T --reason TEXT`
+Writer: the calendar's lead. Sets status `cancelled` and adds `cancelled: <reason>` to `notes`; the file stays. Cancelling twice changes nothing. Result: `entry`.
 
 ### announce (S1)
 

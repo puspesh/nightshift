@@ -35,7 +35,7 @@ from datetime import timedelta
 from pathlib import Path
 from statistics import median
 
-from . import Refused, ledger, records
+from . import Refused, UsageError, ledger, records
 from . import effective as eff
 
 STAGES = ("in", "triage", "queue", "plan", "build", "review", "waiting_on_owner", "live")
@@ -178,7 +178,14 @@ def _intake_and_tasks(c, root, factory, clock):
 
 
 def _plan_since(root, factory, plan):
-    """The earliest run for the plan's version (``plan: slug/vN``); None when no run names it."""
+    """When the plan's wait started: the row's ``since`` (when its PR or card was opened) if the lead gave it,
+    else the earliest run for the plan's version (``plan: slug/vN``); None when neither is there."""
+    try:
+        since = _t(plan.get("since"))
+    except UsageError:  # not a time: the schema refuses it, so fall back as if it weren't there
+        since = None
+    if since:
+        return since
     name = f"{plan.get('slug')}/v{plan.get('version')}"
     starts = [_t((r.get("trigger") or {}).get("at")) for r in _runs(root, factory) if r.get("plan") == name]
     starts = [s for s in starts if s]

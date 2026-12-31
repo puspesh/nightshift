@@ -75,6 +75,7 @@ If `ns.py` can't run, write the report by hand from `templates/records/steward-r
 - **`tool-grants`**: a run record entry using a tool its role isn't granted in the factory's `agents`: an `other_model_calls` entry (by ask-model's own grant rule), a `tool:<name>` in a timeline note, or an intent among its ledger events whose effect acts through a role or connector none of the writer's granted tools has. It compares with the rules in force now and says so when a change was applied after the run started.
 - **`plans-store`**: a task of a plan the lead's status shows `running` or `done` (read from its frozen `work-plan.md`) that the task store lacks, and a task in the store whose plan no status, frozen plan or run record names.
 - **`cleanups`**: branches and draft PRs on a factory's code repos older than 14 days that no open task names, never the default or base branches, listed in one request. It only lists them: the owner deletes each by hand, and no agent deletes them.
+- **`rules`**: approvals under a standing approval rule: one under a rule that wasn't in force or had expired at the time, a bad outcome on a plan approved under a rule still active, and a sampled approval with no request raised. It only reports: suspending is the orchestrator's (`rule suspend`).
 
 ### Each run also
 

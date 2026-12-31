@@ -20,7 +20,7 @@ other_model_calls: []  # each {at, tool, adapter, sent, result, effect}, appende
 probe_answers: []  # each {question, answer}, at a lead replacement
 result: null  # required; null while open, then done | failed | expired | ...
 result_note: null
-goal_readings: []  # each {goal, value, target, measured_at, source}
+goal_readings: []  # each {goal, value, target, measured_at, source}, and reason and fix when off track
 ---
 
 ## Summary

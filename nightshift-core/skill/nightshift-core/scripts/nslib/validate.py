@@ -674,6 +674,31 @@ def rule_area_overlap(p: Project):
                 p.add("area-overlap", _f(f1, f"areas.{a1}"), f"overlaps {f2} area {a2}: {hit}")
 
 
+def rule_calendars(p: Project):
+    """Two calendar names in one factory's scope that give the same folder are refused, as a
+    ``names`` finding (calendar plan: each entry's folder comes from its calendar's name,
+    nslib.calendar.folder)."""
+    from .calendar import folder
+    for name, f in p.factories.items():
+        d = f["effective"]
+        tools = d.get("tools") or {}
+        places = [t for t, v in tools.items() if isinstance(v, dict) and v.get("role") == "calendar"]
+        scopes = [d.get("scope") or {}] + [a.get("scope") or {} for a in d.get("areas") or []]
+        names = sorted({str(n) for s in scopes for t in places for n in (s.get(t) or [])})
+        seen: dict[str, str] = {}
+        for n in names:
+            try:
+                key = folder(n)
+            except UsageError:
+                p.add("names", _f(name, "scope"), f"calendar {n!r} has no letters or digits to make a folder from")
+                continue
+            if key in seen:
+                p.add("names", _f(name, "scope"),
+                      f"calendars {seen[key]!r} and {n!r} give the same folder {key!r}; rename one")
+            else:
+                seen[key] = n
+
+
 # --- inputs, provides ---------------------------------------------------------
 
 
@@ -893,7 +918,8 @@ def rule_end(p: Project):
                               f"waits on {gone}:{link.get('task')}, and the end doesn't hand that task to {name}")
 
 
-RULES = [rule_schema, rule_names, rule_repos, rule_plan_home, rule_roles, rule_area_overlap, rule_provides, rule_primary,
+RULES = [rule_schema, rule_names, rule_repos, rule_plan_home, rule_roles, rule_area_overlap, rule_calendars,
+         rule_provides, rule_primary,
          rule_principles, rule_models, rule_other_model, rule_actions, rule_registry,
          rule_schedules, rule_lock, rule_secrets, rule_end]
 RULE_IDS = ["schema", "names", "repos", "plan-home", "roles", "area-overlap", "provides", "primary", "principles", "models",

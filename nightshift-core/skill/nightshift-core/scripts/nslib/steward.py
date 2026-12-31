@@ -64,7 +64,7 @@ from types import SimpleNamespace
 from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hashing, ledger, records
 
 CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements",
-          "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store", "cleanups")
+          "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store", "cleanups", "rules")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
 CLOSED = ("answer", "withdrawn", "expired")
@@ -1089,6 +1089,171 @@ def check_cleanups(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
+# --------------------------------------------------------------------------
+# rules: approvals under a standing approval rule (approval-rules S7)
+# --------------------------------------------------------------------------
+
+REVIEW_ROUNDS_MAX = 2  # more than this on one task is a bad outcome for a plan approved under a rule
+
+
+def _rule_at(rule_evs: list, rule_id: str, when) -> tuple[str | None, dict | None]:
+    """(action, event) of the rule's newest ledger event at or before ``when``; (None, None) if none."""
+    before = [e for e in rule_evs if e.get("rule") == rule_id and records.parse_time(e["written_at"]) <= when]
+    return (before[-1].get("action"), before[-1]) if before else (None, None)
+
+
+def _plan_effects(ctx, factory: str, plan: str) -> tuple[set, list]:
+    """(intent ids the plan's run records name, their timelines' entries) from the factory's run records."""
+    from . import rules as rule_mod
+    ids_, timeline = set(), []
+    for r in rule_mod._run_records(ctx.root, factory, plan):
+        if "unreadable" in r:
+            continue
+        ids_.update(e for e in r.get("ledger_events") or [] if isinstance(e, str))
+        timeline += [s for s in r.get("timeline") or [] if isinstance(s, dict)]
+    return ids_, timeline
+
+
+def _bad_outcomes(ctx, approval: dict, factory: str, plan: str, events: list, registry: dict, samples: dict) -> list:
+    """What went wrong on a plan approved under a rule: the four outcomes design.md names."""
+    from . import effects
+    found = []
+    mine, timeline = _plan_effects(ctx, factory, plan)
+    for e in events:
+        if e.get("kind") == "failed" and e.get("effect_id") in mine:
+            found.append(f"failed check {e['id']} on its effect {e['effect_id']}")
+    rounds = {}
+    for s in timeline:
+        task = str(s.get("task") or "")
+        if s.get("stage") == "review" and task.startswith(plan + "/"):
+            rounds[task] = rounds.get(task, 0) + 1
+    found += [f"{n} review rounds on task {t}" for t, n in sorted(rounds.items()) if n > REVIEW_ROUNDS_MAX]
+    released = set()  # the release ids (the field named after each release_kind) of the plan's done effects
+    for eid in mine:
+        try:
+            st = effects.effect_state(ctx.root, eid)
+        except NsError:
+            continue
+        entry = registry.get((st["intent"] or {}).get("effect_type")) or {}
+        kind = entry.get("release_kind")
+        if st["result"] and kind and kind != "none":
+            value = (st["result"].get("evidence") or {}).get(kind)
+            if value not in (None, "", [], {}):
+                released.add(str(value))
+    if released:
+        for e in events:
+            if e.get("kind") not in ("done", "done-by-owner"):
+                continue
+            entry = registry.get(e.get("effect_type")) or {}
+            if entry.get("release_kind") != "rollback":
+                continue
+            try:
+                key = effects.effect_state(ctx.root, e["effect_id"])["intent"].get("key_fields") or {}
+            except NsError:
+                continue
+            hit = sorted(released & {str(v) for v in key.values()})
+            if hit:
+                found.append(f"rollback {e['effect_id']} of its release {hit[0]}")
+    from .auto import _declined  # the owner's decline, in the one form both checks read
+    for req in samples.get(approval["id"], []):
+        for e in events:
+            if e.get("kind") == "answer" and e.get("request") == req and _declined(e.get("answer")):
+                found.append(f"the owner rejected its sample request {req} ({e['id']})")
+    return found
+
+
+def _sample_requests(ctx) -> dict:
+    """{approval event id: [request ids]}: the requests raised for sampled approvals.
+
+    The link, written once here: the request the orchestrator raises for a sampled approval names the
+    approval's ledger event id in its ``evidence`` (a value of the map, an item of the list, or the value).
+    roles/orchestrator.md, which raises it, says the same (approval-rules T5)."""
+    out = {}
+    d = Path(ctx.root) / "requests"
+    for p in sorted(d.glob("*.md")) if d.is_dir() else []:
+        try:
+            fields, _ = records.read(p)
+        except NsError:
+            continue
+        ev = fields.get("evidence")
+        values = ev.values() if isinstance(ev, dict) else ev if isinstance(ev, list) else [ev]
+        for v in values:
+            if isinstance(v, str) and v:
+                out.setdefault(v, []).append(fields.get("id") or p.stem)
+    return out
+
+
+def check_rules(ctx, ns, since):
+    """Approvals under a standing approval rule (``approved_by: AR-n``), from the ledger. It only reports:
+    suspending a rule is the orchestrator's (``rule suspend``).
+
+    1. An approval under a rule that was suspended, revoked or expired at the approval's time, read from the
+       rule's ledger events in order (the rule file's current status isn't enough).
+    2. A bad outcome on a plan approved under a rule that is still active: a failed check on one of its
+       effects, more than 2 review rounds on one of its tasks, a rollback of one of its releases, or the
+       owner overturning its approval (an answer ``rejected`` or ``rejected: <reason>`` on its sample request;
+       any other answer, or none, isn't one).
+    3. A sampled approval with no request raised for it (a request whose evidence names the approval).
+    """
+    from . import effective
+    from . import rules as rule_mod
+    events = ledger.events(ctx.root)
+    approvals = [e for e in events if e.get("kind") == "approval" and rule_mod.RULE_ID.match(str(e.get("approved_by")))]
+    if not approvals:
+        return {"result": "pass", "detail": "no approval under a rule"}, [], {}
+    rule_evs = [e for e in events if e.get("kind") == "rule"]
+    samples = _sample_requests(ctx)
+    registries, flags = {}, []
+    for a in approvals:
+        rid, aid, factory = a["approved_by"], a["id"], a.get("factory")
+        when = records.parse_time(a["written_at"])
+        action, ev = _rule_at(rule_evs, rid, when)
+        if action not in ("added", "changed"):
+            flags.append(_flag("rules", f"approval {aid} under {rid}, which wasn't in force at the time",
+                               f"{a['path']}: " + (f"{rid} was {action} by {ev['id']}" if ev else
+                                                   f"no rule event for {rid} before {a['written_at']}"), factory))
+        else:
+            try:
+                expires = date.fromisoformat(str(rule_mod.read_rule(ctx.root, rid)[0].get("expires")))
+            except (NsError, ValueError) as exc:
+                expires, why = None, f"{exc}"
+            if expires is None:
+                flags.append(_flag("rules", f"approval {aid} under {rid}, whose expiry can't be read",
+                                   f"{a['path']}: {why}", factory))
+            elif when.astimezone(timezone.utc).date() > expires:
+                flags.append(_flag("rules", f"approval {aid} under {rid} after the rule expired on {expires}",
+                                   f"{a['path']}: written {a['written_at']}", factory))
+        if a.get("sampled") is True and not samples.get(aid):
+            flags.append(_flag("rules", f"sampled approval {aid} under {rid} has no request raised for it",
+                               f"{a['path']}: no request in requests/ names {aid} in its evidence", factory))
+        now_action, _ = _rule_at(rule_evs, rid, ctx.now)
+        if now_action not in ("added", "changed"):
+            continue  # already suspended or revoked: nothing left to suspend
+        try:
+            req = rule_mod._read_request(ctx, str(a.get("request")))
+        except NsError as exc:
+            flags.append(_flag("rules", f"approval {aid} under {rid}: its request can't be read",
+                               f"{a['path']}: {exc}", factory))
+            continue
+        f, plan = req.get("factory") or factory, req.get("plan")
+        if not f or not plan:
+            flags.append(_flag("rules", f"approval {aid} under {rid}: its request names no factory and plan",
+                               f"requests/{a.get('request')}.md", factory))
+            continue
+        if f not in registries:
+            try:
+                registries[f] = effective.effective(ctx.root, f)[0].get("effects") or {}
+            except NsError:
+                registries[f] = {}
+        bad = _bad_outcomes(ctx, a, f, plan, events, registries[f], samples)
+        if bad:
+            flags.append(_flag("rules", f"{rid} is still active after a bad outcome on plan {plan} it approved: "
+                               f"{'; '.join(bad)}. The orchestrator suspends it (rule suspend)",
+                               f"approval {aid} ({a['path']}); rule event {_rule_at(rule_evs, rid, ctx.now)[1]['id']}", f))
+    detail = f"{len(approvals)} approval(s) under a rule read"
+    return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
+
+
 RUNNERS = {
     "commits": check_commits,
     "approvals": check_approvals,
@@ -1103,6 +1268,7 @@ RUNNERS = {
     "tool-grants": check_tool_grants,
     "plans-store": check_plans_store,
     "cleanups": check_cleanups,
+    "rules": check_rules,
 }
 
 

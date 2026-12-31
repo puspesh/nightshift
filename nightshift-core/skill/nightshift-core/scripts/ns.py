@@ -68,6 +68,7 @@ TABLE = {
     "ask-model": "nslib.other_model",
     "relay": "nslib.relay",
     "triage": "nslib.triage",
+    "incident": "nslib.incidents",
     "flow": "nslib.status:flow_cli",
     "releases": "nslib.releases",
     "report daily": "nslib.report",

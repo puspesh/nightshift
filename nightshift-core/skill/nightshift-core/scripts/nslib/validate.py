@@ -760,7 +760,7 @@ def rule_calendars(p: Project):
 def rule_relay(p: Project):
     """nightshift.yaml's relay block serves known routes, the three built ones included, and every
     relay route a factory's tool or grant names is one it serves (relay plan, T4). A reserved host
-    route (S15) counts as served but is noted "not built". Findings go under the existing rule ids:
+    route (S15) counts as served; with no host set up it is noted as needing one. Findings go under the existing rule ids:
     the block's under ``schema``, a route a tool or grant names under ``roles``."""
     from .relay import BUILT, RESERVED
     relay = p.config.get("relay")
@@ -780,27 +780,32 @@ def rule_relay(p: Project):
     elif relay is not None:
         p.add("schema", "nightshift.yaml", "relay must be a block with url, version and routes")
 
-    def need(route, where):
+    def need(route, where, hosted=True):
         if served is None:
             p.add("roles", where, f"relay route {route!r} is named, but nightshift.yaml has no relay block")
         elif route not in served:
             p.add("roles", where, f"the relay doesn't serve route {route!r} (nightshift.yaml relay.routes)")
-        elif route in RESERVED:
+        elif route in RESERVED and not hosted:
             p.notes.append({"rule": "roles", "path": where,
-                            "message": f"relay route {route!r} is reserved for the host routes: not built yet"})
+                            "message": f"relay route {route!r} is a host route: it needs a host set up (a host "
+                                       "adapter in services or the factory's tools), and until then the relay "
+                                       "answers it \"not built\""})
 
+    project_host = bool((p.config.get("services") or {}).get("host")) if isinstance(p.config.get("services"), dict) else False
     for name, f in p.factories.items():
         d = f["effective"]
         tools = d.get("tools") or {}
+        hosted = project_host or any(isinstance(v, dict) and v.get("role") == "host" and v.get("adapter")
+                                     for v in tools.values())
         relayed = {t for t, v in tools.items() if isinstance(v, dict) and v.get("via") == "relay"}
         for t in sorted(relayed):
             for route in tools[t].get("routes") or []:
-                need(route, _f(name, f"tools.{t}"))
+                need(route, _f(name, f"tools.{t}"), hosted)
         for agent, a in (d.get("agents") or {}).items():
             for grant in (a.get("tools") if isinstance(a, dict) else None) or []:
                 tool, _, route = str(grant).partition(":")
                 if route and tool in relayed:
-                    need(route, _f(name, f"agents.{agent}.tools"))
+                    need(route, _f(name, f"agents.{agent}.tools"), hosted)
 
 
 # --- inputs, provides ---------------------------------------------------------

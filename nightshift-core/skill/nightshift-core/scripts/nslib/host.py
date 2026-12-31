@@ -55,6 +55,7 @@ REASONS = {
     "previous-failed": "the previous deploy didn't pass its check",
     "past-depth": "the host rolls back no deploys (rollback_depth 0)",
     "hand-merge": "the newest deploy holds a merge the owner made by hand, or one nobody recorded",
+    "same-commit": "the newest deploy is a redeploy of the previous deploy's commit, so rolling back changes nothing",
     "several-merges": "the newest deploy holds several merges",
     "other-factory-merge": "the newest deploy's merge is another factory's",
     "code-host-unread": "the code host can't say what the newest deploy holds",
@@ -294,6 +295,8 @@ def precheck(ctx, factory: str, incident: str, target: str | None = None, plan_d
     if depth < 1:
         return _no("past-depth", **found)
 
+    if previous.get("commit") and previous.get("commit") == newest.get("commit"):
+        return _no("same-commit", **found)
     # What the deploy holds, from the code host: whoever made it, recorded or not.
     held = _held(ctx, factory, previous.get("commit"), newest.get("commit"))
     if held is None:

@@ -87,11 +87,8 @@ def test_the_content_factory_is_the_real_type(project):
 def test_three_factories_validate_together(project):
     out = S.ok(project, "validator", "config", "validate", "--all")
     assert out["findings"] == []
-    # The host routes are reserved until S15: present in the relay block, told as not built, never refused.
-    notes = {(n["path"], n["message"].split("'")[1]) for n in out["notes"]}
-    assert notes == {("factories/website/tools.host", r) for r in ("rollback", "status", "deploys", "logs")} | {
-        ("factories/website/agents.preview-reviewer.tools", "status")}
-    assert all("not built" in n["message"] for n in out["notes"])
+    # The host routes are built (plan host v1); the website factory has a host set up, so they get no note.
+    assert not out.get("notes")
 
 
 # --- scenario walks ---------------------------------------------------------------

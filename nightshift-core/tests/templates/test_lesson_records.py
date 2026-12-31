@@ -108,7 +108,7 @@ def test_doc_edit_is_the_stewards_and_one_exact_edit(registry):
 
 def test_doc_edit_states_and_kinds_are_the_designs():
     p = load("doc-edit")["properties"]
-    assert p["state"]["enum"] == ["open", "accepted", "rejected", "dropped", "applied"]
+    assert p["state"]["enum"] == ["open", "accepted", "rejected", "dropped", "applied", "withdrawn"]
     assert p["doc_kind"]["enum"] == ["reference", "repo", "principles", "policy"]
     assert p["action"]["enum"] == ["add", "reword", "merge", "retire"]
 
@@ -163,15 +163,15 @@ def test_formats_md_describes_the_records_and_writers():
     assert "`L-` (doc edits) comes with stage 2" not in FORMATS
 
 
-def test_cli_md_gives_the_commands_their_writers_and_exit_9_for_t5():
+def test_cli_md_gives_the_commands_their_writers():
     row = next(l for l in CLI.splitlines() if l.startswith("| `lesson add`"))
-    assert "`lessons answer` and `apply` exit 9 until they are built" in row
+    assert "exit 9" not in row
     section = CLI.split("### lesson and lessons (S10)")[1].split("\n### ")[0]
     for cmd, writer in [("lesson add --from FILE", "a lead, the orchestrator"), ("lessons draft", "steward"),
                         ("lessons answer L-n", "orchestrator"), ("lessons apply L-n", "the doc's owner")]:
         part = section.split("`" + cmd)[1].split("\n\n")[0]
         assert part.splitlines()[1].startswith("Writer: " + writer), cmd
-    assert "The `lessons` answer and apply commands exit 9 until learning T5 builds them" in section
+    assert "exit 9" not in section
     give_l = CLI.split("`number give L --for DOC_EDIT_ID --hash H`")[1].split("\n\n")[0]
     assert "Writer: steward" in give_l and "Exits 9" not in give_l
     assert "`doc-edit` through `lessons answer`" in CLI

@@ -16,6 +16,7 @@ old: null  # required; the exact text replaced, null for add
 new: null  # required; the exact new text, null for retire
 why: null  # required; one line
 origins: []  # required; the lesson ids it was drafted from
-state: null  # required; open | accepted | rejected | dropped | applied (mirrors the doc-edit ledger events)
+state: null  # required; open | accepted | rejected | dropped | applied | withdrawn (mirrors the doc-edit ledger events; withdrawn when its factory ends)
 first_shown: null  # required; when a posted daily report first showed it, null until then
+redraft: false  # optional mirror; lessons apply sets true when the doc no longer holds the old text once, and lessons draft then drafts its lessons again
 ---

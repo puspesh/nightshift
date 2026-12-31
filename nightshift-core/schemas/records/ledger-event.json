@@ -348,6 +348,36 @@
       }
     },
     {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "doc-applied"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "number",
+          "edit"
+        ],
+        "properties": {
+          "number": {
+            "pattern": "^L-[1-9][0-9]*$"
+          },
+          "edit": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "source": {
+            "properties": {
+              "kind": {
+                "const": "file"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "description": "An approval under a rule (approved_by AR-<n>) is for a plan and carries hashes and conditions, each passed; conditions and sampled appear on no other event. Written as anyOf so ns.py's required-field reader (const and enum only) skips it; jsonschema and the ledger code check it.",
       "anyOf": [
         {
@@ -468,6 +498,7 @@
         "numbered",
         "rule",
         "doc-edit",
+        "doc-applied",
         "review"
       ]
     },
@@ -640,6 +671,10 @@
     "new_hash": {
       "$ref": "common.json#/$defs/hash",
       "description": "For doc-edit events: the hash of the exact text to be written (the owner's wording for reworded; of the empty text for retire). lessons apply refuses text whose hash differs."
+    },
+    "edit": {
+      "$ref": "common.json#/$defs/id",
+      "description": "doc-applied: the id of the doc edit that was applied (lessons apply)."
     },
     "plan": {
       "type": "string",

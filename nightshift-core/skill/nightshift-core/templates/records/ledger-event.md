@@ -35,6 +35,7 @@ reason: null  # required if kind is withdrawn or expired, or a rule event suspen
 action: null  # required if kind is announcement (sent | resent | ended), rule (added | changed | suspended | revoked) or doc-edit (accepted | rejected | reworded)
 old_hash: null  # required if kind is doc-edit: the hash of the old text (of the empty text for add)
 new_hash: null  # required if kind is doc-edit: the hash of the exact text to be written (of the empty text for retire)
+edit: null  # required if kind is doc-applied: the doc edit applied by lessons apply (the doc owner); the body holds the whole new doc
 announcement: null  # required if kind is announcement; the announcement's id
 rule: null  # required if kind is rule; AR-<n>
 conditions: []  # an approval under a rule must have them; each {name, result: pass, evidence}, as rule check printed it

@@ -908,6 +908,25 @@ def _hand_task(ctx, cid: str, factory: str, task: dict):
         "from_task": task["task"]}, factory=task["to"])
 
 
+def _withdraw_doc_edits(ctx, cid: str, factory: str, change_hash: str, closed: set):
+    """Withdraw the factory's pending doc edits (learning T5): each one still open, or accepted and not yet
+    applied, gets one ledger ``withdrawn`` citing this change, with the edit's id as its ``request``, and its
+    ``state`` mirrors it as ``withdrawn``, so no report shows it and nothing applies it. Safe to repeat."""
+    from . import lessons
+    root = Path(ctx.root)
+    for p in sorted((root / "lessons").glob("*/*.md")) if (root / "lessons").is_dir() else []:
+        if p.parent.name == "inbox" or p.name.startswith("."):
+            continue
+        edit, _ = records.read(p)
+        if edit.get("factory") != factory or edit.get("state") not in ("open", "accepted"):
+            continue
+        if edit.get("id") not in closed:
+            ledger.append(ctx, "withdrawn", factory=factory, source=_source(cid), hash=change_hash,
+                          fields={"request": edit["id"], "reason": f"factory {factory} ended (change {cid}): "
+                                                                 f"doc edit {edit.get('number')} withdrawn"})
+        lessons._mirror(p, {"state": "withdrawn"})
+
+
 def end_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict):
     """One step of an end or a remove. Each is safe to repeat: it skips what is already done."""
     from . import announce, status
@@ -936,6 +955,7 @@ def end_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict):
             if r["request"] not in closed:
                 ledger.append(ctx, "withdrawn", factory=f, source=_source(cid), hash=fields["hash"],
                               fields={"request": r["request"], "reason": f"factory {f} ended (change {cid})"})
+        _withdraw_doc_edits(ctx, cid, f, fields["hash"], closed)
     elif name == "announcements":
         for aid in end["announcements"]:
             try:

@@ -1481,6 +1481,27 @@ def _event_ids(fields: dict, key: str) -> list:
     return list(value)
 
 
+def _check_lists(ctx, confirmed, on_record) -> None:
+    """Keep the two lists apart (acceptance check 1 of core-follow-ups-4): a card-sourced event with a
+    recorded ``option`` can't be confirmed from its source, since the tap can't be read, so it belongs in
+    ``confirmed_on_record``; and only such an event may be there. Anything else exits 2."""
+    evs = {e.get("id"): e for e in ledger.events(ctx.root, kind=("approval", "answer"))}
+
+    def on_card(e):
+        try:
+            return ledger.parse_source(e.get("source"))["kind"] == "card" and bool(e.get("option"))
+        except UsageError:
+            return False
+    for eid in confirmed:
+        if eid in evs and on_card(evs[eid]):
+            raise UsageError(f"{eid} rests on a recorded card option: list it under confirmed_on_record, "
+                             "not confirmed")
+    for eid in on_record:
+        if eid not in evs or not on_card(evs[eid]):
+            raise UsageError(f"confirmed_on_record holds only approvals and answers with a card source and "
+                             f"an option; {eid} isn't one")
+
+
 def carry_unconfirmed(ctx, to_confirm, confirmed, flags) -> list:
     """Approvals left to confirm on the last run stay listed until confirmed; still open now is a flag.
 
@@ -1508,6 +1529,7 @@ def run(ctx, since=None, own=None) -> dict:
     since = since or last_run_at(ctx)
     confirmed = list(own.get("confirmed") or [])
     on_record = list(own.get("confirmed_on_record") or [])
+    _check_lists(ctx, confirmed, on_record)
     checks, flags, extra = run_checks(ctx, since=since, confirmed=confirmed + on_record)
     checks += own.get("checks") or []
     flags += own.get("flags") or []

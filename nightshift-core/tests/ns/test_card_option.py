@@ -158,6 +158,42 @@ def test_one_left_out_of_both_lists_is_carried_and_flagged(steward_project, tmp_
     assert any(f["what"] == f"approval {eid} still unconfirmed after a second run" for f in second["flags"])
 
 
+def test_a_card_option_approval_under_confirmed_is_refused(steward_project, tmp_path):
+    root, S = steward_project
+    from nslib import steward
+    eid = card_approval(root, S, "dev-lead-20261230T060000Z-rq01", option="Approve")
+    with pytest.raises(UsageError, match="confirmed_on_record"):
+        steward.run(S.ctx(root), since="2026-12-29T00:00:00Z",
+                    own=steward.load_own(findings(tmp_path, confirmed=[eid])))
+    assert not (root / "steward" / "latest.json").exists()
+
+
+@pytest.mark.parametrize("case", ["message", "card without option", "no such event", "not an approval"])
+def test_confirmed_on_record_takes_only_card_option_events(steward_project, tmp_path, case):
+    root, S = steward_project
+    from nslib import steward
+    if case == "message":
+        eid = card_approval(root, S, "dev-lead-20261230T060000Z-rq01", source="message:cmsg_01Owner")
+    elif case == "card without option":
+        eid = card_approval(root, S, "dev-lead-20261230T060000Z-rq01")
+    elif case == "no such event":
+        eid = "orchestrator-20261230T060000Z-zz99"
+    else:
+        eid = S.event(root, "change", factory=None, fields={"change": "orchestrator-20261229T070000Z-init"})
+    with pytest.raises(UsageError, match="confirmed_on_record holds only"):
+        steward.run(S.ctx(root), since="2026-12-29T00:00:00Z",
+                    own=steward.load_own(findings(tmp_path, confirmed_on_record=[eid])))
+
+
+def test_a_card_approval_without_option_may_still_be_confirmed(steward_project, tmp_path):
+    root, S = steward_project
+    from nslib import steward
+    eid = card_approval(root, S, "dev-lead-20261230T060000Z-rq01")  # written before T1: read as today
+    out = steward.run(S.ctx(root), since="2026-12-29T00:00:00Z",
+                      own=steward.load_own(findings(tmp_path, confirmed=[eid])))
+    assert out["to_confirm"] == []
+
+
 @pytest.mark.parametrize("bad", ["not-an-id!", 5, {"x": 1}])
 def test_load_own_checks_the_ids_of_both_lists(tmp_path, bad):
     from nslib import steward

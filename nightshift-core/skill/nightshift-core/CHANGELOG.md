@@ -4,6 +4,12 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### The content factory type (plan content-type v1)
+
+- A second factory type, `content` (S12), in `types/content/`. It plans, drafts and checks posts and emails from a calendar: the lead plans the week on a card, writers draft, a post-checker on another model checks, and the owner publishes and sends by hand. It has no repo and no code host. Its places are connectors and the calendar, and its plans live in project files and are approved on a card. It needs the `task_store` and `calendar` services. Which drive, design tool and calendar provider it uses are settings, never special cases.
+- Two effect types of its own, `publish_post` and `send_email`, both done by the owner (`executor.who: [owner]`), so no agent posts or sends. `send_email` can never be made auto. Its principle pack adds C1 to C5: only the approved package goes out, the owner publishes and sends, every claim has a source, voice and audience come from the context docs, and every planned item is on the calendar. Three role files add to the core's generic roles: `content-lead`, `writer` and `post-checker`.
+- The genericity sketch of a content factory (`types/_sketches/content.yaml`) is gone: its checks in tests/sketches now run against the real type. An end-to-end test runs a content factory's week from the release zip: an intake item, a card plan, calendar entries, a draft, the owner's publish recorded with `effect done-by-owner`, and the post-checker's check. It also checks that a writer can't write the calendar and that no agent can publish.
+
 ### Calendars (plan calendar v1)
 
 - A new service role, `calendar`, for any kind of calendar (content, releases, reviews), with five operations: `list`, `get`, `add`, `update` and `cancel`. An entry has a title, a start and an optional end (a date, or a timestamp with its offset), a status (`planned`, `confirmed`, `done` or `cancelled`), the tasks, intake items or requests it belongs to, notes, and who changed it last. Nothing is ever deleted: cancelling sets the status and keeps the entry. A manifest says where the calendar lives, whether people outside the project see it (`shared`), whether it keeps time offsets as given, and how it is reached. Formats in docs/adapters.md, "calendar", `schemas/adapters/calendar.schema.json` and `schemas/records/calendar-entry.json`.

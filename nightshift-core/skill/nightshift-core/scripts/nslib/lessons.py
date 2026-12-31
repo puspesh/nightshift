@@ -566,7 +566,7 @@ def answer(ctx, number, how, source, text=None) -> dict:
     new = _reworded(edit, text) if how == "reword" else edit.get("new")
     action = ANSWERS[how]
     fields = {"number": number, "action": action, "old_hash": hashing.digest(edit.get("old") or ""),
-              "new_hash": hashing.digest(new or "")}
+              "new_hash": hashing.digest(new or ""), "doc": edit.get("doc"), "place": edit.get("place")}
     eid, _ = ledger.append(ctx, "doc-edit", factory=edit.get("factory"), source={"kind": "message", "id": msg},
                            hash=hashing.digest(f"{number}\n{action}\n{new or ''}"), fields=fields, body=new or "")
     mirror = {"state": "rejected" if action == "rejected" else "accepted"}
@@ -694,9 +694,15 @@ def apply(ctx, number) -> dict:
                       + (f" (its answer is {last.get('action')})" if last else f" (state {edit.get('state')})"))
     if edit.get("state") != "accepted":
         raise Refused(f"{number} is {edit.get('state')}, not accepted")
-    target = edit.get("new") or ""
-    if hashing.digest(target) != last.get("new_hash"):
+    # The owner accepted one change to one place of one doc: the edit must still be exactly that.
+    if hashing.digest(edit.get("new") or "") != last.get("new_hash"):
         raise Refused(f"{number}'s text isn't the text the owner accepted: its hash differs from the accept's new_hash")
+    if hashing.digest(edit.get("old") or "") != last.get("old_hash"):
+        raise Refused(f"{number}'s old text isn't the one the owner saw: its hash differs from the accept's old_hash")
+    for field in ("doc", "place"):
+        if not last.get(field) or edit.get(field) != last.get(field):
+            raise Refused(f"{number}'s {field} is {edit.get(field)!r}, but the owner accepted a change to "
+                          f"{last.get(field)!r}")
     doc_path = _writable(root, edit)
     fields, _ = records.read(doc_path)
     if fields.get("owner") != ctx.role:

@@ -33,6 +33,8 @@ checker: null  # required if kind is verified, failed, unverifiable or pending-c
 next_check_at: null  # required if kind is pending-check
 reason: null  # required if kind is withdrawn or expired, or a rule event suspended or revoked
 action: null  # required if kind is announcement (sent | resent | ended), rule (added | changed | suspended | revoked) or doc-edit (accepted | rejected | reworded)
+doc: null  # if kind is doc-edit: the doc the edit changes, as the edit names it
+place: null  # if kind is doc-edit: the place in that doc the edit changes
 old_hash: null  # required if kind is doc-edit: the hash of the old text (of the empty text for add)
 new_hash: null  # required if kind is doc-edit: the hash of the exact text to be written (of the empty text for retire)
 edit: null  # required if kind is doc-applied: the doc edit applied by lessons apply (the doc owner); the body holds the whole new doc

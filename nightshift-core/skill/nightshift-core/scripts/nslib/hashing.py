@@ -20,7 +20,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 from pathlib import Path
+
+from . import NotFound, UsageError
 
 BOM = b"\xef\xbb\xbf"
 SHORT_LEN = 4
@@ -72,6 +75,37 @@ def digest_tree(root: str | os.PathLike) -> str:
         if p.is_file():
             lines.append(f"{rel.as_posix()}\t{digest_file(p)}\n")
     return digest("".join(lines))
+
+
+def locate(path: str, root: str | os.PathLike, folder: bool = False) -> Path:
+    """The file (or folder) a path names, for ``ns.py hash``: as given, or else relative to the project's
+    ``nightshift/`` folder (the form every record uses) or to the project files that hold it. A relative path
+    that names two different files is refused, so the wrong one is never hashed."""
+    given, found = Path(path), []
+    root = Path(root).absolute()
+    for p in [given] if given.is_absolute() else [given, root / given, root.parent / given]:
+        if (p.is_dir() if folder else p.is_file()) and not any(p.samefile(q) for q in found):
+            found.append(p)
+    if not found:
+        raise NotFound(f"no such {'folder' if folder else 'file'}: {path}")
+    if len(found) > 1:
+        raise UsageError(f"{path} names more than one {'folder' if folder else 'file'}: "
+                         f"{', '.join(str(p.absolute()) for p in found)}; give the full path")
+    return found[0]
+
+
+def cli(argv: list[str], ctx) -> dict:
+    """``hash <path>|-`` and ``hash --tree <dir>`` (docs/cli.md, "id and hash")."""
+    tree = argv[:1] == ["--tree"]
+    if len(argv) != (2 if tree else 1):
+        raise UsageError("usage: hash <path>|- or hash --tree <dir>")
+    if tree:
+        h = digest_tree(locate(argv[1], ctx.root, folder=True))
+    elif argv[0] == "-":
+        h = digest(sys.stdin.buffer.read())
+    else:
+        h = digest_file(locate(argv[0], ctx.root))
+    return {"hash": h, "short": short(h)}
 
 
 def short(full: str) -> str:

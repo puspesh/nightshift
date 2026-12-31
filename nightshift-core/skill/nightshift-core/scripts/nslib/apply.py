@@ -1185,17 +1185,24 @@ def _ns_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict | Non
         raise UsageError(f"unknown step {do!r}")
 
 
-def _agents_check(root: Path, fields: dict, files: dict) -> list[str]:
-    """Standing roles the change needs that agents.json doesn't hold yet."""
-    have = {a.get("role") for a in records.load_agents(root)}
-    need = []
+def _agents_check(root: Path, fields: dict, files: dict, change: str | None = None) -> list[str]:
+    """Standing roles the change needs that agents.json doesn't hold yet, each factory's leads for that
+    factory: another factory's agent of the same name is never taken for it, or taken over by it. With ``change``,
+    that change's files count as written."""
+    have = {a.get("role"): a.get("factory") for a in records.load_agents(root)}
+    left = []
     if is_init(fields):
-        need += ["orchestrator", "steward"]
+        left += [r for r in ("orchestrator", "steward") if r not in have]
     for name in _factories_in(files, fields):
-        rules = _rules(root, name) or {}
-        need += [r for r, a in (rules.get("agents") or {}).items()
-                 if isinstance(a, dict) and a.get("kind") == "lead"]
-    return [r for r in need if r not in have]
+        rules = _rules(root, name, change) or {}
+        for r, a in (rules.get("agents") or {}).items():
+            if not isinstance(a, dict) or a.get("kind") != "lead" or have.get(r) == name:
+                continue
+            if have.get(r):
+                raise Refused(f"factory {name}'s lead {r} has the name of an agent of factory {have[r]}; "
+                              "give the lead its own name in a new change")
+            left.append(r)
+    return left
 
 
 def _todos_check(ctx, fields: dict, files: dict) -> list[str]:
@@ -1235,6 +1242,8 @@ def apply(ctx, cid: str, did: str | None = None) -> dict:
             raise Refused(f"change {cid} says it switches on {have or 'no'} schedule(s), but its files switch on "
                           f"{want or 'none'}; propose it again")
         _validator_ok(root, cid, fields, files)
+        if plain:
+            _agents_check(root, fields, files, cid)  # a lead's name another factory uses stops it before any write
         from . import classify
         cls = classify.classify(root, cid)
         fields["class"], fields["class_rule"] = cls["class"], cls["class_rule"]

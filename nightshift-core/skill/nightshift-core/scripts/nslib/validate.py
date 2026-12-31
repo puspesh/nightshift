@@ -215,13 +215,27 @@ def _f(name: str, rel: str = "") -> str:
 # Rules
 
 
+def _without_removals(fac: dict, type_def: dict, node: dict, base: str) -> dict:
+    """factory.yaml without its nulls that leave out a key the type has (docs/config.md, "Merge rules"):
+    the merge takes them out, so they aren't values to check. Any other null stays, and is a finding."""
+    out = {}
+    for key, value in fac.items():
+        sub, sbase = eff.child(node, base, key)
+        have = type_def.get(key)
+        if (sub or {}).get("x-merge") == "merge" and isinstance(value, dict) and isinstance(have, dict):
+            value = {k: v for k, v in value.items() if v is not None or k not in have}
+            value = _without_removals(value, have, sub, sbase)
+        out[key] = value
+    return out
+
+
 def rule_schema(p: Project):
     """Each file against its schema, and the effective definition as a complete type."""
     if p.config:
         for e in schema_errors(p.config, "nightshift"):
             p.add("schema", "nightshift.yaml", e)
     for name, f in p.factories.items():
-        own = schema_errors(f["factory"], "factory")
+        own = schema_errors(_without_removals(f["factory"], f["type"], *eff.root_node("factory-type")), "factory")
         for e in own:
             p.add("schema", _f(name, "factory.yaml"), e)
         if f["factory"].get("factory") != name:
@@ -389,7 +403,9 @@ def rule_plan_home(p: Project):
 
 
 def rule_roles(p: Project):
-    """Every area's lead is a lead agent; role files exist; each lead leads an area."""
+    """Every area's lead is a lead agent; role files exist; each lead leads an area, in one factory only
+    (status/agents.json keeps one entry per role, so two factories of one type name their own leads)."""
+    lead_in: dict[str, str] = {}  # lead role -> the first factory that has it
     for name, f in p.factories.items():
         d = f["effective"]
         agents = d.get("agents") or {}
@@ -403,7 +419,12 @@ def rule_roles(p: Project):
                 p.add("roles", _f(name, f"areas.{a.get('name')}"), f"{lead!r} leads an area but its kind isn't lead")
         for agent, a in agents.items():
             if a.get("kind") == "lead" and agent not in leads_used:
-                p.add("roles", _f(name, f"agents.{agent}"), "a lead with no area")
+                own = (f["type"].get("agents") or {}).get(agent) is not None
+                p.add("roles", _f(name, f"agents.{agent}"), "a lead with no area" + (
+                    f"; to leave out the type's lead, set agents.{agent}: null" if own else ""))
+            if a.get("kind") == "lead" and lead_in.setdefault(agent, name) != name:
+                p.add("roles", _f(name, f"agents.{agent}"),
+                      f"factory {lead_in[agent]} has a lead {agent!r} too; give this factory's lead its own name")
             rf = a.get("role_file")
             if rf and not (f["type_dir"] / rf).is_file():
                 p.add("roles", _f(name, f"agents.{agent}"), f"role file type/{rf} doesn't exist")
@@ -639,23 +660,26 @@ def glob_within(inner: str, outer: str) -> bool:
     return go(0, 0)
 
 
-def _place_key(place: str, tools: dict, repos: set) -> str:
-    """A place as overlap is judged: a repo by name, a tool by its connector or service role."""
+def _place_key(place: str, tools: dict, repos: set, factory: str) -> str:
+    """A place as overlap is judged: a repo by name, a tool by its connector or service role. A calendar
+    belongs to its factory (docs/adapters.md, "calendar"), so one name in two factories is two calendars."""
     if place in repos:
         return f"repo:{place}"
     t = tools.get(place) or {}
     if t.get("connector"):
         return f"connector:{t['connector']}"
+    if t.get("role") == "calendar":
+        return f"calendar:{factory}"
     if t.get("role"):
         return f"service:{t['role']}"
     return f"place:{place}"
 
 
-def _scope_overlaps(s1: dict, t1: dict, s2: dict, t2: dict, repos: set) -> list[str]:
+def _scope_overlaps(f1: str, s1: dict, t1: dict, f2: str, s2: dict, t2: dict, repos: set) -> list[str]:
     hits = []
     for p1, pats1 in (s1 or {}).items():
         for p2, pats2 in (s2 or {}).items():
-            if _place_key(p1, t1, repos) != _place_key(p2, t2, repos):
+            if _place_key(p1, t1, repos, f1) != _place_key(p2, t2, repos, f2):
                 continue
             for a in pats1 or []:
                 for b in pats2 or []:
@@ -688,7 +712,7 @@ def rule_area_overlap(p: Project):
         for j in range(i + 1, len(areas)):
             f1, a1, s1, t1 = areas[i]
             f2, a2, s2, t2 = areas[j]
-            for hit in _scope_overlaps(s1, t1, s2, t2, repos):
+            for hit in _scope_overlaps(f1, s1, t1, f2, s2, t2, repos):
                 p.add("area-overlap", _f(f1, f"areas.{a1}"), f"overlaps {f2} area {a2}: {hit}")
 
 

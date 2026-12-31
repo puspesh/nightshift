@@ -22,7 +22,7 @@ and size limits for an uploaded skill, every relative link inside it, the
 VERSION against the CHANGELOG, the control page's files, and a secrets scan. Any problem stops the build.
 
 ``--release`` is the release PR's step, run once VERSION holds the new version: it moves
-CHANGELOG.md's "## Unreleased" entries under that version, adds each entry file of
+CHANGELOG.md's "## Unreleased" entries under that version, leaving the heading empty, adds each entry file of
 ``changelog.d/`` after them and removes those files (``release``). The folder itself is
 never packaged: its entries reach the package through CHANGELOG.md.
 
@@ -136,9 +136,10 @@ def entry_files(skill: Path = SKILL_SRC) -> list[Path]:
 def release(skill: Path = SKILL_SRC) -> list[str]:
     """Collect the change entries under VERSION's section of CHANGELOG.md and remove their files.
 
-    Entries already under "## Unreleased" come first, as they are. CHANGELOG.md is written before any file
-    is removed, so a run that stopped between the two is finished by the next one: no entry is lost or
-    added twice. Returns the names of the files removed."""
+    Entries already under "## Unreleased" come first, as they are, and an empty "## Unreleased" heading is
+    left above the new version (plans approved before core-follow-ups-5 still write there). CHANGELOG.md is
+    written before any file is removed, so a run that stopped between the two is finished by the next one:
+    no entry is lost or added twice. Returns the names of the files removed."""
     version = (skill / "VERSION").read_text(encoding="utf-8").strip()
     log = skill / "CHANGELOG.md"
     text = log.read_text(encoding="utf-8")
@@ -150,18 +151,23 @@ def release(skill: Path = SKILL_SRC) -> list[str]:
     parts = re.split(r"^(?=## )", text, flags=re.M)  # the intro, then one part per section
     heads = [part.splitlines()[0].strip() if part else "" for part in parts]
     at = heads.index("## Unreleased") if "## Unreleased" in heads else None
+    waiting = parts[at].partition("\n")[2].strip() if at is not None else ""
     if f"## {version}" in heads:
+        # Released already: only a run that stopped before removing the files is finished here.
         done = parts[heads.index(f"## {version}")]
-        if at is not None or any(entry not in done for entry in entries):
+        if waiting or any(entry not in done for entry in entries):
             raise PackageError(f"CHANGELOG.md already has a section for {version}: set VERSION to the new version first")
     else:
-        old = parts.pop(at).partition("\n")[2].strip() if at is not None else ""
+        old = waiting
+        if at is not None:
+            parts.pop(at)
         where = at if at is not None else next((i for i, h in enumerate(heads) if h.startswith("## ")), len(parts))
         body = "\n\n".join(b for b in [old, *entries] if b)
         if not body:
             raise PackageError(f"nothing to release: no entry under Unreleased or in {ENTRIES}/")
         parts[:where] = ["".join(parts[:where]).rstrip("\n") + "\n\n"]
-        parts.insert(1, f"## {version}\n\n{body}\n" + ("\n" if parts[1:] else ""))
+        # An empty "## Unreleased" stays above the new version, for plans that still write there.
+        parts[1:1] = ["## Unreleased\n\n", f"## {version}\n\n{body}\n" + ("\n" if parts[1:] else "")]
         tmp = log.with_name(".CHANGELOG.md.tmp")
         tmp.write_text("".join(parts), encoding="utf-8")
         tmp.replace(log)

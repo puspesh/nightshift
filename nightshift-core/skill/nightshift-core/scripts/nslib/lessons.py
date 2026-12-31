@@ -421,6 +421,11 @@ def draft(ctx, factory=None) -> dict:
         path = _doc_path(root, doc)
         if path is None or (doc, place) in open_places or records.parse_time(e["last_seen"]) >= cutoff:
             continue
+        # A retire edit written since the place's last sighting, in any state, is its answer: a rejected,
+        # accepted or dropped retire comes back only once a new lesson sees the place.
+        if any(x.get("action") == "retire" and x.get("doc") == doc and x.get("place") == place
+               and records.parse_time(x["written_at"]) >= records.parse_time(e["last_seen"]) for x in edits):
+            continue
         if factory is not None and not doc.startswith(f"factories/{factory}/"):
             continue
         front, _ = records.read(path)

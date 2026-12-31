@@ -88,6 +88,12 @@ def edit(root, eid):
     return records.read(next(Path(root, "lessons").glob(f"*/{eid}.md")))[0]
 
 
+def set_state(root, eid, state):
+    path = next(Path(root, "lessons").glob(f"*/{eid}.md"))
+    fields, body = records.read(path)
+    path.write_text(records.join_front_matter({**fields, "state": state}, body))
+
+
 def seen(root):
     return json.loads((Path(root) / "lessons" / "seen.json").read_text())["places"]
 
@@ -257,3 +263,30 @@ def test_the_steward_run_drafts_before_the_daily_report(run, root, add):
     assert code == 0, out
     [d] = out["lessons"]["drafted"]
     assert d["place"] == "[R-1]" and d["number"] == "L-1"
+
+
+def test_a_rejected_retire_comes_back_only_after_a_new_sighting(run, root, add):
+    then = "2026-09-01T10:00:00Z"
+    add("Write a short summary at the top of every plan, please.", kind="review-finding", now=then)
+    add("Every plan starts with a short summary at the top.", kind="review-finding", now=then)
+    [first] = draft(run, now=then)["drafted"]
+    set_state(root, first["id"], "rejected")
+    [retire] = draft(run, now="2026-12-30T10:00:00Z")["drafted"]
+    assert retire["action"] == "retire" and retire["number"] == "L-2"
+    for state in ("rejected", "accepted", "dropped"):
+        set_state(root, retire["id"], state)
+        assert draft(run, now="2026-12-31T10:00:00Z")["drafted"] == [], state  # no new L-number the next day
+    assert len(ledger.events(root, kind="asked")) == 2
+
+
+def test_a_decision_origin_is_found_in_its_plan_version_folder(run, root, add):
+    plan = root / "factories" / FACTORY / "plans" / "launch-post" / "v1" / "decisions.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Decisions\n\n## D2: who writes the summary\n\n- choice: the lead\n")
+    named = add("Run tests and the linter before opening a pull request.", kind="decision", ref="launch-post/v1/D2")
+    bare = add("Run tests and the linter before opening a pull request, always.", kind="decision", ref="D2")
+    wrong = add("Name each branch after its task.", kind="decision", ref="launch-post/v2/D2")
+    out = draft(run)
+    why = {d["lesson"]: d["why"] for d in out["dropped"]}
+    assert named not in why and "doesn't exist" in why[wrong]
+    assert bare not in why or not why[bare].startswith("its origin")  # found too; may be a duplicate or one-off

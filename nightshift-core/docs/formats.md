@@ -55,6 +55,7 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Role file | `type/roles/<role>.md` in a factory type; generic roles in the core skill | the type's author | `role.json` |
 | Brief | none: the opening message to an agent | the lead, or the orchestrator for a new lead | `brief.json` |
 | Steward report | `steward/<date>.md`; a later run the same day writes `steward/<date>-2.md`, `-3.md` and so on, and `steward/latest.json` (same fields) is the newest | the steward | `steward-report.json` |
+| Incident | `factories/<name>/incidents/<key>.md` (a `:` in the key is `+` in the file name) | the factory's lead, by `incident open`, `add` and `close` | `incident.json` |
 | Factory status | `factories/<name>/status.json` (`status-<area>.json` with several areas) | that area's lead | `status.json` |
 | Waiting on the owner | `status/waiting.json` | the orchestrator | `waiting.json` |
 | Agents | `status/agents.json` | the orchestrator | `agents.json` |
@@ -87,6 +88,7 @@ Notes on single records:
 - **Steward report.** `proposals` lists the work proposals the run filed, `counts_per_action` each factory's streak per action, and `auto_proposals` the auto proposals it wrote; see "The steward's proposals, audit and cleanups". `since` is where the run's checks started (the last run's `run_at`, or `--since`; `null` on the first run). `to_confirm` lists the approval events whose card or message source only the steward can read, each `{event, source, path}` plus `option` when the event records one; one not confirmed is carried to the next run. `confirmed` lists the approval event ids the steward read and found to approve what they say; `steward run --from` refuses an id that isn't an approval event (exit 2). `confirmed_on_record` lists the card-sourced ones carrying `option` that it passed on that recorded option, whose tap rests on the orchestrator's word (roles/steward.md, step 1); `--from` refuses such an event under `confirmed`, and anything else under `confirmed_on_record` (exit 2). `followed` lists the approval or answer events a flag named in its `events`, each `{event, request}` with the flag's request (new, or the open one it joined): they left `to_confirm` and are carried each run until that request closes. `settled` lists, in one report only, the followed events whose request the owner answered, each `{event, request, answer}` with the answer's event id; a `withdrawn` with reason `joins <id>` moves an entry to the joined request instead, and an `expired` or any other withdrawal puts it back in `to_confirm` with a flag (decision D2 of core-follow-ups-4: only the owner's answer settles one). Each entry of `checks` has a `result` of `pass`, `flag`, `skipped` or `error` (roles/steward.md, step 3).
 - **Setup step.** A type's or adapter's `setup` step (`id`, `text`, `done_check`) may carry a `check` a script can run, exactly one of `path_exists: <path under nightshift/>` or `config_set: <key>` (a key of nightshift.yaml, or `<file>:<key>` for another YAML file under nightshift/). `setup todos` runs it (docs/cli.md); a step without one is the owner's alone.
 - **status.json.** `readings` (at most 24) and `agents` are optional; `taken` records each intake item taken or rejected, which is how the Queue stage is counted. A plan row's optional `since` is when its PR or card was opened, and the Plan stage's wait is measured from it (else from the plan's earliest run record). A goal reading, here or in a run record's `goal_readings`, gives its `value` in the unit of its target and may carry `reason` and `fix` (a short line each: why it is off track, and the lead's proposed fix), which the weekly review prints.
+- **Incident.** See "Incidents" below.
 - **Announcement and ack.** See "Announcements" below.
 - **Approval rule.** See "Approval rules" below.
 - **Daily report and weekly review.** See "Daily report and weekly review" below.
@@ -249,6 +251,16 @@ Each `steward run` looks for work in three places: TODO and FIXME lines in the f
 ### Cleanups
 
 The `cleanups` check lists branches and draft PRs older than 14 days with no open task naming them, in each factory's repos (the code host's `list_branches` and `list_drafts`; without them, a flag). It sends one `ask-orchestrator` request per run listing them all. The orchestrator raises one owner to-do with the list and, for each, the command to delete it by hand: one to-do, so the list doesn't use up the day's asks. The owner deletes; no agent and no command deletes a branch or draft (decision D1 of the steward-full plan). Run records and the ledger are never moved or deleted.
+
+## Incidents
+
+One file per relay key in the factory that took it, `factories/<name>/incidents/<key>.md` (S14), so an outage is one hand-over, one incident and one fix. Fields: `schemas/records/incident.json`. Only the factory's lead writes it, with its lead number, through `incident open`, `add` and `close` (docs/cli.md); `record write` refuses the kind.
+
+- **Open.** `id` is the key, `intake` the event intake item `triage take` filed for it, and `severity` and `test` come from that item. Opening also records the item as `taken` in the lead's status file. A second open of the same key is refused.
+- **While open.** `events` only grows: `{at, kind: still-down, repeat}` for a still-down repeat, `{at, kind: logs, source}` for saved logs. Logs are cited by a checkable source (a project file, a ledger event, a url), never copied in: the file holds ids, enums, times and sources, no outside text (P11).
+- **Close.** `state: closed`, `closed_at` and `outcome`, set once: `recovered`, `rolled-back` (with `outcome_source` the rollback's ledger event) or `fixed-by-pr` (with `outcome_source` `pr:<n>@<commit>`, the merged fix).
+
+The steward's `incidents` check compares these files with the intake items and, when the relay is set up, with its keys (roles/steward.md).
 
 ## Relay events and keys
 

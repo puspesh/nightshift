@@ -754,6 +754,12 @@ def task_file_name(task_id: str) -> str:
     return task_id.replace("/", "__")
 
 
+def incident_file_name(key: str) -> str:
+    """An incident's file name: its key with ':' as '+' (a ':' can't be in a file name everywhere; the
+    relay's key ids never hold '+')."""
+    return key.replace(":", "+")
+
+
 def _lead_of(root, role, factory) -> bool:
     a = find_agent(root, role)
     return bool(a and a.get("kind") == "lead" and a.get("factory") == factory)
@@ -768,10 +774,11 @@ KINDS = {
     "task": ("task", True, False),
     "checkpoint": ("checkpoint", None, False),
     "steward-report": ("steward-report", None, True),
+    "incident": ("incident", True, False),  # written only through ns.py incident (nslib/incidents.py)
 }
 
 
-LEAD_NUMBERED = ("run-record", "task")
+LEAD_NUMBERED = ("run-record", "task", "incident")
 
 
 def check_lead_number(ctx, lead_number):
@@ -794,7 +801,7 @@ def _writer_ok(kind, ctx, factory) -> str | None:
         return "only the orchestrator writes changes"
     if kind == "intake" and rk not in ("orchestrator", "steward"):
         return "only the orchestrator (or the steward, for proposals) files intake items"
-    if kind in ("run-record", "task") and not _lead_of(root, role, factory):
+    if kind in ("run-record", "task", "incident") and not _lead_of(root, role, factory):
         return f"only the lead of factory {factory!r} (in status/agents.json) writes this"
     if kind == "steward-report" and rk != "steward":
         return "only the steward writes steward reports"
@@ -817,6 +824,8 @@ def record_path(kind, fields, ctx, factory) -> Path:
         return root / "factories" / factory / "runs" / ctx.now.strftime("%Y-%m") / f"{rid}.md"
     if kind == "task":
         return root / "factories" / factory / "tasks" / f"{task_file_name(rid)}.md"
+    if kind == "incident":
+        return root / "factories" / factory / "incidents" / f"{incident_file_name(rid)}.md"
     if kind == "checkpoint":
         return root / "agents" / ctx.role / "state.md"
     if kind == "steward-report":
@@ -940,6 +949,7 @@ _PATTERNS = [
     (re.compile(r"^factories/[^/]+/intake/(?P<id>[^/]+)\.md$"), "intake"),
     (re.compile(r"^factories/[^/]+/runs/\d{4}-\d{2}/(?P<id>[^/]+)\.md$"), "run-record"),
     (re.compile(r"^factories/[^/]+/tasks/(?P<id>[^/]+)\.md$"), "task"),
+    (re.compile(r"^factories/[^/]+/incidents/(?P<id>[^/]+)\.md$"), "incident"),
     (re.compile(r"^agents/(?P<role>[^/]+)/state\.md$"), "checkpoint"),
     (re.compile(r"^steward/\d{4}-\d{2}-\d{2}(-[2-9]|-[1-9]\d+)?\.md$"), "steward-report"),
     (re.compile(r"^ledger/\d{4}-\d{2}/(?P<id>[^/]+)\.md$"), "ledger-event"),
@@ -995,6 +1005,9 @@ def check_record(ctx, path) -> list[dict]:
             add(None, f"checkpoint is {size} bytes, over {CHECKPOINT_MAX}")
     elif kind == "task":
         if fields.get("id") and task_file_name(str(fields["id"])) != m["id"]:
+            add("id", "id does not match the file name")
+    elif kind == "incident":
+        if fields.get("id") and incident_file_name(str(fields["id"])) != m["id"]:
             add("id", "id does not match the file name")
     elif "id" in (m.groupdict() if m else {}):
         rid = fields.get("id")
@@ -1099,6 +1112,8 @@ def cli(argv, ctx) -> dict:
         p.add_argument("--lead-number", type=int)
         a = _parse(p, rest)
         need_role(ctx)
+        if a.kind == "incident":
+            raise Refused("an incident is written with ns.py incident open, add and close, never record write")
         fields, body = load_input(a.from_path, a.set)
         return write_record(ctx, a.kind, fields, body, factory=a.factory, lead_number=a.lead_number)
     if sub == "append":

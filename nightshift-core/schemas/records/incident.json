@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/incident.json",
+  "title": "Incident",
+  "description": "One file per incident key, in the factory's own folder: the one hand-over of an outage to the lead that took it. Written only by the factory's lead, with ns.py incident open, add and close, which rewrite it in place. It holds ids, enums, times and references only, never free outside text (P11).",
+  "x-path": "factories/<name>/incidents/<key>.md (a ':' in the key is written '+' in the file name)",
+  "x-writer": "the factory's lead, through ns.py incident open|add|close",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    },
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "closed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "closed_at",
+          "outcome"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "id": {
+      "description": "The incident key: the relay's key id, as the intake item's incident_key gives it.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/factory_name"
+    },
+    "intake": {
+      "description": "The event intake item the lead took for this key.",
+      "$ref": "common.json#/$defs/id"
+    },
+    "severity": {
+      "enum": [
+        "urgent",
+        "normal",
+        "low"
+      ]
+    },
+    "test": {
+      "description": "True for the relay's weekly test alert.",
+      "type": "boolean"
+    },
+    "state": {
+      "enum": [
+        "open",
+        "closed"
+      ]
+    },
+    "opened_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "events": {
+      "description": "What the lead added while it was open, oldest first: a still-down repeat, or saved logs by reference.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "at",
+          "kind"
+        ],
+        "properties": {
+          "at": {
+            "$ref": "common.json#/$defs/timestamp"
+          },
+          "kind": {
+            "enum": [
+              "still-down",
+              "logs"
+            ]
+          },
+          "repeat": {
+            "description": "For a still-down repeat: its number, as the triage line gave it.",
+            "type": "integer",
+            "minimum": 1
+          },
+          "source": {
+            "description": "For logs: where they are saved, as a checkable source.",
+            "$ref": "common.json#/$defs/source"
+          }
+        }
+      }
+    },
+    "closed_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "outcome": {
+      "enum": [
+        "recovered",
+        "rolled-back",
+        "fixed-by-pr"
+      ]
+    },
+    "outcome_source": {
+      "description": "The outcome's evidence: the merged PR (pr:<n>@<commit>) for fixed-by-pr, the rollback's ledger event for rolled-back; optional for recovered.",
+      "$ref": "common.json#/$defs/source"
+    }
+  },
+  "required": [
+    "id",
+    "factory",
+    "intake",
+    "severity",
+    "state",
+    "opened_at",
+    "events"
+  ]
+}

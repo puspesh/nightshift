@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -113,6 +114,7 @@ def test_build_is_reproducible(tmp_path, built):
 INTRO = "# Changelog\n\nVersions.\n\n"
 OLD = "## 0.2.0\n\n### Before\n\n- Old.\n"
 WAITING = "## Unreleased\n\n### From an older plan\n\n- Kept.\n\n"
+EMPTY = "## Unreleased\n\n"  # the heading a release leaves (release-fixes, scope item 1)
 
 
 def skill_folder(tmp_path, log=INTRO + WAITING + OLD, version="0.3.0", **entries):
@@ -134,7 +136,8 @@ def test_the_release_collects_every_entry_file_once_after_the_unreleased_ones(tm
     skill = skill_folder(tmp_path, plan_b_T10="### B ten\n\n- Ten.\n", plan_b_T2="### B two\n\n- Two.\n",
                          plan_a_T1="### A one\n\n- One.\n\n\n")
     assert package.release(skill) == ["plan-a-T1.md", "plan-b-T2.md", "plan-b-T10.md"]
-    want = (INTRO + "## 0.3.0\n\n### From an older plan\n\n- Kept.\n\n### A one\n\n- One.\n\n### B two\n\n- Two.\n\n"
+    want = (INTRO + EMPTY + "## 0.3.0\n\n### From an older plan\n\n- Kept.\n\n### A one\n\n- One.\n\n"
+            "### B two\n\n- Two.\n\n"
             "### B ten\n\n- Ten.\n\n" + OLD)
     assert (skill / "CHANGELOG.md").read_text() == want
     assert left(skill) == ["README.md"]
@@ -145,7 +148,45 @@ def test_the_release_collects_every_entry_file_once_after_the_unreleased_ones(tm
 def test_the_release_works_with_no_unreleased_section(tmp_path):
     skill = skill_folder(tmp_path, log=INTRO + OLD, plan_a_T1="### A one\n\n- One.\n")
     package.release(skill)
-    assert (skill / "CHANGELOG.md").read_text() == INTRO + "## 0.3.0\n\n### A one\n\n- One.\n\n" + OLD
+    assert (skill / "CHANGELOG.md").read_text() == INTRO + EMPTY + "## 0.3.0\n\n### A one\n\n- One.\n\n" + OLD
+
+
+def test_the_release_leaves_an_empty_unreleased_heading_that_the_next_release_takes_again(tmp_path):
+    skill = skill_folder(tmp_path, plan_a_T1="### A one\n\n- One.\n")
+    package.release(skill)
+    first = (skill / "CHANGELOG.md").read_text()
+    assert first.startswith(INTRO + EMPTY + "## 0.3.0\n\n### From an older plan")
+    # An older plan's task writes under the heading again; a new entry file comes in; the next release.
+    (skill / "CHANGELOG.md").write_text(first.replace(EMPTY, "## Unreleased\n\n### Later, older plan\n\n- Late.\n\n"))
+    (skill / "changelog.d" / "plan-c-T1.md").write_text("### C one\n\n- C.\n")
+    (skill / "VERSION").write_text("0.4.0\n")
+    assert package.release(skill) == ["plan-c-T1.md"]
+    log = (skill / "CHANGELOG.md").read_text()
+    assert log == (INTRO + EMPTY + "## 0.4.0\n\n### Later, older plan\n\n- Late.\n\n### C one\n\n- C.\n\n"
+                   + first[len(INTRO + EMPTY):])
+    assert log.count("## Unreleased") == 1 and all(log.count(h) == 1 for h in ("### A one", "### C one", "### Late"))
+    assert package.release(skill) == [] and (skill / "CHANGELOG.md").read_text() == log  # again: no change
+
+
+def test_a_release_stopped_while_removing_the_files_is_finished_with_nothing_lost_or_repeated(tmp_path, monkeypatch):
+    skill = skill_folder(tmp_path, plan_a_T1="### A one\n\n- One.\n", plan_a_T2="### A two\n\n- Two.\n")
+    real, gone = Path.unlink, []
+
+    def stop_after_one(self, *a, **kw):
+        if gone:
+            raise KeyboardInterrupt  # the run stops here: CHANGELOG.md written, one file removed
+        gone.append(self.name)
+        return real(self, *a, **kw)
+    monkeypatch.setattr(Path, "unlink", stop_after_one)
+    with pytest.raises(KeyboardInterrupt):
+        package.release(skill)
+    monkeypatch.setattr(Path, "unlink", real)
+    log = (skill / "CHANGELOG.md").read_text()
+    assert gone == ["plan-a-T1.md"] and left(skill) == ["README.md", "plan-a-T2.md"]
+    assert package.release(skill) == ["plan-a-T2.md"]
+    assert (skill / "CHANGELOG.md").read_text() == log and left(skill) == ["README.md"]
+    assert log.startswith(INTRO + EMPTY + "## 0.3.0\n") and log.count("## Unreleased") == 1
+    assert log.count("### A one") == log.count("### A two") == log.count("### From an older plan") == 1
 
 
 def test_a_release_that_stopped_before_removing_the_files_is_finished(tmp_path):
@@ -165,6 +206,8 @@ def test_a_release_that_stopped_before_removing_the_files_is_finished(tmp_path):
     ({"plan_a_T1": "- no heading\n"}, "must start with"),
     ({"plan_a_T1": "### A\n\n## 0.9.0\n"}, "must start with"),
     ({"log": INTRO + OLD}, "nothing to release"),
+    ({"log": INTRO + EMPTY + OLD}, "nothing to release"),
+    ({"log": INTRO + EMPTY + OLD, "version": "0.2.0", "plan_a_T1": "### A\n"}, "already has a section for 0.2.0"),
 ])
 def test_a_release_that_would_lose_or_misplace_an_entry_changes_nothing(tmp_path, kw, problem):
     skill = skill_folder(tmp_path, **kw)

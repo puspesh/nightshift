@@ -57,6 +57,10 @@ Where a target runs. Reached through the relay in v1, so agents never hold its w
 
 Deploy on merge is the host's own behaviour, not an operation.
 
+**A repeated change key is the same change.** Every host adapter, whatever the provider, treats a `rollback` or `promote` that comes again with a key it already used as that same change: it answers with the change it made, never makes a second one, and lists each change by its key in `list_deploys`. So a first request that arrives late, after a retry, can never roll a site back twice. An adapter that can't promise this says so in its manifest by leaving `rollback` out of its `operations`: then `rollback_previous` can't be auto for any factory that uses it, and the owner rolls back by hand (the table's "If missing").
+
+**After a rollback** with `hold_after_rollback`, merges and deploys on the target are frozen in the ledger from the rollback's `done` event until a `promote` is done (docs/cli.md, "effect"), and the host itself holds new deploys until then. A freeze never holds `rollback_previous`.
+
 Capabilities: `rollback_depth` (the rollback pre-check never goes further back), `hold_after_rollback` (the rollback's after-step announces a freeze and raises a promote to-do), `one_change_at_a_time`, `deploy_events` (`self`, `code_host` or `none`), `log_retention` (under a day: the lead saves logs into the incident file at once), `deploys_commit_authors` (`owner` is met by `commit_author`), `skips_docs_only`, `preview_sign_in` (`none`, `bypass_secret`, `relay_route`), `token_scope`, `reached_via`, `terms`.
 
 ## code_host
@@ -114,7 +118,7 @@ The one small, always-on place that receives outside events, keeps one key per o
 | `health` | the relay's own version, its store's state and counts of open and closed keys |
 | `keys` | open keys and keys closed in the last 7 days, with their times and event ids |
 | `uptime` | each monitor's check state: up or down, since, its open key |
-| `status`, `deploys`, `logs`, `rollback`, `promote` | reserved for the host routes (S15): "not built" until then |
+| `status`, `deploys`, `logs`, `rollback`, `promote` | the host routes (S15), built: the host's status, deploys and logs, and the two changes, rollback and promote (relay/SHIM.md, "The host"); a relay deployed with no host answers them 501 |
 
 **Inbound events.** Each sender in the route table has a shared secret, compared in constant time; a request without the right one is refused and nothing is stored. The relay keeps only fixed fields, ids, enums and times, never free text (P11), and takes `factory` and `severity` from the route table's row for the monitor, never from the event:
 

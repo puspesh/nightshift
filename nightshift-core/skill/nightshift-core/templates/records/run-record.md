@@ -21,6 +21,7 @@ probe_answers: []  # each {question, answer}, at a lead replacement
 result: null  # required; null while open, then done | failed | expired | ...
 result_note: null
 goal_readings: []  # each {goal, value, target, measured_at, source}, and reason and fix when off track
+reverted: []  # each {run, by}: an earlier run of this lead whose merges a rollback took off, and the rollback's done event
 ---
 
 ## Summary

@@ -188,6 +188,19 @@
     "result_note": {
       "type": "string"
     },
+    "reverted": {
+      "description": "Optional. The lead's own earlier runs whose merges a rollback took off the live target, added by the lead to its current run once the orchestrator tells it (plan host v1). Each names the earlier run and the rollback's done event. The earlier run's file is never changed; a reader finds the mark by the earlier run's id.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["run", "by"],
+        "additionalProperties": false,
+        "properties": {
+          "run": {"$ref": "common.json#/$defs/id"},
+          "by": {"$ref": "common.json#/$defs/id"}
+        }
+      }
+    },
     "goal_readings": {
       "type": "array",
       "items": {

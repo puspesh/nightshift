@@ -1046,8 +1046,49 @@ def find_by_id(root, rid: str):
 
 # Lists in a run record only grow; result and result_note are set once.
 RUN_LISTS = ("timeline", "decisions", "ledger_events", "lessons", "other_model_calls",
-             "probe_answers", "goal_readings")
+             "probe_answers", "goal_readings", "reverted")
 RUN_ONCE = ("result", "result_note")
+
+
+def _check_reverted(ctx, data: dict, items: list) -> None:
+    """Each ``reverted`` entry is {run, by}: ``run`` an earlier run record of this lead (same role and
+    factory), ``by`` a done or done-by-owner event of a rollback_previous in the ledger. The earlier
+    run's file is never touched: the mark lives in the lead's current run (plan host v1, T4)."""
+    from . import ledger
+    events = None
+    for item in items:
+        if not isinstance(item, dict) or set(item) != {"run", "by"}:
+            raise UsageError("a reverted entry is {run: <earlier run id>, by: <the rollback's done event id>}")
+        run, by = str(item["run"]), str(item["by"])
+        check_id(run, "run id")
+        if run == data.get("id"):
+            raise UsageError("a reverted entry names an earlier run, not this one")
+        path = find_by_id(ctx.root, run)
+        if path is None or kind_of(rel(ctx, path))[0] != "run-record":
+            raise NotFound(f"no run record with id {run}")
+        earlier, _ = read(path)
+        if earlier.get("role") != ctx.role or earlier.get("factory") != data.get("factory"):
+            raise Refused(f"run {run} is {earlier.get('role')}'s of factory {earlier.get('factory')!r}: "
+                          "a lead marks only its own runs reverted")
+        if events is None:
+            events = {e.get("id"): e for e in ledger.events(ctx.root)}
+        ev = events.get(by)
+        if ev is None or ev.get("kind") not in ("done", "done-by-owner") or ev.get("effect_type") != "rollback_previous":
+            raise Refused(f"{by} is not a rollback's done event in the ledger")
+
+
+def reverted_marks(root, run_id: str) -> list[dict]:
+    """Every reverted mark that names run ``run_id``: {run, by, in} with ``in`` the run record holding it."""
+    out = []
+    for p in sorted(Path(root).glob("factories/*/runs/**/*.md")):
+        try:
+            data, _ = read(p)
+        except Exception:  # an unreadable record holds no mark that can be trusted; record check names it
+            continue
+        for m in data.get("reverted") or []:
+            if isinstance(m, dict) and str(m.get("run")) == run_id:
+                out.append({"run": run_id, "by": m.get("by"), "in": data.get("id")})
+    return out
 
 
 def append_run(ctx, run_id, fields, lead_number=None) -> dict:
@@ -1071,6 +1112,8 @@ def append_run(ctx, run_id, fields, lead_number=None) -> dict:
                 raise UsageError(f"result: {invalid[0]}")
         if key in RUN_LISTS:
             items = value if isinstance(value, list) else [value]
+            if key == "reverted":
+                _check_reverted(ctx, data, items)
             data[key] = list(data.get(key) or []) + items
             added[key] = len(items)
         elif key in RUN_ONCE:

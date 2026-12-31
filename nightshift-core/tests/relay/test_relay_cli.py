@@ -229,7 +229,7 @@ def test_a_grant_without_a_relay_block_is_refused(ns_root, spec):
     assert any(f["path"] == "factories/dev/agents.lead.tools" and "no relay block" in f["message"] for f in found)
 
 
-def test_a_reserved_route_counts_as_present_but_not_built(ns_root, spec):
+def test_a_host_route_with_no_host_set_up_is_noted(ns_root, spec):
     spec["nightshift"]["relay"]["routes"].append("deploys")
     dev = spec["factories"]["dev"]["type"]
     dev["tools"]["relay"]["routes"].append("deploys")
@@ -237,7 +237,17 @@ def test_a_reserved_route_counts_as_present_but_not_built(ns_root, spec):
     found, notes = findings(ns_root, spec)
     assert found == []
     assert sorted(n["path"] for n in notes) == ["factories/dev/agents.lead.tools", "factories/dev/tools.relay"]
-    assert all("not built" in n["message"] and "deploys" in n["message"] for n in notes)
+    assert all("needs a host set up" in n["message"] and "deploys" in n["message"] for n in notes)
+
+
+def test_a_host_route_with_a_host_set_up_gets_no_note(ns_root, spec):
+    spec["nightshift"]["relay"]["routes"].append("deploys")
+    spec["nightshift"].setdefault("services", {})["host"] = "fake"
+    dev = spec["factories"]["dev"]["type"]
+    dev["tools"]["relay"]["routes"].append("deploys")
+    dev["agents"]["lead"]["tools"] = ["code", "relay:deploys"]
+    found, notes = findings(ns_root, spec)
+    assert found == [] and notes == []
 
 
 # ---- setup to-dos -------------------------------------------------------------------------------------

@@ -36,7 +36,21 @@ The **effective definition** of a factory is its pinned type with factory.yaml c
 | `stage_wait_limits` | no | Per stage (`in`, `triage`, `queue`, `plan`, `build`, `review`, `waiting_on_owner`): how long work may wait before it shows as stuck. Defaults 5m, 5m, 2h, 4h, 4h, 2h, 4h. A factory may set its own. |
 | `daily_report` | no | When the steward generates the daily report (HH:MM), after its daily run (roles/steward.md). |
 | `weekly_review` | no | When the steward generates the weekly review (`Mon 09:00`: day and HH:MM). |
-| `triage`, `relay` | no | Stage 2. Defined now so the format only gains fields later. |
+| `triage` | no | Stage 2. Defined now so the format only gains fields later. |
+| `relay` | no | The relay agents read and outside events come in through (S13): see "The relay block" below. |
+
+### The relay block
+
+```yaml
+relay:
+  version: 0.1.0                     # relay/VERSION of the copy deployed; relay health reports the deployed one
+  url: https://relay.example.invalid # https only
+  routes: [health, keys, uptime]     # the routes the deployed route table serves
+```
+
+`routes` holds `health`, `keys` and `uptime` always, and may add the reserved host routes `status`, `deploys`, `logs`, `rollback` and `promote` (S15), which answer "not built" until then. The validator refuses a block without one of the three, with a route the relay doesn't have, or with a url that isn't one https address; and every route a `via: relay` tool lists, or a `tool:route` grant names, must be in `routes`. A reserved route counts as present, with a note that it isn't built.
+
+**Route tokens.** Each route's token is the secret `${RELAY_<ROUTE>_TOKEN}`: `${RELAY_HEALTH_TOKEN}`, `${RELAY_KEYS_TOKEN}`, `${RELAY_UPTIME_TOKEN}`. The relay's route table (`schemas/config/relay-routes.schema.json`) names it by that name, its value lives only in the relay platform's secret store, and a role granted the route has the same name set in its environment, where `ns.py relay` reads it (docs/cli.md, "relay"). Neither file holds a value.
 
 ## Factory type (type.yaml)
 
@@ -65,7 +79,7 @@ Some points worth stating here:
 
 - `scope`, and each area's `scope`, is a map from a **place** to path patterns in it. A place is a repo name from nightshift.yaml `repos`, or a tool name from `tools` (a Drive folder tree, a calendar, a design space), so a factory with no repo states its scope the same way: `drive: ["Content/**"]`. Paths are glob patterns in that place's own path form. Two scopes overlap only where they share a place, after a tool place is resolved to its connector or service role, and a pattern in each can match the same path. The validator checks overlap between areas inside a factory and across factories, and that each area's scope lies inside the factory's.
 
-- `tools` entries name either a service `role` (reached through the adapter that nightshift.yaml names, unless `adapter` is set) or an account `connector`. Credentials are named by kind (`secret: network`), never stored. A role gets a tool by name, or one relay route as `tool:route`.
+- `tools` entries name either a service `role` (reached through the adapter that nightshift.yaml names, unless `adapter` is set) or an account `connector`. Credentials are named by kind (`secret: network`), never stored. A role gets a tool by name, or one relay route as `tool:route` (the tool's `via: relay`; the route must be one its `routes` and nightshift.yaml's relay block list).
 - `auto_after` (`runs`, default 10; `days`, default 30) is when the steward proposes moving an action to auto (docs/formats.md, "Moving an action to auto"). `runs` is `replace`: a lower count is a loosening, so any change to it needs the owner. `days` is `down`: a shorter window tightens. `proposals_per_week` (default 5, `down`) caps the work proposals the steward files for the factory in a week.
 - A tool's `options` are settings its adapter reads, named in that adapter's section of docs/adapters.md (for a code host, `base_branch`: the branch each repo's PRs go into). They keep role-specific settings out of the shared definition, so a factory with no code host never carries a branch. Any change to them needs the owner.
 - The validator checks `repo_settings` (every key is in `repos`; every repo in the scope of a factory with a tool whose service role needs repo settings has an entry) and `options` (only names the tool's service role declares; a repo-keyed option such as `base_branch` names only repos in the factory's scope). Both are read from annotations on the role's schema in `schemas/adapters/`: `x-repo-settings: true` and `x-tool-options` (each option, with `keys: repo` when its keys are repos), so a new role or option needs no code.

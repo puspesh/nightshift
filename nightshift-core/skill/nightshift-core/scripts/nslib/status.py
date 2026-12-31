@@ -351,10 +351,15 @@ def tool_key(tool: dict) -> str | None:
     return None
 
 
+# tools.json keys other commands fill, kept as they are by a rebuild: the relay line comes from
+# ``relay health`` and ``relay keys`` (nslib.relay); triage and the alert test come in S14.
+TOOLS_KEPT = ("relay", "triage", "last_alert_test")
+
+
 def build_tools(ctx, notes) -> dict:
     ns = _nightshift(ctx)
-    prev = {t.get("name"): t for t in
-            (records.read_json(_status_dir(ctx) / "tools.json", {}) or {}).get("tools", [])}
+    old_file = records.read_json(_status_dir(ctx) / "tools.json", {}) or {}
+    prev = {t.get("name"): t for t in old_file.get("tools", [])}
     found, used_by = {}, {}
     for role, adapter in (ns.get("services") or {}).items():
         if adapter is not None:
@@ -376,7 +381,7 @@ def build_tools(ctx, notes) -> dict:
             entry["used_by"] = sorted(used_by[name])
         entry.update({k: old.get(k) for k in ("last_success_at", "last_error_at", "last_error")})
         out.append(entry)
-    return {"tools": out}
+    return {"tools": out, **{k: old_file[k] for k in TOOLS_KEPT if k in old_file}}
 
 
 # --------------------------------------------------------------------------
@@ -544,7 +549,8 @@ def tool_result(ctx, name, ok, error=None, factory=None):
         if not text:
             raise UsageError("--error needs a short reason")
         entry["last_error_at"], entry["last_error"] = now, text
-    wrote = records.write_json_if_changed(path, {"tools": data["tools"]}, ctx)
+    wrote = records.write_json_if_changed(path, {"tools": data["tools"], **{k: data[k] for k in TOOLS_KEPT if k in data}},
+                                          ctx)
     return {"name": name, "written": wrote}
 
 

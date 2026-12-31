@@ -47,6 +47,13 @@ models:
   reviewer: fable
 factories: [dev, content, website]
 """
+# A made-up relay (relay plan T4): the website sketch's host tool reaches its routes through it.
+NIGHTSHIFT += f"""\
+relay:
+  version: "{(CORE / 'relay' / 'VERSION').read_text().strip()}"
+  url: https://relay.example.invalid
+  routes: [health, keys, uptime, status, deploys, logs, rollback]
+"""
 
 DEV_FACTORY = """\
 factory: dev

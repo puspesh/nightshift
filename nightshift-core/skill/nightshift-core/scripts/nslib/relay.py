@@ -9,7 +9,9 @@ Any other role gets the same result and exit code, with nothing written.
 
 - an answer: ``up``;
 - no answer, a timeout, a 5xx or an answer that isn't the relay's JSON: ``down``, exit 6;
-- the token refused, or no token to present: ``unknown``, exit 3 (no token: nothing is called).
+- the token refused, or no token to present: ``unknown``, exit 3 (no token: nothing is called);
+- a redirect: ``unknown``, exit 3. It is never followed, so the route token goes only to the relay's own
+  address; the refusal names the status, never the address or the token.
 """
 
 from __future__ import annotations
@@ -29,6 +31,13 @@ BUILT = ("health", "keys", "uptime")
 RESERVED = ("status", "deploys", "logs", "rollback", "promote")  # the host routes, S15: "not built" until then
 LOOPBACK = ("127.0.0.1", "localhost", "::1")  # the local relay of the tests is served over http here
 TIMEOUT_S = 10
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Follows no redirect: a 3xx comes back as the answer, so the token never goes to another address."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def token_name(route: str) -> str:
@@ -83,8 +92,8 @@ def call(ctx, route: str, query: str = "") -> dict:
         raise Refused(f"no route token to present: {name} isn't set in this environment")
     req = urllib.request.Request(f"{base}/{route}{query}", method="GET",
                                  headers={"Authorization": f"Bearer {token}", "Accept": "application/json"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({})) if loopback \
-        else urllib.request.build_opener()
+    handlers = [_NoRedirect()] + ([urllib.request.ProxyHandler({})] if loopback else [])
+    opener = urllib.request.build_opener(*handlers)
     started = time.monotonic()
     status, raw = None, b""
     try:
@@ -101,6 +110,9 @@ def call(ctx, route: str, query: str = "") -> dict:
         body = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         body = None
+    if 300 <= status < 400:
+        _line(ctx, "unknown", ms)
+        raise Refused(f"the relay's {route} route answered {status}, a redirect, which isn't followed")
     if status == 401:
         _line(ctx, "unknown", ms)
         raise Refused(f"the relay refused the {route} token ({name})")

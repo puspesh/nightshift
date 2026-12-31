@@ -63,6 +63,7 @@ import argparse
 import os
 import re
 import secrets as _secrets
+import urllib.parse
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -71,7 +72,7 @@ from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hash
 
 CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements",
           "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store", "cleanups", "rules",
-          "incidents", "task-stores")
+          "incidents", "task-stores", "deploys")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
 CLOSED = ("answer", "withdrawn", "expired")
@@ -1544,6 +1545,86 @@ def check_incidents(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
+HOST_CHANGES = {"rollback": ("rollback_previous", "to_deploy"), "promote": ("promote", "deploy")}
+
+
+def _host_targets(ctx, ns) -> list[tuple[str, str]]:
+    """(factory, target) for each site target of a factory that has a host tool."""
+    out = []
+    for f in _factories(ctx, ns):
+        try:
+            r = rules(ctx, f)
+        except (ImportError, NsError):
+            continue
+        if not any(isinstance(t, dict) and t.get("role") == "host" for t in (r.get("tools") or {}).values()):
+            continue
+        out += [(f, t["name"]) for t in r.get("targets") or []
+                if isinstance(t, dict) and t.get("kind") == "site" and t.get("name")]
+    return out
+
+
+def _host_changes_recorded(root) -> set:
+    """(effect type, deploy) for each rollback or promote recorded done (or done by the owner)."""
+    evs = ledger.events(root)
+    intents = {e.get("id"): e for e in evs if e.get("kind") == "intent"}
+    out = set()
+    for e in evs:
+        if e.get("kind") not in ("done", "done-by-owner"):
+            continue
+        for kind, (effect_type, field) in HOST_CHANGES.items():
+            if e.get("effect_type") == effect_type:
+                key = (intents.get(e.get("effect_id")) or {}).get("key_fields") or {}
+                if key.get(field):
+                    out.add((kind, str(key[field])))
+    return out
+
+
+def check_deploys(ctx, ns, since):
+    """The host's deploys against the ledger (plan host v1, S15): a production deploy that went live (or
+    was built and held) whose commit no merge event explains, or a rollback or promote the host made
+    with no rollback_previous or promote event, is a flag. Read through the relay's deploys route."""
+    from . import relay
+    try:
+        relay.block(ctx.root)
+    except NotFound:
+        return {"result": "skipped", "detail": "no relay block, so the host's deploys can't be read"}, [], {}
+    pairs = _host_targets(ctx, ns)
+    if not pairs:
+        return {"result": "skipped", "detail": "no factory has a host tool and a site target"}, [], {}
+    shas = explained_shas(ctx.root)
+    changes_ = _host_changes_recorded(ctx.root)
+    flags, read, n = [], [], 0
+    for f, t in pairs:
+        query = "?" + urllib.parse.urlencode({"target": t, **({"since": since} if since else {})})
+        try:
+            answer = relay.call(ctx, "deploys", query)["answer"]
+        except NsError as exc:
+            flags.append(_flag("deploys", f"couldn't read the host's deploys of {t}",
+                               f"{getattr(exc, 'name', type(exc).__name__)}: {exc}", f))
+            continue
+        read.append(t)
+        for d in answer.get("deploys") or []:
+            if not isinstance(d, dict) or not d.get("production") or d.get("state") != "success":
+                continue
+            n += 1
+            if _known(str(d.get("commit") or ""), shas) or ("rollback", str(d.get("deploy"))) in changes_ \
+                    or ("promote", str(d.get("deploy"))) in changes_:
+                continue
+            flags.append(_flag("deploys", f"deploy {d.get('deploy')} of {t} has no merge or rollback event",
+                               f"commit {d.get('commit')}, deployed {d.get('at')}", f))
+        for c in answer.get("changes") or []:
+            if not isinstance(c, dict) or c.get("kind") not in HOST_CHANGES:
+                continue
+            if since and c.get("at") and str(c["at"]) < since:
+                continue
+            n += 1
+            if (c["kind"], str(c.get("live"))) not in changes_:
+                flags.append(_flag("deploys", f"a {c['kind']} of {t} to {c.get('live')} has no "
+                                   f"{HOST_CHANGES[c['kind']][0]} event", f"from {c.get('from')}", f))
+    detail = f"compared {n} deploy(s) and change(s) of {', '.join(read) or 'no target'} with the ledger"
+    return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
+
+
 RUNNERS = {
     "commits": check_commits,
     "approvals": check_approvals,
@@ -1561,6 +1642,7 @@ RUNNERS = {
     "rules": check_rules,
     "incidents": check_incidents,
     "task-stores": check_task_stores,
+    "deploys": check_deploys,
 }
 
 

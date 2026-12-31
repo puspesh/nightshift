@@ -63,7 +63,7 @@ From the sketch, with these settled:
 
 ### Order with other running work
 
-T1 waits for calendar T1 (the `calendar` value in `service_role`). The e2e task waits for calendar T2. No shared core file.
+T1 waits for calendar T2 (the `calendar` role and the files adapter its check 1 uses). T4 comes after it. No shared core file.
 
 ## Effects
 

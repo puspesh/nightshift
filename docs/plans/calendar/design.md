@@ -57,11 +57,11 @@ Writes to a calendar with `shared: false` are internal writes, like the task sto
 
 ### The files adapter
 
-`adapters/calendar/files/`: `adapter.yaml` (`lives_in: project_files`, `shared: false`, `timezones: true`, `reached_via: files`) and `adapter.py`. Each entry is `calendars/<calendar>/<yyyy-mm>/<id>.md` under the nightshift folder, written through the core's record writer. Ids come from the core's id function. `list` reads the months between the two dates.
+`adapters/calendar/files/`: `adapter.yaml` (`lives_in: project_files`, `shared: false`, `timezones: true`, `reached_via: files`) and `adapter.py`. A calendar belongs to the factory whose scope names it, so each entry is `factories/<factory>/calendars/<calendar folder>/<yyyy-mm>/<id>.md` under the nightshift folder, next to the factory's other files, written through the core's record writer. Two factories that name the same calendar have two calendars; one factory's dates reach another only through a hand-off, as any work does. The calendar folder is the name lowercased, with each run of characters other than a-z and 0-9 turned into one hyphen and hyphens trimmed from the ends ("Content calendar" becomes `content-calendar`). The config validator refuses two calendar names in one factory that give the same folder. Ids come from the core's id function. `list` reads the months between the two dates. docs/formats.md lists the record, its path, writer and schema.
 
 ### Commands
 
-`ns.py calendar list|get|add|update|cancel --tool NAME ...` resolves the tool to its role and adapter, as the task store's commands do. A calendar is a place in the factory's scope (`calendar: ["Content calendar"]`, docs/config.md), so a write outside the caller's scope exits 3. Only the lead of the area whose scope holds the calendar writes to it (one writer, D3); any role in that factory may read. docs/cli.md describes the commands.
+`ns.py calendar list|get|add|update|cancel --tool NAME ...` resolves the tool to its role and adapter, as the task store's commands do. A calendar is a place in the factory's scope (`calendar: ["Content calendar"]`, docs/config.md), so a write outside the caller's scope exits 3. Only the lead of the area whose scope holds the calendar writes to it (one writer, D3); any role in that factory may read, and no other factory's role reads or writes it. docs/cli.md describes the commands, in the task that builds them (type principle D2). docs/config.md already names a calendar as a place in scope and needs no change.
 
 ### Order with other running work
 
@@ -75,8 +75,8 @@ Each task's code PR is `merge_code_pr`, a task of this plan once the owner appro
 
 Frozen for version 1 (P7).
 
-1. docs/adapters.md, the manifest schema, the entry schema and template, and `service_role` describe the role; the template has a filled example that validates. Tested.
-2. The files adapter adds, gets, updates, cancels and lists entries across a month boundary; nothing is deleted; two calendars don't mix. Tested.
+1. docs/adapters.md, the manifest schema with an example manifest checked by tests/config/test_schemas.py, the entry schema and template, docs/formats.md's record list and `service_role` describe the role; the template has a filled example that validates. Tested.
+2. The files adapter adds, gets, updates, cancels and lists entries across a month boundary; nothing is deleted; two calendars in one factory, and calendars of the same name in two factories, don't mix; a name becomes its folder by the rule above, and two names giving one folder are refused. Tested.
 3. `ns.py calendar` refuses a write outside the caller's scope, a write by a role that isn't the calendar's lead, and any write to a calendar whose adapter is `shared: true` (exit 3); any role of the factory can read. Tested.
 4. Generic: no vendor, tool or factory name in code, schemas or tests; `secrets scan` and the genericity check pass; the whole suite passes (`python3 -m pytest -q` in nightshift-core/), cited in each done report (type principle D5).
 

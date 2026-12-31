@@ -18,7 +18,7 @@ Paths are from the repo root. Each task is one branch and one PR into `nightshif
 
 ## Graph
 
-- Wave 1: T1, after calendar T1 (the `calendar` service role).
+- Wave 1: T1, after calendar T2 (the `calendar` role and its files adapter, which check 1 uses).
 - Wave 2, in parallel: T2 and T3; they touch different files.
 - Wave 3: T4, after T2, T3 and calendar T2; the integration step, its review covers S12 as a whole.
 

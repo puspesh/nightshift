@@ -67,6 +67,7 @@ TABLE = {
     "rule revoke": "nslib.rules",
     "ask-model": "nslib.other_model",
     "relay": "nslib.relay",
+    "host": "nslib.host",
     "triage": "nslib.triage",
     "incident": "nslib.incidents",
     "flow": "nslib.status:flow_cli",

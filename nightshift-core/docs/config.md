@@ -102,7 +102,7 @@ Some points worth stating here:
 - A trigger or an intake entry may name its `area`, whose lead it wakes; with one area it stays unset.
 - `intake.from` uses `owner`, `orchestrator`, `factory:<name>` or `source:<service role>`, never a person's name.
 - `targets` are what checks read outside (a site, a preview, a profile). The type names them; the factory gives addresses. Each goes on the network allowlist.
-- `incident.rollback_window` is one effect's setting kept in the shared definition for now; stage 2 moves it into per-effect settings.
+- `effect_settings` holds settings of one effect from the registry, by its name, kept out of the shared definition. Only `rollback_previous` has one so far, `rollback_window`: an auto rollback runs only if the failure began within this time after the newest deploy. The default is 30 minutes, and it is `down`, so a factory may only shorten its type's window. `incident.rollback_window`, the older place for the same setting, is still read, so no definition breaks; when both are set the shorter wins. A factory whose window from either key is longer than its type's is refused: `config validate` reports it under `auto-effects`, and `host precheck` exits 3 (docs/cli.md, "host").
 
 ## Merge rules
 

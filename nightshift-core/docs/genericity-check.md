@@ -46,7 +46,7 @@ One more walk, because it is the hardest case for a core built around merges: **
 
 Fixed since (the small fixes in the work plan): gaps 1, 2, 4, 5 and 8, and the intake example, by items 10 to 15, and their tests in tests/sketches/ no longer carry an xfail mark. Gap 3 is item 9 (its own PR). Gaps 6 and 7 stay open for stage 2.
 
-Carried from the wave 1 gate and still open for stage 2: `incident.rollback_window` is one effect's setting kept in the shared definition (S15 moves it to per-effect settings).
+Carried from the wave 1 gate, closed by S15 (host T3): `incident.rollback_window` was one effect's setting kept in the shared definition. It is now `effect_settings.rollback_previous.rollback_window`, the effect's own setting. The old key is still read, and the shorter of the two wins (docs/config.md).
 
 A trivial one for the same fix thread: the example in `schemas/records/intake.json` links to a code host by name. Use an `example.com` address.
 

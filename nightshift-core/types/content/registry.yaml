@@ -1,0 +1,49 @@
+# The content type's own effect types. Both are done by the owner by hand (C2):
+# no agent posts or sends, so nothing here can run without the owner. Fields:
+# registry/effect.schema.json. Neither name is a core effect type, so the type
+# only adds; it loosens nothing.
+publish_post:
+  name: publish_post
+  version: 1
+  summary: "Publish an approved post on a public profile."
+  through: null
+  executor:
+    who: [owner]
+  pre_check:
+    - id: approved-package
+      text: "The package (text, image, time) is the approved one."
+    - id: still-useful
+      text: "The publish time is still useful."
+  key: [post_id, package_hash]
+  search: null
+  verified_when:
+    - id: live-signed-out
+      text: "The post is live when read signed out, and its text matches the package."
+  verifiable: true
+  undo:
+    text: "Delete the post."
+  checker: reviewer
+  release_kind: post
+  may_duplicate: true
+  never_auto: false
+send_email:
+  name: send_email
+  version: 1
+  summary: "Send an approved email to an approved list."
+  through: null
+  executor:
+    who: [owner]
+  pre_check:
+    - id: approved-package
+      text: "The email and the list are the approved ones."
+  key: [email_id, package_hash]
+  search: null
+  verified_when:
+    - id: sent-copy
+      text: "The sent copy matches the approved package."
+  verifiable: true
+  undo: null
+  checker: reviewer
+  release_kind: email
+  may_duplicate: true
+  never_auto: true

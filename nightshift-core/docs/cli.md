@@ -86,6 +86,7 @@ Library calls other modules share, so there is one of each:
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend`, `rule revoke` | `nslib.rules` | S7 (approval-rules T2, T3) |
 | `relay health`, `relay keys` | `nslib.relay` | S13 (relay T4) |
+| `triage line`, `triage take` | `nslib.triage` | S14 (incidents T2) |
 | `report daily`, `report weekly` | `nslib.report` | S5 (daily-report T1 to T3) |
 | `report shown` | `nslib.report` | core-follow-ups-2 T2 |
 | `audit build` | `nslib.audit` | S11 (steward-full T2) |
@@ -420,6 +421,24 @@ The relay's own `version`, its `store` state and its `keys` counts (`open`, `clo
 
 `relay keys [--open]`
 Open keys and keys closed in the last 7 days, or only open ones, as `keys`, and their `events` (docs/formats.md, "Relay events and keys").
+
+### triage (S14)
+
+The one line a triage session hands the orchestrator (roles/triage.md; incidents plan, decision D1). The script writes and parses it, so no free text crosses (P11) and it is the same in every factory. The line is exactly one of:
+
+```
+triage: <factory> <severity> <key> down since <time>[ test]
+triage: <factory> <severity> <key> still-down since <time>[ repeat <n>][ test]
+triage: <factory> <severity> <key> deploy <state>[ test]
+```
+
+`<severity>` is `urgent`, `normal` or `low`; `<key>` the relay's key id (letters, digits and `. _ : -`); `<time>` a UTC time such as `2026-12-31T03:11:00Z`; `<n>` the still-down repeat's count; `<state>` `success`, `failure` or `error`; ` test` marks the weekly test alert. A deploy is never urgent: `triage line` writes an urgent one as `normal`, and `triage take` refuses an urgent deploy line.
+
+`triage line (--from FILE | --set NAME=VALUE ...)`
+Writer: triage. Prints the line from the fire's fixed fields, by their names: `key`, `event`, `kind` (`down`, `still-down`, or `deploy` with `state`), `factory`, `monitor`, `severity`, `incident`, `since`, `repeat`, `test`, `fired_at`. `event`, `monitor`, `incident` and `fired_at` are not on the line. Writes nothing. Result: `line`. Exit 2 for a missing or malformed field, or a field with any other name.
+
+`triage take LINE`
+Writer: orchestrator, with the line exactly as it came, by message_coordinator or from the project chat. Parses it, refusing anything that isn't one line in the format, and files the intake event `factories/<factory>/intake/<id>.md` (kind `event`, source `relay` with the key, `trust: trusted`, `severity`, `incident_key`, `triaged_at`, and the line's fields in `fields`). A line whose key is already filed (a still-down repeat) files nothing new and returns that intake, so a key is handed over once; the orchestrator checks the lead took it. Returns who to wake: for `urgent`, the standing lead in `status/agents.json` of the area the factory's alert trigger names (or its only area), else the queue; for the rest, the queue; for a paused factory nobody, with the event filed. Result: `line` (the parsed fields), `intake`, `path`, `filed`, `paused`, `wake` (`{to: lead, role, thread, area}`, `{to: queue}`, with `why` when an urgent line found no standing lead, or null when paused). Exit 2 for a line not in the format, 3 for another role, 4 for a factory not in nightshift.yaml.
 
 ### report (S5)
 

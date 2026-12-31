@@ -320,20 +320,33 @@ def _plan_only(value, plan):
 HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 KEY_LINE = re.compile(r"^\s*(?:[-*+]\s*)?([A-Za-z][A-Za-z _]*?)\s*:\s*(.*)$")
 D_HEAD = re.compile(r"^D[1-9][0-9]*\s*:")
+TITLE = re.compile(r"Decisions(?::\s+[a-z0-9][a-z0-9-]*)?")  # "# Decisions" or "# Decisions: <plan slug>"
+NONE_LINE = re.compile(r"None(?: open| yet)?\.?")  # the whole line, nothing after it (D4)
 
 
 def _decision_blocks(text: str):
-    """([(heading, {key: value}), ...], problems). Only D blocks may hold anything: the title line,
-    blank lines and a line "None ..." may stand outside them; anything else, a heading that isn't
-    ``D<n>: ...``, a line in a block that isn't ``key: value`` or a repeated key is a problem."""
-    blocks, problems, cur = [], [], None
+    """([(heading, {key: value}), ...], problems). Only D blocks may hold anything. Outside them stand
+    blank lines, one top-level ``#`` title before the first decision, which is ``Decisions`` or
+    ``Decisions: <plan slug>`` and nothing else, and lines that are exactly
+    ``None``, ``None open`` or ``None yet`` (each with or without a full stop). Anything else is a problem:
+    a second ``#`` heading anywhere, a line that starts with "None" and goes on, other free text, a heading
+    that isn't ``D<n>: ...``, a line in a block that isn't ``key: value``, or a repeated key."""
+    blocks, problems, cur, titled = [], [], None, False
     for n, line in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
         if not line.strip():
             continue
         h = HEADING.match(line)
         if h:
-            if len(h[1]) == 1 and cur is None and not blocks:
-                continue  # the title
+            if len(h[1]) == 1:
+                if titled or blocks:
+                    problems.append(f"line {n}: a second # heading: {h[2].strip()[:60]!r}")
+                    cur = None
+                else:
+                    titled = True  # the title
+                    if not TITLE.fullmatch(h[2].strip()):
+                        problems.append(f"line {n}: the title {h[2].strip()[:60]!r} isn't "
+                                        "'Decisions' or 'Decisions: <plan slug>'")
+                continue
             if not D_HEAD.match(h[2].strip()):
                 problems.append(f"line {n}: heading {h[2].strip()!r} isn't a decision D<n>: ...")
                 cur = None
@@ -342,7 +355,7 @@ def _decision_blocks(text: str):
             blocks.append(cur)
             continue
         if cur is None:
-            if not re.match(r"^none\b", line.strip(), re.I):
+            if not NONE_LINE.fullmatch(line.strip()):
                 problems.append(f"line {n}: text outside a decision: {line.strip()[:60]!r}")
             continue
         m = KEY_LINE.match(line)

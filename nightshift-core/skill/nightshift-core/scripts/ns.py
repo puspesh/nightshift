@@ -60,17 +60,18 @@ TABLE = {
     "announce": "nslib.announce",
     "plan freeze": "nslib.plans",
     "plan check": "nslib.plans",
+    "plan graph": "nslib.plans",
     "factory end-check": "nslib.endcheck",
     "rule check": "nslib.rules",
     "rule suspend": "nslib.rules",
     "ask-model": "nslib.other_model",
-    "flow": "stage2",
-    "releases": "stage2",
+    "flow": "nslib.status:flow_cli",
+    "releases": "nslib.releases",
     "report daily": "nslib.report",
     "report weekly": "nslib.report",
     "report shown": "nslib.report",
     "report": "stage2",
-    "plan": "stage2",
+    "plan": "nslib.plans",
 }
 
 # Commands built on top of an adapter's operations, not operations themselves.

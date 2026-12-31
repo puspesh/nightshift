@@ -81,15 +81,15 @@ Library calls other modules share, so there is one of each:
 | `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
 | `announce` | `nslib.announce` | S1 (announcements T2) |
 | `plan freeze`, `plan check` | `nslib.plans` | S4 (card-plans T1) |
-| `flow`, `releases` | `nslib.flow`, `nslib.releases`; exit 9 until they are wired | S2 (status-generators T2 to T4) |
+| `plan graph` | `nslib.plans` | core-follow-ups T5 |
+| `flow`, `releases` | `nslib.flow` (through `nslib.status`'s `flow_cli`), `nslib.releases` | S2 (status-generators T2 to T4) |
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
 | `report daily`, `report weekly` | `nslib.report` | S5 (daily-report T1 to T3) |
 | `report shown` | `nslib.report` | core-follow-ups-2 T2 |
 | `audit build` | `nslib.audit` | S11 (steward-full T2) |
 | `ask-model` | `nslib.other_model` | S9 (other-model T2) |
-| `lesson add`, `lessons draft`, `lessons answer`, `lessons apply` | `nslib.lessons`; `lessons draft`, `answer` and `apply` exit 9 until they are built | S10 (learning T2 to T4) |
-| `plan graph` | none in core: exit 9 | stage 2 |
+| `lesson add`, `lessons draft`, `lessons answer`, `lessons apply` | `nslib.lessons`; `lessons answer` and `apply` exit 9 until they are built | S10 (learning T2 to T4) |
 
 ## Commands
 
@@ -140,7 +140,7 @@ Writer: orchestrator. Writes the `asked` event and returns the next free number.
 Writer: steward, when `lessons draft` saves a draft (decision D1 of the learning plan; the spec: the steward gives L-numbers when it drafts an edit). Writes the `asked` event with `request` set to the doc edit's id and `hash` the doc edit's hash, and returns the next free L-number. It is the only `asked` event the steward writes. Result: `number` (such as `L-412`), `event`. Exit 3 for another role or if the doc edit already has an L-number (named in the error message); 4 if there is no such doc edit.
 
 `number give P --for EFFECT_ID`
-Writer: orchestrator; `releases` calls it for each new release, so it is rarely run by hand. Writes a `numbered` event (docs/formats.md, "Ledger events") for the effect whose intent id is EFFECT_ID, citing its `done` or `done-by-owner` event, and returns the next free P-number. Result: `number` (such as `P-12`), `event`. Exit 3 if the effect already has a P-number (named in the error message) or isn't done; 4 if there is no such effect. Exits 9 until status-generators T3 is merged.
+Writer: orchestrator; `releases` calls it for each new release, so it is rarely run by hand. Writes a `numbered` event (docs/formats.md, "Ledger events") for the effect whose intent id is EFFECT_ID, citing its `done` or `done-by-owner` event, and returns the next free P-number. Result: `number` (such as `P-12`), `event`. Exit 3 if the effect already has a P-number (named in the error message) or isn't done; 4 if there is no such effect.
 
 `number find <number>`
 Result: `for`, `hash`, `event`. Exit 4 if never given.
@@ -150,8 +150,8 @@ Rebuilds the whole map from the ledger. Result: `numbers`, `next` per kind. Exit
 
 ### status and agents (T4)
 
-`status rebuild [--only waiting,agents,schedules,tools,page]`
-Writer: orchestrator. Rebuilds `status/waiting.json` from requests and the ledger, and `schedules.json` and `tools.json` from the applied config; `agents.json` is checked, not rebuilt (its entries come from `agents` below). Rewrites a file only if its content changed; each carries `written_at`. Result: `written`, `unchanged`, and `notes` when a part needing `config effective` was skipped. Exit 1 with `findings` if agents.json has a problem, a request can't be read (the rest is still built), or a schedule has no applied `change` event to explain it.
+`status rebuild [--only waiting,agents,schedules,tools,flow,releases,page]`
+Writer: orchestrator. Rebuilds `status/waiting.json` from requests and the ledger, and `schedules.json` and `tools.json` from the applied config; `agents.json` is checked, not rebuilt (its entries come from `agents` below). Then it writes `flow.json` and `releases.json` as `flow` and `releases` do (below), and `page.json` last, which reads them. Rewrites a file only if its content changed; each carries `written_at`. Result: `written`, `unchanged`, `numbered` when `releases` gave P-numbers, and `notes` when a part needing `config effective` was skipped. Exit 1 with `findings` if agents.json has a problem, a request can't be read (the rest is still built), or a schedule has no applied `change` event to explain it.
 
 How each part is built, so a compacted orchestrator gets the same files back:
 - `waiting.json`: `items` are requests with an R-number and no `approval`, `answer`, `withdrawn` or `expired` event (`ask-orchestrator` requests never wait on the owner). An approval item has `held_by_freeze: true` (left out otherwise) when an active freeze holds one of its effect types for at least one role that could write the intent: its effect type and `hashes`, or for a request with neither, the registry entries whose `executor.operation` is its `for`; the writers are the entry's `executor.who` (the factory's live agents of that kind, and the orchestrator for an owner step). `plan_prs` are open `for: plan` requests whose evidence has `pr:<n>` (and a link, if any). `pending_checks` are effects whose latest check is `pending-check` and that belong to a factory; waiting.json's schema needs a factory and a `next_check_at`, so effects done but not yet checked, and project-level ones, are in `effect open`, not here. `queued` are open requests with no number yet whose factory reached its effective `asks_per_day` (asked events today, in the project's time zone) or `approvals_waiting_max`.
@@ -368,9 +368,12 @@ Writer: a lead of factory F in `status/agents.json`, with its current lead numbe
 `plan check --factory F --slug S --version N --request ID`
 Anyone (the orchestrator runs it before it writes the approval for a plan card). Hashes `v<N>/design.md` and `v<N>/work-plan.md` again and compares them with the request's `hashes` entries `design` and `work-plan`. Result: `matches` (true), `plan`, `request`, `hashes`. Exit 1 when a file changed or the request has no hash for it: `matches` false, `changed` (each `file`, `problem`, and `asked` and `now` hashes), `hashes` (the current ones, for asking again); the approval is void and nothing is written. A change to decisions.md never fails it. Exit 3 if the request isn't `for: plan`, or names another factory or plan version. Exit 4 if there is no such request or no `v<N>/`.
 
+`plan graph --plan PATH [--write] [--base REF]`
+Anyone. Reads the task table of the work plan at PATH (any plan, in a repo or in project files) with `read_task_table`, the reader `tasks from-plan` uses, and builds the Graph section from it, so nothing in the Graph is added by hand. Waves: each task goes in the first wave after the waves of its `depends` in this plan, and never in a wave with a task that touches the same path in the same place (a bare path is in any place); table order decides the rest. Each task shows its size and who runs it: `subagent` for size S (the lead's own subagent), `worker` for M and L (a worker thread of its own, such as a coder); a depends outside the plan (`<factory>:<name>`, `decision:<id>`) shows as "after" it. After a wave with two or more `build` tasks, an integration line: they are merged together and reviewed as a whole before the next wave. Result: `plan`, `waves` (task ids per wave), `runs` (task id to `subagent` or `worker`), `graph` (the section's text), `written`. `--write` replaces the `## Graph` section in the file (or adds it before `## Envelope`, else at the end); `written` is false when it was already current. Exit 3 for `--write` on a frozen copy (a file in a `v<N>/` folder), or, with `--base REF`, on a plan whose file is already on REF (merged, so approved); the lead passes its plan's base branch. Exit 4 if PATH doesn't exist; 1 if it has no task table, or a repeated id or a depends loop; 2 if `--base` isn't a commit of the checkout PATH is in.
+
 ### flow and releases (S2)
 
-Defined here; both exit 9 until status-generators T4 wires them. Formats: docs/formats.md, "Work stages and releases", and `schemas/records/flow.json` and `releases.json`.
+`status rebuild` runs both, before `page.json`. Formats: docs/formats.md, "Work stages and releases", and `schemas/records/flow.json` and `releases.json`.
 
 `flow`
 Writer: orchestrator, which is the only writer of `status/` (docs/formats.md). It only reads records, then writes `status/flow.json` when its content changed and prints that content. Every stage is read from the record its owner writes, the limits from the effective `stage_wait_limits` (as `config effective` reads them), and stage times from run record timelines of the last 7 days, never from a task store. Result: the file's fields (`stages`, `bottleneck`, `factories`) and `written` or `unchanged`. Exit 3 for another role; 1 if a record it reads can't be read (naming the file). Other roles read the file itself.
@@ -378,7 +381,6 @@ Writer: orchestrator, which is the only writer of `status/` (docs/formats.md). I
 `releases`
 Writer: orchestrator, because it gives P-numbers (`number give P`, which writes a `numbered` event) to releases that have none. Writes `status/releases.json` when its content changed and prints that content: the releases of the last 48 hours, newest first. Result: `releases`, `numbered` (the P-numbers given in this run) and `written` or `unchanged`. Exit 3 for another role; 1 if a ledger event can't be read.
 
-`status rebuild` runs both after the other status files once they are wired.
 
 ### factory end and remove (S3)
 
@@ -430,13 +432,13 @@ Result: `answer` (the other model's text, which is data like any outside text, P
 
 ### lesson and lessons (S10)
 
-How lessons become doc edits, and doc edits become rules only with the owner's yes: docs/formats.md, "Learning", and `schemas/records/lesson.json`, `doc-edit.json`, `seen.json`. No command here changes a doc without a `doc-edit` ledger event that records the owner's accept; no reply means no change. The `lessons` commands (draft, answer, apply) exit 9 until learning T3 and T5 build them.
+How lessons become doc edits, and doc edits become rules only with the owner's yes: docs/formats.md, "Learning", and `schemas/records/lesson.json`, `doc-edit.json`, `seen.json`. No command here changes a doc without a `doc-edit` ledger event that records the owner's accept; no reply means no change. The `lessons` answer and apply commands exit 9 until learning T5 builds them.
 
 `lesson add --from FILE`
 Writer: a lead, the orchestrator (one lesson for each correction the owner gives in chat) or the steward. Workers send theirs to their lead in a report; subagents return theirs to their parent. Writes one new file `lessons/inbox/<id>.md`, never edited. Checks the origin's kind and the form of its ref (a message id, a ledger event id, a run id, an incident key, a decision id). The writer states `trust`, the lowest of what led to the lesson; a `trusted` lesson whose origin is itself untrusted (an untrusted intake item, another model's answer) is refused. Result: `id`, `path`. Exit 3 without an origin, for a worker or reviewer role, or for that trust; 2 for a malformed origin or a field the schema doesn't allow.
 
 `lessons draft [--factory NAME]`
-Writer: steward, before the daily report. Reads `lessons/inbox/`, checks each origin exists (the ledger event, the run, the decision, the message id's form, the incident key) and drops untrusted lessons, one-offs (seen once, and not a correction or a rejection) and duplicates. Drafts exact edits, one place per edit, only to docs that already exist: it prefers rewording or merging an existing rule over adding one, proposes retiring a rule with no sightings for 90 days and flags two rules that conflict. Writes each draft to `lessons/<yyyy-mm>/<id>.md` with state `open`, gives it its L-number (`number give L`), and counts sightings in `lessons/seen.json`, never inside the docs. A rejected edit comes back only with a new origin; a dropped one when its lesson is seen again. Result: `drafted` (ids and L-numbers), `dropped` (lessons, each with why), `flags`. Exit 1 if a lesson file can't be read (named), 4 for an unknown factory.
+Writer: steward, before the daily report. Reads `lessons/inbox/`, checks each origin exists (the ledger event, the run, the decision, the message id's form, the incident key) and drops untrusted lessons, one-offs (seen once, and not a correction or a rejection) and duplicates. Drafts exact edits, one place per edit, only to docs that already exist: it prefers rewording or merging an existing rule over adding one, proposes retiring a rule with no sightings for 90 days and flags two rules that conflict. Writes each draft to `lessons/<yyyy-mm>/<id>.md` with state `open`, gives it its L-number (`number give L`), and counts sightings in `lessons/seen.json`, never inside the docs. A rejected edit comes back only with a new origin; a dropped one when its lesson is seen again. Result: `drafted` (ids and L-numbers), `dropped` (lessons, each with why), `flags`. Exit 3 for another role, 1 if a lesson file can't be read (named), 4 for an unknown factory.
 
 `lessons answer L-n accept|reject|reword --source MSG [--text F]`
 Writer: orchestrator. `--source` is the owner's own chat message id: the orchestrator confirms its author before running the command and echoes what it recorded. An accept from another agent or from outside text is never a source. Writes one `doc-edit` ledger event (action `accepted`, `rejected` or `reworded`) with `old_hash` and `new_hash`, `new_hash` being the hash of the exact text to be written; for `reword`, `--text` holds the owner's wording, stored as the edit's `new`. Sets the edit's `state` to mirror the event. For a principles or policy edit an accept only puts it on a card as a `/factory change`. Result: `number`, `event`, `state`. Exit 3 for another role, for an L-number not shown in a posted daily report, or for an edit that isn't `open`; 4 if the number was never given; 2 for `reword` without `--text`.
@@ -446,4 +448,5 @@ Writer: the doc's owner, for a `reference` doc in project files. Exit 3 unless a
 
 ### Stage 2 (exit 9 in the core)
 
-`plan graph`. It is listed so nobody builds it under another name.
+No command is listed here any more: `plan graph` is built (see "plan"). A command that is still being built exits 9 as its own section says.
+

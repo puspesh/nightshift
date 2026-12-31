@@ -119,7 +119,7 @@ def test_cli_lists_the_contract():
     assert "`number give P --for EFFECT_ID`" in cli
     assert "\n`flow`\n" in cli and "\n`releases`\n" in cli
     section = cli.split("### flow and releases (S2)", 1)[1].split("\n### ", 1)[0]
-    assert "exit 9 until" in section and "numbered" in section
+    assert "exit 9" not in section and "numbered" in section
     for command in ("flow", "releases"):  # status/ has one writer, the orchestrator
         text = section.split(f"\n`{command}`\n", 1)[1].split("\n\n", 1)[0]
         assert text.startswith("Writer: orchestrator") and "Exit 3 for another role" in text, command

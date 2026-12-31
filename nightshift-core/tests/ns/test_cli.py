@@ -40,7 +40,6 @@ def test_id_and_hash(tmp_path):
     ([], 2, "usage"),
     (["nosuch"], 2, "usage"),
     (["--bogus", "x", "id"], 2, "usage"),
-    (["flow"], 9, "not_enabled"),
     (["report"], 9, "not_enabled"),
     (["record", "write", "request", "--from", "x.md"], 2, "usage"),  # no role
     (["--now", "yesterday", "id", "new", "a"], 2, "usage"),

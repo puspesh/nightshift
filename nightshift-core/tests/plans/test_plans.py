@@ -265,12 +265,7 @@ def test_check_not_found(project):
 
 
 # --------------------------------------------------------------------------
-# Acceptance check 6: ns.py routes the two subcommands; plan graph is still stage 2
-
-def test_plan_graph_still_exits_9(project):
-    code, out = project.run("plan", "graph", "--factory", FACTORY)
-    assert code == 9 and out["error"]["code"] == "not_enabled"
-
+# Acceptance check 6: ns.py routes the subcommands (plan graph: tests/plans/test_plan_graph.py)
 
 def test_unknown_plan_subcommand_is_a_usage_error(project):
     assert project.run("plan", "freeze")[0] == 2  # missing options

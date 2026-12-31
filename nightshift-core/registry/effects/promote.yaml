@@ -1,0 +1,31 @@
+name: promote
+version: 1
+summary: "Make a deploy the target's live one again after a rollback, usually the fix or a revert, which ends the freeze."
+through:
+  role: host
+executor:
+  who: [owner, lead]
+  operation: promote
+pre_check:
+  - id: deploy-passes
+    text: "The deploy to promote is a production deploy that succeeded and passes its checks."
+  - id: holds-the-fix
+    text: "The deploy holds the merged fix or revert that the rollback's to-do names."
+  - id: one-change-at-a-time
+    text: "No other rollback or promote is running on the target when the host takes one change at a time."
+key: [target, deploy]
+search: list_deploys
+verified_when:
+  - id: live-is-promoted
+    text: "The host's status names this deploy as the target's live deploy."
+  - id: target-passes
+    text: "The target's check passes on it."
+verifiable: true
+undo:
+  text: "Roll back to the deploy that was live before it."
+  effect: rollback_previous
+checker: reviewer
+release_kind: deploy
+may_duplicate: false
+never_auto: true  # a promote always waits for the owner's approval, whatever a factory's actions say
+notes: "Its done event ends the freeze that a rollback with hold_after_rollback started."

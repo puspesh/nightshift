@@ -138,7 +138,7 @@ def test_scenario_3_auto_rollback_stops_at_the_missing_host_adapter(project):
     """The website's auto rollback passes the generic checks; only the stage 2 adapter is missing."""
     rules = S.ok(project, "orchestrator", "policy", "render", "--factory", "website")
     code, out = S.run(project, "website-lead", "effect", "intent", "rollback_previous", "--factory", "website",
-                      "--key", "incident_key=live-20261230,target_deploy=dpl_1", "--content-hash", "b" * 64,
+                      "--key", "target=site,from_deploy=dpl_2,to_deploy=dpl_1", "--content-hash", "b" * 64,
                       "--auto", rules["policy_hash"])
     assert code == 9 and "examplehost" in out["error"]["message"]
 

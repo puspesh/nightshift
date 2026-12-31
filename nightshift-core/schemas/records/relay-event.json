@@ -265,6 +265,45 @@
         },
         "test": {
           "type": "boolean"
+        },
+        "fires": {
+          "type": "array",
+          "description": "Each time the alert sender fired the alert task for this key, or was refused, oldest first. Only an id, a time and two enums: the fields it sent are never kept.",
+          "items": {
+            "type": "object",
+            "required": [
+              "event",
+              "at",
+              "result",
+              "reason"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "event": {
+                "$ref": "#/$defs/ref",
+                "description": "The event the fire was for: the key's down, a still-down repeat, or a test alert."
+              },
+              "at": {
+                "$ref": "common.json#/$defs/timestamp"
+              },
+              "result": {
+                "enum": [
+                  "sent",
+                  "failed",
+                  "refused"
+                ],
+                "description": "sent: the alert task was called; failed: the call failed or didn't answer; refused: over a limit, not called. The next still-down repeat tries again."
+              },
+              "reason": {
+                "enum": [
+                  "at_once",
+                  "fire_limit",
+                  null
+                ],
+                "description": "For a refused fire, the limit it was over: triage.at_once or the alert task's own fire limit, counted over the relay's own calls in the last 10 minutes; null otherwise."
+              }
+            }
+          }
         }
       }
     }

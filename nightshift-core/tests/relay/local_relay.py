@@ -11,6 +11,17 @@ clock is the test's, so nothing waits. T3, T4, T5 and the incidents plan build o
         relay.request("GET", "/health", token=...)  # any path
         relay.set_time("2026-12-31T02:05:00Z")      # the relay's clock
         relay.tick("5m")                            # or "weekly": what the platform's timer does
+        relay.fires()                               # every fire the alert sender made, oldest first
+        relay.set_fire("fail")                      # the next fires fail ("ok" again to undo)
+
+``targets`` gives the local relay the shim's probe (relay/SHIM.md, "A probe"): it maps each builtin
+monitor's made-up target in the table to a local address the test serves, and ``probe(url, timeout_ms)``
+requests that address and resolves to ``{ status, ms }``, or rejects on a timeout, no answer, or a
+target the map doesn't name (it never requests an outside address). Without ``targets`` there is no
+probe, so no builtin check runs.
+
+``at_once`` and ``fire_limit`` are the alert sender's limits (relay/SHIM.md, "A fire"). Fires are kept
+in memory, in the node process, as the fixed fields the core sent; nothing is started.
 
 ``table`` is a route table (schemas/config/relay-routes.schema.json); ``secrets`` maps each
 ``${NAME}`` the table uses to its made-up value, as a platform's secret store would. The time and
@@ -38,7 +49,24 @@ import http from "node:http";
 import { handle, tick } from "CORE_URL";
 
 const conf = JSON.parse(process.env.LOCAL_RELAY_CONFIG);
-const config = { table: conf.table, secret: (name) => conf.secrets[name] };
+// The alert task: each fire's fixed fields, kept in memory for the test to read.
+const fired = [];
+let fireAnswer = "ok";
+const config = {
+  table: conf.table, secret: (name) => conf.secrets[name], limits: conf.limits,
+  probe: conf.targets ? async (url, timeoutMs) => {
+    if (!Object.hasOwn(conf.targets, url)) throw new Error("no local address for this target");
+    const started = Date.now();
+    const res = await fetch(conf.targets[url], { signal: AbortSignal.timeout(timeoutMs) });
+    await res.body?.cancel(); // the probe reads no body
+    return { status: res.status, ms: Date.now() - started };
+  } : undefined,
+  fire: async (fields) => {
+    if (fireAnswer === "fail") throw new Error("the alert task didn't start");
+    fired.push(structuredClone(fields));
+    return { ok: true };
+  },
+};
 let now = Date.parse(conf.now);
 const clock = () => now;
 
@@ -68,6 +96,8 @@ const server = http.createServer((req, res) => {
         if (req.headers["x-local-control"] !== conf.control) return send(res, 401, { ok: false, error: "refused" });
         const args = JSON.parse(body || "{}");
         if (req.url === "/_local/time") { now = Date.parse(args.now); return send(res, 200, { ok: true }); }
+        if (req.url === "/_local/fires") return send(res, 200, { ok: true, fires: fired });
+        if (req.url === "/_local/fire") { fireAnswer = args.answer; return send(res, 200, { ok: true }); }
         if (req.url === "/_local/tick") return send(res, 200, { ok: true, ...(await tick(args.schedule, store, clock, config)) });
         return send(res, 404, { ok: false, error: "no-such-route" });
       }
@@ -85,8 +115,10 @@ server.listen(0, "127.0.0.1", () => { console.log(String(server.address().port))
 
 
 class LocalRelay:
-    def __init__(self, table: dict, secrets: dict, now: str = "2026-12-31T02:00:00Z"):
-        self.table, self.secrets, self.now = table, secrets, now
+    def __init__(self, table: dict, secrets: dict, now: str = "2026-12-31T02:00:00Z",
+                 at_once: int | None = None, fire_limit: int | None = None, targets: dict | None = None):
+        self.table, self.secrets, self.now, self.targets = table, secrets, now, targets
+        self.limits = {"at_once": at_once, "fire_limit": fire_limit}
         self.url = None
         self._proc = None
         self._dir = None
@@ -100,7 +132,8 @@ class LocalRelay:
         script = Path(self._dir.name) / "local-relay.mjs"  # .mjs: an ES module whatever package.json says
         script.write_text(SERVER.replace("CORE_URL", CORE.as_uri()), encoding="utf-8")
         env = dict(os.environ, LOCAL_RELAY_CONFIG=json.dumps(
-            {"table": self.table, "secrets": self.secrets, "now": self.now, "control": self._control}))
+            {"table": self.table, "secrets": self.secrets, "now": self.now, "control": self._control,
+             "limits": self.limits, "targets": self.targets}))
         self._proc = subprocess.Popen([node, str(script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                       text=True, env=env, cwd=self._dir.name)
         line = self._proc.stdout.readline().strip()
@@ -152,3 +185,13 @@ class LocalRelay:
 
     def tick(self, schedule: str = "5m"):
         return self.request("POST", "/_local/tick", {"schedule": schedule}, headers={"x-local-control": self._control})
+
+    def fires(self) -> list:
+        """The fixed fields of every fire the alert sender made, oldest first."""
+        return self.request("POST", "/_local/fires", {}, headers={"x-local-control": self._control})[1]["fires"]
+
+    def set_fire(self, answer: str):
+        """"ok" (the default) or "fail": how the alert task answers the next fires."""
+        if answer not in ("ok", "fail"):
+            raise ValueError(f"answer is ok or fail, not {answer!r}")
+        return self.request("POST", "/_local/fire", {"answer": answer}, headers={"x-local-control": self._control})

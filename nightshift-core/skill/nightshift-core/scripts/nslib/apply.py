@@ -108,7 +108,7 @@ def change_hash(fields: dict, files: dict[str, str]) -> str:
         "pause": fields.get("pause"),
         "resume": fields.get("resume"),
     }
-    for key in ("end", "remove"):  # only when present, so the hashes of earlier changes stay as they were
+    for key in ("end", "remove", "schedules_on"):  # only when present, so earlier changes' hashes stay as they were
         if fields.get(key) is not None:
             data[key] = fields[key]
     return hashing.digest(_canon(data))
@@ -340,8 +340,54 @@ def _schedule_keys(rules: dict | None, project: bool) -> list[str]:
     if not rules:
         return []
     if project:
-        return [f"steward {rules.get(k)}" for k in ("steward", "daily_report", "weekly_review") if rules.get(k)]
+        return [f"steward {rules.get(k)}" for k in STEWARD_SCHEDULES if rules.get(k)]
     return sorted(_canon(t) for t in rules.get("triggers") or [] if t.get("kind") == "schedule")
+
+
+STEWARD_SCHEDULES = ("steward", "daily_report", "weekly_review")
+
+
+def schedules_switched_on(root: Path, fields: dict, files: dict) -> list[str]:
+    """The steward schedule keys a change switches on (decision D1 of core-follow-ups-2), worked out
+    by ``change propose`` from the change's own files.
+
+    Init switches on every key its nightshift.yaml sets, since the owner approved init's card. Any
+    other change switches on a key only when its nightshift.yaml sets it to a time the project's
+    nightshift.yaml doesn't have. A time already in the config is never switched on by itself. The
+    base check at apply makes sure nightshift.yaml is still the one this was worked out from.
+    """
+    if "nightshift.yaml" not in files:
+        return []
+    before = {} if is_init(fields) else (eff.read_yaml_if(root / "nightshift.yaml") or {})
+    after = records.parse_yaml(files["nightshift.yaml"]) or {}
+    return [k for k in STEWARD_SCHEDULES if after.get(k) and str(after[k]) != str(before.get(k) or "")]
+
+
+def switched_on(root) -> dict[str, str]:
+    """Steward schedule key -> the applied change that switched it on, as the config now stands.
+
+    Changes count in ledger order, and an init starts over. A change counts only when its file still
+    hashes to the hash its ledger event carries (``schedules_on`` is inside the hash), so a value
+    written into a change file by hand never switches a schedule on. A /factory remove doesn't clear the keys:
+    its schedules stay listed, switched off, as with any remove (``removed``). A rolled-back change
+    counts for nothing. ``status rebuild`` and the steward's schedules check both read this.
+    """
+    on: dict[str, str] = {}
+    for ev in ledger.events(Path(root), kind="change"):
+        try:
+            fields, _, files, _ = eff.read_change(root, ev.get("change"))
+        except NotFound:
+            continue
+        if is_init(fields):
+            on = {}
+        if change_hash(fields, files) != ev.get("hash"):
+            continue
+        if fields.get("status") == "rolled-back":
+            continue
+        for k in fields.get("schedules_on") or []:
+            if k in STEWARD_SCHEDULES:
+                on[k] = ev.get("change")
+    return on
 
 
 def plan_steps(root: Path, cid: str, fields: dict, files: dict) -> list[dict]:
@@ -491,6 +537,9 @@ def propose(ctx, factory: str | None, fields: dict, body: str, moves: dict | Non
                              "with path=<path under nightshift/>")
         if moves:
             data["moves"] = moves
+        # Worked out here, never taken from the request, and inside the hash: the owner's approval
+        # covers the schedules the change switches on, and an edit to the field breaks the hash.
+        data["schedules_on"] = schedules_switched_on(root, data, files)
     data["base"] = _base(root, files, factory)
     data["hash"] = change_hash(data, files)
     data.update({"diff": "(computed below)", "class": "loosen", "class_rule": "unlisted", "status": "proposed",
@@ -1091,6 +1140,15 @@ def apply(ctx, cid: str, did: str | None = None) -> dict:
             now = _tree_hash(root / rel) if rel.endswith("/") else _file_hash(root / rel)
             if now != want:
                 raise Refused(f"{rel} changed since this change was proposed; propose it again")
+        # Like the class, schedules_on isn't trusted from the file: a change applied without a card has
+        # no approval holding its hash. Worked out again from the files and the nightshift.yaml the base
+        # check just confirmed, it must match, so an honest change always does.
+        plain = not (end_blocks(fields) or fields.get("pause") or fields.get("resume"))
+        want = schedules_switched_on(root, fields, files) if plain else None
+        have = fields.get("schedules_on")
+        if (list(have or []) != want) if plain else have is not None:
+            raise Refused(f"change {cid} says it switches on {have or 'no'} schedule(s), but its files switch on "
+                          f"{want or 'none'}; propose it again")
         _validator_ok(root, cid, fields, files)
         from . import classify
         cls = classify.classify(root, cid)

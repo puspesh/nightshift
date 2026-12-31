@@ -1,4 +1,4 @@
-"""Approval rules (AR-n): rule check and rule suspend (docs/cli.md, "rule"; docs/formats.md, "Approval rules").
+"""Approval rules (AR-n): rule check, rule suspend and rule revoke (docs/cli.md, "rule"; docs/formats.md, "Approval rules").
 
 A rule lets the orchestrator approve a class of similar plans approved on a card without a card each
 time. ``rule check`` evaluates, for one plan request, every condition in the rule's ``when``, its
@@ -568,11 +568,42 @@ def suspend(ctx, rule_id: str, reason: str, source: str) -> dict:
 
 
 # --------------------------------------------------------------------------
+# rule revoke
+
+REVOKE_SOURCES = ("card", "message")
+
+
+def revoke(ctx, rule_id: str, reason: str, source: str) -> dict:
+    """The owner's own word to revoke applies at once, as a tightening: ``status: revoked`` and a ``rule``
+    event citing the owner's card or message. A revoked rule comes back only through a new change."""
+    from . import ledger
+    _need_orchestrator(ctx, "rule revoke")
+    if not reason or not str(reason).strip():
+        raise UsageError("rule revoke needs --reason")
+    src = ledger.parse_source(source)
+    if src["kind"] not in REVOKE_SOURCES:
+        raise Refused(f"a revoke is the owner's own word: cite their card or message, not {src['kind']}:")
+    rule, body, path = read_rule(ctx.root, rule_id)
+    evs = [e for e in ledger.events(ctx.root, kind="rule") if e.get("rule") == rule_id]
+    if rule.get("status") == "revoked" or (evs and evs[-1].get("action") == "revoked"):
+        raise Refused(f"{rule_id} is already revoked; it comes back only through a new change the owner approves")
+    fields = dict(rule, status="revoked", written_at=records.now_iso(ctx))
+    text = records.join_front_matter(fields, body)
+    tmp = path.with_name(f".{path.name}.{_secrets.token_hex(4)}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+    eid, _ = ledger.append(ctx, "rule", factory=None, source=src, hash=hashing.digest(text),
+                           fields={"rule": rule_id, "action": "revoked", "reason": str(reason).strip(),
+                                   "short": f"{rule_id} revoked"})
+    return {"rule": rule_id, "status": "revoked", "event": eid}
+
+
+# --------------------------------------------------------------------------
 # CLI
 
 def cli(argv, ctx) -> dict:
     if not argv:
-        raise UsageError("rule needs a subcommand: check, suspend")
+        raise UsageError("rule needs a subcommand: check, suspend, revoke")
     sub, rest = argv[0], argv[1:]
     if sub == "check":
         p = records._parser("rule check")
@@ -587,4 +618,11 @@ def cli(argv, ctx) -> dict:
         p.add_argument("--source", required=True)
         a = records._parse(p, rest)
         return suspend(ctx, a.rule, a.reason, a.source)
+    if sub == "revoke":
+        p = records._parser("rule revoke")
+        p.add_argument("--rule", required=True)
+        p.add_argument("--reason", required=True)
+        p.add_argument("--source", required=True)
+        a = records._parse(p, rest)
+        return revoke(ctx, a.rule, a.reason, a.source)
     raise UsageError(f"unknown subcommand: rule {sub}")

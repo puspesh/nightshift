@@ -359,7 +359,7 @@ def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list
         return {"approval_needed": [], "approval": None}
 
     for ev in reversed(ledger.events(root, kind="approval", factory=factory)):
-        if ev.get("for") == "plan" and ev.get("approved_by") == "owner":
+        if ev.get("for") == "plan" and (ev.get("approved_by") == "owner" or _rule_in_force(root, ev)):
             got = _by_name(ev.get("hashes"))
             if all(got.get(k) == h for k, h in now.items()):
                 return {"approval_needed": reasons, "approval": ev.get("id")}
@@ -367,6 +367,31 @@ def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list
                   f"matches the hashes of its frozen files; nothing created")
     err.result = {"approval_needed": reasons, "hashes": [{"effect": k, "hash": h} for k, h in now.items()]}
     raise err
+
+
+def _rule_in_force(root: Path, approval: dict) -> bool:
+    """An approval under a rule (``approved_by: AR-n``) counts when that rule was active at the approval's
+    time: added or changed before it, with no ``suspended`` or ``revoked`` event before it, and the
+    approval not past the rule's ``expires``."""
+    from datetime import date
+    from . import ledger
+    from .rules import RULE_ID, rule_path
+    by = str(approval.get("approved_by") or "")
+    if not RULE_ID.match(by):
+        return False
+    try:
+        at = records.parse_time(approval["written_at"])
+        expires = date.fromisoformat(str(records.read(rule_path(root, by))[0].get("expires")))
+    except Exception:
+        return False  # fails closed: an unreadable time, rule or expiry approves nothing
+    state = None
+    for ev in ledger.events(root, kind="rule"):
+        if ev.get("rule") != by:
+            continue
+        if ev.get("id") == approval.get("id") or records.parse_time(ev["written_at"]) > at:
+            break
+        state = ev.get("action")
+    return state in ("added", "changed") and at.date() <= expires
 
 
 # --------------------------------------------------------------------------

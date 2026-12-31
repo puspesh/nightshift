@@ -1,0 +1,23 @@
+# Beads: a task store with a local database (docs/adapters.md, "A store with a local database", "The `beads` adapter").
+adapter: beads
+role: task_store
+version: "0.1"
+summary: One Beads database per factory on the lead's own disk, saved to factories/<name>/task-store/ as write-once journal entries and generations.
+operations: [create, update, close, label, link, list, get]
+capabilities:
+  lives_in: project_files
+  needs_private_repo: false
+  sync: none
+  records_actor: true
+  single_writer_check: true
+  reached_via: cli
+setup:
+  - id: task-store-beads-installed
+    text: "Add the pinned Beads to the cloud environment's setup script: `npm install -g @beads/bd@1.5.1`. The adapter refuses any other version, and its tests fail without it."
+    done_check: "`bd version` in a new session prints bd version 1.5.1."
+limits:
+  - "Pinned to Beads 1.5.1 (bd); adapter.py's BD_VERSION and this file name the same version."
+  - "Only the factory's lead writes, one write at a time (a local lock); the orchestrator writes only under a raised lead number, restored in a new epoch."
+  - "Every write names the base it read (the task's version from get); a task changed since then is refused, so a write is never done twice."
+  - "With confirm second_session a write waits up to 2 minutes for the orchestrator or the steward to read its generation back; with none it returns saved, not confirmed (confirmed false)."
+  - "A closed file reaches other containers a few seconds after it is closed; a write confirmed by a second session is past that window, a write under wait_15s narrows it."

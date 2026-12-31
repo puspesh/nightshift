@@ -21,7 +21,8 @@ The core checks (docs/cli.md, "steward and index"):
 - ``records``: every record file against its template (``record check``).
 - ``checkpoints``: checkpoints at or over 4 KB.
 - ``schedules``: ``status/schedules.json`` against applied changes and the
-  config. The schedules the platform really holds are compared by the
+  config, through the same list ``status rebuild`` builds (report schedules
+  only once an applied change switched them on). The schedules the platform really holds are compared by the
   steward itself and handed in with ``steward run --from``.
 - ``task-actors``: task changes by anyone but the label's lead, from the
   task store's own history when its adapter records the actor, else by

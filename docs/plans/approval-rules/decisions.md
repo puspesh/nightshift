@@ -23,3 +23,15 @@
 - decided_at: 2026-12-30T17:45:00Z
 - supersedes: none
 - source: none
+
+## D3: what PR 150's review rounds settled about rules
+
+- size: minor
+- status: settled
+- options: leave these to the code; record them here, where the owner approves them with the plan
+- choice: record them here. They are built in T2 (PR 150, merged as 83e3d4d3) and were checked by the reviewer over three rounds.
+- why: each closes a way a plan could pass `rule check` that the plan didn't foresee. 1) A review's hash is `ns.py hash --tree` of the whole frozen `v<N>/` folder, so design.md, work-plan.md and decisions.md are all covered. 2) The plan's lead is the role that wrote the request, and it must be a lead of that factory in status/agents.json. 3) `rule` events are written only by `change apply` and `rule suspend` (and the orchestrator's revoke), and `ledger append` refuses them. 4) A change can be cited by only one rule event, so one approval can't add a rule twice or lift a suspension. 5) decisions.md is read strictly: anything but `D<n>:` blocks of `key: value` lines fails (core-follow-ups-4 T5 closes the last two gaps). 6) The policy-path globs are narrowed to the files that hold policy (`factories/*/factory.yaml`), so a factory's ordinary files don't count as policy. 7) docs/formats.md states the limit of `trusted_input`: it relies on the lead's own run records, so the fresh reviewer is the backstop.
+- decided_by: dev-lead
+- decided_at: 2026-12-31T03:00:00Z
+- supersedes: none
+- source: none

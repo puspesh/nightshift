@@ -528,3 +528,126 @@ def test_an_approval_is_looked_up_only_in_its_factorys_repos(project, monkeypatc
     _, flags, _ = only(project, "approvals")
     assert [c[2] for c in calls(project) if c[0] == "pr-state"] == ["acme/site"]
     assert [(f["what"].split(" cites ")[-1], f["factory"]) for f in flags] == [("a merge the code host doesn't show", "web")]
+
+
+# --------------------------------------------------------------------------
+# The one summary request and summary_done (release-fixes T2, acceptance check 2)
+# --------------------------------------------------------------------------
+
+BACKLOG = {"n": 0}
+
+
+def backlog_check(ctx_, ns, since):
+    """A made-up check with BACKLOG["n"] separate findings, each a group of its own."""
+    flags = [steward._flag("backlog", f"made-up finding {i}", f"item {i}", "dev") for i in range(BACKLOG["n"])]
+    return {"result": "flag" if flags else "pass", "detail": f"{len(flags)} finding(s)"}, flags, {}
+
+
+@pytest.fixture
+def backlog(project, monkeypatch):
+    code_host(project, [])
+    monkeypatch.setattr(steward, "CHECKS", ("backlog",))
+    monkeypatch.setitem(steward.RUNNERS, "backlog", backlog_check)
+    monkeypatch.setattr(steward, "work_proposals", lambda c: ([], []))
+    return project
+
+
+def request_files(root) -> dict:
+    d = root / "requests"
+    return {p.name: p.read_bytes() for p in sorted(d.glob("*.md"))} if d.is_dir() else {}
+
+
+def summaries(root) -> list:
+    return [records.read(root / "requests" / n)[0] for n in request_files(root)
+            if records.read(root / "requests" / n)[0].get("topic") == steward.SUMMARY_TOPIC]
+
+
+def dry(root, now):
+    try:
+        return steward.cli(["check"], ctx(root, now=now))
+    except CheckFailed as exc:
+        return exc.result
+
+
+RUNS = ("2026-12-30T10:00:00Z", "2026-12-31T10:00:00Z", "2027-01-01T10:00:00Z", "2027-01-02T10:00:00Z")
+
+
+def test_three_runs_over_the_cap_leave_one_summary_request_joined_by_the_next_two(backlog):
+    BACKLOG["n"] = 20  # each run files five; the rest wait in the one summary
+    first = steward.cli(["run"], ctx(backlog, now=RUNS[0]))
+    [summary] = summaries(backlog)
+    assert first["requests"] == 6 and first["summary"] == summary["id"] and first["summary_done"] is None
+    assert "steward/latest.json" in summary["question"] and not any(c.isdigit() for c in summary["question"])
+    for k, now in enumerate(RUNS[1:3], start=2):
+        files = request_files(backlog)
+        check = dry(backlog, now)
+        assert check["summary"] == summary["id"] and check["summary_done"] is None
+        out = steward.cli(["run"], ctx(backlog, now=now))
+        assert out["summary"] == summary["id"] and out["requests"] == check["requests"] == 5  # no new summary
+        assert len([f for f in out["flags"] if f["request"] == summary["id"]]) == 20 - 5 * k
+        assert {n: b for n, b in request_files(backlog).items() if n in files} == files  # no file changed
+    assert [s["id"] for s in summaries(backlog)] == [summary["id"]]
+    latest = records.read_json(backlog / "steward" / "latest.json", {})
+    assert latest["summary_done"] is None and len(latest["flags"]) == 20  # the newest report lists every flag
+    # The fourth run files the last five: nothing is over the cap, so the report names the summary.
+    files = request_files(backlog)
+    out = steward.cli(["run"], ctx(backlog, now=RUNS[3]))
+    assert out["requests"] == 5 and out["summary"] is None and out["summary_done"] == summary["id"]
+    assert {n: b for n, b in request_files(backlog).items() if n in files} == files
+
+
+def test_once_nothing_is_over_the_cap_summary_done_names_it_and_nothing_is_filed(backlog):
+    BACKLOG["n"] = 8
+    steward.cli(["run"], ctx(backlog, now=RUNS[0]))
+    [summary] = summaries(backlog)
+    files = request_files(backlog)
+    BACKLOG["n"] = 3  # only findings that already have their requests
+    check = dry(backlog, RUNS[1])
+    assert check["summary_done"] == summary["id"] and check["requests"] == 0 and check["summary"] is None
+    out = steward.cli(["run"], ctx(backlog, now=RUNS[1]))
+    assert out["summary_done"] == summary["id"] and out["requests"] == 0
+    assert request_files(backlog) == files
+    fields, _ = records.read(backlog / out["report"])
+    assert fields["summary_done"] == summary["id"]
+    assert records.read_json(backlog / "steward" / "latest.json", {})["summary_done"] == summary["id"]
+
+
+def test_a_summary_done_request_still_open_on_the_next_run_is_flagged(backlog):
+    BACKLOG["n"] = 8
+    steward.cli(["run"], ctx(backlog, now=RUNS[0]))
+    [summary] = summaries(backlog)
+    BACKLOG["n"] = 0
+    steward.cli(["run"], ctx(backlog, now=RUNS[1]))
+    out = steward.cli(["run"], ctx(backlog, now=RUNS[2]))
+    stale = [f for f in out["flags"] if f["check"] == "summary"]
+    assert len(stale) == 1 and summary["id"] in stale[0]["evidence"]
+    assert any(f["check"] == "summary" for f in dry(backlog, RUNS[2])["flags"])  # the dry run sees it too
+
+
+def test_a_withdrawn_summary_is_not_flagged_and_a_new_backlog_files_a_new_one(backlog):
+    BACKLOG["n"] = 8
+    steward.cli(["run"], ctx(backlog, now=RUNS[0]))
+    [summary] = summaries(backlog)
+    BACKLOG["n"] = 0
+    steward.cli(["run"], ctx(backlog, now=RUNS[1]))
+    event(backlog, "withdrawn", factory=None, now="2026-12-31T11:00:00Z",
+          fields={"request": summary["id"], "reason": "summary done"})
+    out = steward.cli(["run"], ctx(backlog, now=RUNS[2]))
+    assert not [f for f in out["flags"] if f["check"] == "summary"] and out["summary_done"] is None
+    BACKLOG["n"] = 14  # the first five have open requests, nine more: five filed, four past the cap
+    out = steward.cli(["run"], ctx(backlog, now=RUNS[3]))
+    assert len(summaries(backlog)) == 2 and out["summary"] not in (None, summary["id"])
+
+
+def test_the_schema_template_and_docs_carry_summary_done():
+    core = Path(__file__).resolve().parents[2]
+    schema = json.loads((core / "schemas" / "records" / "steward-report.json").read_text())
+    assert "summary_done" in schema["properties"]
+    template = (core / "skill" / "nightshift-core" / "templates" / "records" / "steward-report.md").read_text()
+    assert "\nsummary_done: null" in template
+    orch = (core / "skill" / "nightshift-core" / "roles" / "orchestrator.md").read_text()
+    line = next(x for x in orch.splitlines() if x.startswith("- **The steward's summary request**"))
+    assert "`summary_done`" in line and "withdraw that request" in line and "--set reason=\"summary done\"" in line
+    for doc in ("docs/cli.md", "docs/config.md", "docs/formats.md", "skill/nightshift-core/roles/steward.md"):
+        text = (core / doc).read_text()
+        assert "summary_done" in text and "steward-more" in text, doc

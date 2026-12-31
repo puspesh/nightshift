@@ -35,6 +35,8 @@ TABLE = {
     "record": "nslib.records",
     "ledger": "nslib.ledger",
     "number": "nslib.numbers",
+    "lesson": "nslib.lessons",
+    "lessons": "nslib.lessons:lessons_cli",
     "status": "nslib.status",
     "status publish": "nslib.page",
     "agents": "nslib.status:agents_cli",

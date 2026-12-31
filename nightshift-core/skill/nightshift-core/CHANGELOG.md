@@ -58,6 +58,19 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 - `ns.py relay health` and `ns.py relay keys [--open]` read the relay with the role's route token, which is never printed or stored. When the orchestrator runs them, they fill the relay's line in status/tools.json. They never follow a redirect, so the token only ever goes to the relay's own address. The validator checks nightshift.yaml's `relay` block and every route a role is granted.
 - An end-to-end test from the release zip runs the relay locally. Its built-in checks see a site go down, stay down and recover, and a role reads the key through `ns.py relay keys`.
 
+### Learning every day: lessons and doc edits (plan learning v1)
+
+- A lesson is a new file in `lessons/inbox/`, written with `ns.py lesson add` by a lead, the orchestrator or the steward. It names its origin: an owner's correction, a rejected approval, a review finding, an incident or a decision. It also names its trust, and it is refused when the origin doesn't fit. Workers pass theirs to their lead. Lessons from outside text or another model are kept, but they never become an edit.
+- Before the daily report, the steward runs `lessons draft`. It checks that each lesson's origin exists, and it drops untrusted lessons, one-offs and duplicates. Then it drafts exact edits to docs that already exist, one place each, preferring to reword or merge a rule over adding one. It proposes retiring a rule unseen for 90 days, flags two rules that conflict, and counts sightings in `lessons/seen.json`, never in the docs. Each draft gets an L-number.
+- The daily report ends with up to 5 edits, each with its exact old and new text, and never cuts them. An edit unanswered for 7 days is dropped and listed in the weekly review. It comes back when its lesson is seen again, and a rejected edit comes back only with a new origin.
+- The owner types `accept L-n`, `reject L-n` or `L-n: <new wording>`, and the orchestrator records it with `lessons answer`, citing the owner's message. Then the doc's owner runs `lessons apply` on a reference doc in project files. It writes the edit only when the accepted text's hash matches and the old text is still there, copies the approved doc to the ledger as a `doc-applied` event, and moves its `verified_against`. On a mismatch it marks the edit for redraft and writes nothing.
+- An edit to a repo doc is a docs-only PR that the owner merges. An edit to principles.md or a policy doc goes on a card as a change. Ending a factory withdraws its pending edits. The role texts say who does each step.
+- An end-to-end test from the release zip covers:
+  - an edit accepted and applied, then a correction to it applied the same way;
+  - a rejected edit that writes nothing;
+  - a rule changed by hand, which is redrafted;
+  - the end of the factory withdrawing its pending edits.
+
 ## 0.2.0
 
 Stage 2 items finished since 0.1.0, packaged from one commit of the nightshift-core branch. Parts of later plans already merged are listed too; commands they don't build yet still exit 9.

@@ -325,6 +325,23 @@ def rule_repos(p: Project):
                             p.add("repos", where, f"{repo!r} isn't a repo in this factory's scope")
 
 
+def rule_task_store_home(p: Project):
+    """A task store's ``home`` is project_files or a repo in ``repos`` that isn't public:
+    a store in a repo publishes the tasks to anyone who can read it. Reported under ``repos``."""
+    store = (p.config.get("services") or {}).get("task_store")
+    home = store.get("home") if isinstance(store, dict) else None
+    if home in (None, "project_files") or not isinstance(home, str):
+        return
+    where = "nightshift.yaml"
+    if home not in (p.config.get("repos") or []):
+        p.add("repos", where, f"services.task_store.home {home!r} is neither project_files nor a repo in repos")
+        return
+    settings = (p.config.get("repo_settings") or {}).get(home)
+    if isinstance(settings, dict) and settings.get("visibility") == "public":
+        p.add("repos", where, f"services.task_store.home {home!r} is a public repo: the store would publish "
+                              "the tasks; use project_files")
+
+
 def _merges(role) -> bool:
     """Does this service role's interface have a merge operation (its schema's operations)?"""
     ops = ((_role_contract(role if isinstance(role, str) else "").get("properties") or {})
@@ -965,8 +982,8 @@ def rule_end(p: Project):
                               f"waits on {gone}:{link.get('task')}, and the end doesn't hand that task to {name}")
 
 
-RULES = [rule_schema, rule_names, rule_repos, rule_plan_home, rule_roles, rule_area_overlap, rule_calendars,
-         rule_relay, rule_provides, rule_primary,
+RULES = [rule_schema, rule_names, rule_repos, rule_task_store_home, rule_plan_home, rule_roles, rule_area_overlap,
+         rule_calendars, rule_relay, rule_provides, rule_primary,
          rule_principles, rule_models, rule_other_model, rule_actions, rule_registry,
          rule_schedules, rule_lock, rule_secrets, rule_end]
 RULE_IDS = ["schema", "names", "repos", "plan-home", "roles", "area-overlap", "provides", "primary", "principles", "models",

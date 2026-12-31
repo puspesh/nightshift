@@ -94,5 +94,311 @@
     "limits": {
       "$ref": "adapter.schema.json#/$defs/limits"
     }
+  },
+  "$defs": {
+    "generation": {
+      "description": "A generation's or journal entry's name: L<lead number>-E<epoch>-S<seq>-<nonce>. The epoch is the restore's time and a random part, new on every restore. Order: lead number, then epoch (by parent, never by clock), then seq.",
+      "type": "string",
+      "pattern": "^L[1-9][0-9]*-E[0-9]{8}T[0-9]{6}Z[a-z0-9]{4}-S[1-9][0-9]*-[a-z0-9]{8}$"
+    },
+    "line": {
+      "description": "One (lead number, epoch) line: L<lead number>-E<epoch>.",
+      "type": "string",
+      "pattern": "^L[1-9][0-9]*-E[0-9]{8}T[0-9]{6}Z[a-z0-9]{4}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "generation_manifest": {
+      "title": "A generation's manifest.json",
+      "description": "Written last in task-store/gen/<generation>/, after every other file of the generation is closed (docs/adapters.md, \"A store with a local database\"). A manifest that fails its own hash is not there yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "generation",
+        "lead_number",
+        "epoch",
+        "seq",
+        "parent",
+        "covers",
+        "replayed",
+        "head",
+        "files",
+        "written_at",
+        "hash"
+      ],
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/generation"
+        },
+        "lead_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "epoch": {
+          "type": "string",
+          "pattern": "^[0-9]{8}T[0-9]{6}Z[a-z0-9]{4}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parent": {
+          "description": "The generation this one was saved from (for the first save after a restore, the restored one); null only for a store's first generation.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/generation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "covers": {
+          "description": "The highest seq of this generation's own line whose journal entries it holds.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "replayed": {
+          "description": "For a generation saved right after a restore: the parent's line and the highest seq of it the restore replayed. Entries it names are covered and never listed as conflicts later. Null otherwise.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "line",
+                "seq"
+              ],
+              "properties": {
+                "line": {
+                  "$ref": "#/$defs/line"
+                },
+                "seq": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        },
+        "head": {
+          "description": "The database's head after this save; restore checks the restored database against it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "files": {
+          "description": "Every other file of the generation (the packed backup and tasks.jsonl), with its size and sha256.",
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "size",
+              "sha256"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]*$"
+              },
+              "size": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              }
+            }
+          }
+        },
+        "written_at": {
+          "$ref": "#/$defs/time"
+        },
+        "hash": {
+          "description": "sha256 of this manifest without its hash field, so a manifest read half-written fails it.",
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "journal_entry": {
+      "title": "A journal entry, task-store/journal/<generation name>.json",
+      "description": "Written, closed and read back before the database is written, with everything replay needs to give the same result. Applied only if the task is still at its base.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entry",
+        "lead_number",
+        "epoch",
+        "seq",
+        "operation",
+        "task",
+        "actor",
+        "at",
+        "base",
+        "fields"
+      ],
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/generation"
+        },
+        "lead_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "epoch": {
+          "type": "string",
+          "pattern": "^[0-9]{8}T[0-9]{6}Z[a-z0-9]{4}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "operation": {
+          "enum": [
+            "create",
+            "update",
+            "close",
+            "label",
+            "link"
+          ]
+        },
+        "task": {
+          "description": "The task id; for a create, chosen before the write from the plan's task id, so a replay makes the same id.",
+          "type": "string",
+          "minLength": 1
+        },
+        "actor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "base": {
+          "description": "The version of the task the caller read before deciding to write: the generation and seq of its last change. Null only for a create, which is recognised by its fixed id.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "generation",
+                "seq"
+              ],
+              "properties": {
+                "generation": {
+                  "$ref": "#/$defs/generation"
+                },
+                "seq": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          ]
+        },
+        "fields": {
+          "description": "The operation's input (docs/adapters.md, task_store operations).",
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "operation": {
+                "const": "create"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "base": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "base": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "confirm_file": {
+      "title": "A confirm file, task-store/confirm/<generation>-<role>.json",
+      "description": "Written once by the confirming session (the orchestrator or the steward, never the writing lead) after it read the generation back from its own container and checked the manifest's hashes and the files'. With confirm: second_session a write counts as done only once an ok one exists.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "generation",
+        "role",
+        "at",
+        "result"
+      ],
+      "properties": {
+        "generation": {
+          "$ref": "#/$defs/generation"
+        },
+        "role": {
+          "enum": [
+            "orchestrator",
+            "steward"
+          ]
+        },
+        "at": {
+          "$ref": "#/$defs/time"
+        },
+        "result": {
+          "enum": [
+            "ok",
+            "bad"
+          ]
+        },
+        "problems": {
+          "description": "For bad: what failed (a missing file, a hash that doesn't match). A bad generation is a conflict, never dropped.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "result": {
+                "const": "bad"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "problems"
+            ],
+            "properties": {
+              "problems": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    }
   }
 }

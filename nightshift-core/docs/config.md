@@ -30,7 +30,7 @@ The **effective definition** of a factory is its pinned type with factory.yaml c
 | `factories` | yes | The project's factory names. |
 | `repos` | no | Short names of the project's own repos. |
 | `repo_settings` | no | Per repo in `repos`: `address` (its address in the code host's own form, such as owner/name) and `visibility` (`public` or `private`), both required. Every factory that works in the repo reads them. On a `public` repo nothing watches PRs (a merge waiting on the owner is an R-numbered to-do the lead checks with `code pr-state`), and everything pushed is visible to anyone. |
-| `services` | no | The adapter behind each service role: `host`, `code_host`, `uptime`, `task_store`, `other_model`. A string is the adapter name, `null` is "not chosen yet", an object adds options such as `home` (the repo that holds a git-backed task store). Keys are roles, never providers. |
+| `services` | no | The adapter behind each service role: `host`, `code_host`, `uptime`, `task_store`, `other_model`. A string is the adapter name, `null` is "not chosen yet", an object adds the adapter's options, such as the task store's `home` and `confirm` (below). Keys are roles, never providers. |
 | `commit_author` | when a code host is used | Name and the code host's noreply address. Never a private email. Agent commits add `Nightshift-Run` and `Nightshift-Role` trailers. |
 | `request_expiry` | no | How long a request or card to the owner stays open. Default `7d`. |
 | `stage_wait_limits` | no | Per stage (`in`, `triage`, `queue`, `plan`, `build`, `review`, `waiting_on_owner`): how long work may wait before it shows as stuck. Defaults 5m, 5m, 2h, 4h, 4h, 2h, 4h. A factory may set its own. |
@@ -51,6 +51,19 @@ relay:
 `routes` holds `health`, `keys` and `uptime` always, and may add the reserved host routes `status`, `deploys`, `logs`, `rollback` and `promote` (S15), which answer "not built" until then. The validator refuses a block without one of the three, with a route the relay doesn't have, or with a url that isn't one https address; and every route a `via: relay` tool lists, or a `tool:route` grant names, must be in `routes`. A reserved route counts as present, with a note that it isn't built.
 
 **Route tokens.** Each route's token is the secret `${RELAY_<ROUTE>_TOKEN}`: `${RELAY_HEALTH_TOKEN}`, `${RELAY_KEYS_TOKEN}`, `${RELAY_UPTIME_TOKEN}`. The relay's route table (`schemas/config/relay-routes.schema.json`) names it by that name, its value lives only in the relay platform's secret store, and a role granted the route has the same name set in its environment, where `ns.py relay` reads it (docs/cli.md, "relay"). Neither file holds a value.
+
+### The task store's options
+
+```yaml
+services:
+  task_store:
+    adapter: <name>        # an adapter with a local database (docs/adapters.md, "A store with a local database")
+    home: project_files    # the default: one store per factory, in factories/<name>/task-store/
+    confirm: second_session  # the default; or wait_15s
+```
+
+- `home` is `project_files` (the default) or the name of a repo in `repos`, which keeps the store in that repo instead. The validator refuses a repo home that isn't in `repos`, or whose `repo_settings` visibility is `public`, since the store would publish the tasks.
+- `confirm` is when a write counts as done: `second_session` (the default, the owner's choice), once the orchestrator or the steward has read its save back from another container, else "saved, not confirmed" after 2 minutes; or `wait_15s`, after a 15-second wait that narrows the few seconds a closed file takes to reach other containers but doesn't close them. docs/adapters.md describes both once, with their cost.
 
 ## Factory type (type.yaml)
 

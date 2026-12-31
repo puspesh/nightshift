@@ -90,8 +90,16 @@
                 "$ref": "common.schema.json#/$defs/name"
               },
               "home": {
-                "description": "For a task store kept in git: the repo (from repos) that holds it.",
+                "description": "For a task store with a local database: project_files (the default; one store per factory in factories/<name>/task-store/) or the name of a repo in repos that keeps it instead, never a public one (docs/config.md, \"The task store's options\").",
                 "$ref": "common.schema.json#/$defs/name"
+              },
+              "confirm": {
+                "description": "For a task store with a local database: when a write counts as done. second_session (the default): once the orchestrator or the steward has read its save back; wait_15s: after a 15-second wait.",
+                "enum": [
+                  "second_session",
+                  "wait_15s"
+                ],
+                "default": "second_session"
               }
             }
           }

@@ -2,7 +2,7 @@
 
 A lesson is never a rule. The steward drafts doc edits from lessons
 (``lessons draft``, below), and only the owner's accept changes a doc
-(``lessons answer`` and ``lessons apply``, which come with learning T5).
+(``lessons answer`` and ``lessons apply``, learning T5, at the end).
 
 Writers: a lead (for its own factory), the orchestrator or the steward.
 Workers send theirs to their lead in a report and subagents return theirs to
@@ -11,12 +11,13 @@ their parent, so ``lesson add`` refuses workers, reviewers and every other kind.
 
 from __future__ import annotations
 
+import os
 import re
+import secrets as _secrets
+from datetime import timedelta
 from pathlib import Path
 
-from datetime import timedelta
-
-from . import NotEnabled, NotFound, Refused, UsageError, hashing, ids, records
+from . import NotFound, Refused, UsageError, hashing, ids, ledger, records
 
 WRITER_KINDS = ("lead", "orchestrator", "steward")
 
@@ -124,15 +125,33 @@ def cli(argv, ctx) -> dict:
 
 
 def lessons_cli(argv, ctx) -> dict:
-    """``lessons draft [--factory NAME]``; ``answer`` and ``apply`` come with learning T5."""
+    """``lessons draft [--factory NAME]``, ``lessons answer L-n accept|reject|reword --source MSG [--text F]``,
+    ``lessons apply L-n``."""
     sub = argv[0] if argv else ""
     if sub == "draft":
         p = records._parser("lessons draft")
         p.add_argument("--factory")
         a = records._parse(p, argv[1:])
         return draft(ctx, a.factory)
-    if sub in ("answer", "apply"):
-        raise NotEnabled(f"lessons {sub} isn't built yet (learning T5)")
+    if sub == "answer":
+        p = records._parser("lessons answer")
+        p.add_argument("number")
+        p.add_argument("answer")
+        p.add_argument("--source", required=True)
+        p.add_argument("--text", dest="text_path")
+        a = records._parse(p, argv[1:])
+        text = None
+        if a.text_path is not None:
+            try:
+                text = Path(a.text_path).read_text(encoding="utf-8")
+            except OSError as exc:
+                raise UsageError(f"--text {a.text_path}: {exc}") from None
+        return answer(ctx, a.number, a.answer, a.source, text)
+    if sub == "apply":
+        p = records._parser("lessons apply")
+        p.add_argument("number")
+        a = records._parse(p, argv[1:])
+        return apply(ctx, a.number)
     raise UsageError("lessons needs a subcommand: draft, answer, apply")
 
 
@@ -296,7 +315,8 @@ def draft(ctx, factory=None) -> dict:
         if not (root / "factories" / factory).is_dir():
             raise NotFound(f"no factory {factory}")
     edits = _edits(root)
-    drafted_from = {o for e in edits for o in e.get("origins") or []}
+    # An edit marked for redraft (lessons apply found its old text gone) frees its lessons to be drafted again.
+    drafted_from = {o for e in edits if not e.get("redraft") for o in e.get("origins") or []}
     # Places an open reword, merge or retire already holds (an add only names where it goes after).
     open_places = {(e.get("doc"), e.get("place")) for e in edits if e.get("state") == "open" and e.get("action") != "add"}
     rejected = {o for e in edits if e.get("state") == "rejected" for o in e.get("origins") or []}
@@ -454,3 +474,245 @@ def draft(ctx, factory=None) -> dict:
     if seen or (root / SEEN).is_file():  # nothing seen yet writes nothing
         records.write_json_if_changed(root / SEEN, {"role": ctx.role, "places": [seen[k] for k in sorted(seen)]}, ctx)
     return {"drafted": drafted, "dropped": dropped, "flags": flags}
+
+
+# --------------------------------------------------------------------------
+# lessons answer and lessons apply (learning T5)
+# --------------------------------------------------------------------------
+#
+# Only the owner's typed answer to an L-number shown in a posted daily report changes a doc edit,
+# and only an accept or a rewording whose exact text was hashed in that answer is ever written.
+# The ``doc-edit`` ledger event is the authority; the edit's ``state`` (and ``new`` for a reword,
+# ``redraft`` after a mismatch) only mirror it. A reference doc is written by ``lessons apply`` and
+# only inside the limits of ``_writable``; principles, policy and repo docs never are.
+
+L_RE = re.compile(r"^L-[1-9][0-9]*$")
+ANSWERS = {"accept": "accepted", "reject": "rejected", "reword": "reworded"}
+NEXT = {"reference": "lessons apply by the doc's owner", "repo": "a docs-only PR the lead opens, merged by the owner",
+        "principles": "change propose citing the accept event, applied only once the owner approves the card",
+        "policy": "change propose citing the accept event, applied only once the owner approves the card"}
+NEVER_WRITTEN = ("principles.md", "POLICY.md")
+
+
+def _mirror(path: Path, changes: dict) -> None:
+    """Set mirror fields of a doc edit, leaving every other field as it is; written beside it and renamed."""
+    fields, body = records.read(path)
+    fields.update(changes)
+    tmp = path.with_name(f".{path.name}.{_secrets.token_hex(4)}.tmp")
+    tmp.write_text(records.join_front_matter(fields, body), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _write_text(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.{_secrets.token_hex(4)}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def edit_by_number(root, number) -> tuple[Path, dict]:
+    """(path, fields) of the doc edit an L-number was given to. Exit 2 for a bad number, 4 if never given."""
+    from . import numbers
+    if not isinstance(number, str) or not L_RE.match(number):
+        raise UsageError(f"{number!r} isn't an L-number")
+    given, _, _ = numbers.scan(root)
+    entry = given.get(number)
+    if entry is None:
+        raise NotFound(f"{number} was never given")
+    path = numbers.doc_edit_path(root, str(entry["for"]))
+    if path is None:
+        raise NotFound(f"{number} names doc edit {entry['for']}, which isn't under lessons/<yyyy-mm>/")
+    return path, records.read(path)[0]
+
+
+def answers_for(root, number) -> list:
+    """The ``doc-edit`` ledger events for an L-number, oldest first."""
+    return [e for e in ledger.events(root, kind="doc-edit") if e.get("number") == number]
+
+
+def _reworded(edit: dict, text: str) -> str:
+    """The owner's wording as the exact line to write: a rule keeps its lead and id when the owner left them out."""
+    text = text.strip()
+    if not text:
+        raise UsageError("a reword needs the owner's wording in --text")
+    m = RULE_RE.match(str(edit.get("new") or edit.get("old") or ""))
+    if m and not RULE_RE.match(text):
+        return f"{m['lead']}{m['id']} {text}"
+    return text
+
+
+def answer(ctx, number, how, source, text=None) -> dict:
+    """``lessons answer``: write the owner's answer as one ``doc-edit`` event and mirror it in the edit."""
+    from . import report
+    records.need_role(ctx)
+    if records.role_kind(ctx.root, ctx.role) != "orchestrator":
+        raise Refused("only the orchestrator records the owner's answer to a doc edit")
+    if how not in ANSWERS:
+        raise UsageError(f"the answer is accept, reject or reword, not {how!r}")
+    msg = str(source or "")
+    msg = msg[len("message:"):] if msg.startswith("message:") else msg
+    if not re.match(_ref_patterns()["correction"], msg):
+        raise UsageError(f"--source is the owner's own chat message id, not {source!r}")
+    if how == "reword" and text is None:
+        raise UsageError("reword needs --text with the owner's wording")
+    if how != "reword" and text is not None:
+        raise UsageError("--text goes only with reword")
+    path, edit = edit_by_number(ctx.root, number)
+    if not report.was_shown(ctx.root, number):
+        raise Refused(f"{number} hasn't been shown in a posted daily report, so the owner can't have answered it")
+    if edit.get("state") != "open" or answers_for(ctx.root, number):
+        raise Refused(f"{number} isn't open (state {edit.get('state')}): it was answered, dropped or withdrawn")
+    if how == "reword" and edit.get("action") == "retire":
+        raise UsageError(f"{number} retires a rule: accept or reject it")
+    new = _reworded(edit, text) if how == "reword" else edit.get("new")
+    action = ANSWERS[how]
+    fields = {"number": number, "action": action, "old_hash": hashing.digest(edit.get("old") or ""),
+              "new_hash": hashing.digest(new or "")}
+    eid, _ = ledger.append(ctx, "doc-edit", factory=edit.get("factory"), source={"kind": "message", "id": msg},
+                           hash=hashing.digest(f"{number}\n{action}\n{new or ''}"), fields=fields, body=new or "")
+    mirror = {"state": "rejected" if action == "rejected" else "accepted"}
+    if action == "reworded":
+        mirror["new"] = new
+    _mirror(path, mirror)
+    out = {"number": number, "event": eid, "state": mirror["state"], "doc": edit.get("doc"),
+           "doc_kind": edit.get("doc_kind")}
+    if action != "rejected":
+        out["next"] = NEXT.get(edit.get("doc_kind"), "nothing: unknown doc kind")
+    return out
+
+
+def _index_lists(root: Path, doc: str, factory) -> bool:
+    """Whether context/INDEX.md lists the doc, in its factory's section (Project for a project doc), as reference."""
+    index = root / "context" / "INDEX.md"
+    if not index.is_file():
+        return False
+    want = f"## Factory {factory}" if factory else "## Project"
+    section = None
+    for line in index.read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            section = line.strip()
+            continue
+        if section != want or not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 4 and cells[1] == f"`{doc}`" and cells[3] == "reference":
+            return True
+    return False
+
+
+def _writable(root: Path, edit: dict) -> Path:
+    """The one file ``lessons apply`` may write for this edit, or exit 3 naming why not.
+
+    Only the doc the edit names, a context doc of kind reference in project files that context/INDEX.md
+    lists in its factory's section; never principles.md, POLICY.md or a policy doc (``change propose``),
+    a repo doc, a path outside project files, with ``..`` or through a link, or anything under
+    ledger/, agents/ or factories/*/tasks/.
+    """
+    doc = edit.get("doc")
+    factory = edit.get("factory")
+    if not isinstance(doc, str) or not doc:
+        raise Refused("the doc edit names no doc")
+    if doc.startswith("repo:"):
+        raise Refused(f"{doc} is a repo doc: the lead opens a docs-only PR with the accepted text")
+    parts = Path(doc).parts
+    if Path(doc).is_absolute() or ".." in parts or "\\" in doc:
+        raise Refused(f"{doc} isn't a path inside project files")
+    if Path(doc).name in NEVER_WRITTEN or edit.get("doc_kind") in ("principles", "policy"):
+        raise Refused(f"{doc} is a {edit.get('doc_kind')} doc: it goes through change propose, citing the accept")
+    if edit.get("doc_kind") != "reference":
+        raise Refused(f"{doc} is a {edit.get('doc_kind')} doc, not a reference doc")
+    if parts[0] in ("ledger", "agents") or (parts[0] == "factories" and len(parts) > 2 and parts[2] == "tasks"):
+        raise Refused(f"{doc} is under {'/'.join(parts[:3] if parts[0] == 'factories' else parts[:1])}/: "
+                      "lessons apply never writes there")
+    in_context = (parts[0] == "context" and factory is None) or (
+        parts[0] == "factories" and len(parts) > 3 and parts[1] == factory and parts[2] == "context")
+    if not in_context:
+        raise Refused(f"{doc} isn't a context doc of {'the project' if factory is None else factory}")
+    p, base = root, root.resolve()
+    for part in parts:
+        p = p / part
+        if p.is_symlink():
+            raise Refused(f"{doc} goes through a link ({p.relative_to(root).as_posix()})")
+    if not p.is_file():
+        raise NotFound(f"no doc {doc}")
+    if base not in p.resolve().parents:
+        raise Refused(f"{doc} isn't inside project files")
+    if (records.read(p)[0] or {}).get("kind") == "policy":
+        raise Refused(f"{doc} is a policy doc: it goes through change propose, citing the accept")
+    if not _index_lists(root, doc, factory):
+        raise Refused(f"context/INDEX.md doesn't list {doc} as a reference doc of "
+                      f"{'the project' if factory is None else factory}")
+    return p
+
+
+def _changed(text: str, edit: dict) -> str | None:
+    """The doc with the edit made, or None when its old text (or its place, for an add) doesn't match once."""
+    action, old, new = edit.get("action"), edit.get("old"), edit.get("new")
+    lines = text.split("\n")
+    if action in ("reword", "merge"):
+        hits = [i for i, l in enumerate(lines) if l == old]
+        if len(hits) != 1 or not new:
+            return None
+        lines[hits[0]:hits[0] + 1] = str(new).split("\n")
+        return "\n".join(lines)
+    if action == "retire":
+        hits = [i for i, l in enumerate(lines) if l == old]
+        if len(hits) != 1:
+            return None
+        del lines[hits[0]]
+        return "\n".join(lines)
+    if action == "add":
+        place = str(edit.get("place") or "")
+        if HEADING_RE.match(place):
+            hits = [i for i, l in enumerate(lines) if l.strip() == place]
+            if len(hits) != 1:
+                return None
+            end = hits[0] + 1
+            while end < len(lines) and not HEADING_RE.match(lines[end]):
+                end += 1
+            while end > hits[0] + 1 and not lines[end - 1].strip():
+                end -= 1
+            at = end
+        else:
+            hits = [i for i, l in enumerate(lines) if (m := RULE_RE.match(l)) and m["id"] == place]
+            if len(hits) != 1:
+                return None
+            at = hits[0] + 1
+        lines[at:at] = str(new).split("\n")
+        return "\n".join(lines)
+    return None
+
+
+def apply(ctx, number) -> dict:
+    """``lessons apply L-n``: write an accepted edit to its reference doc, by the doc's owner."""
+    records.need_role(ctx)
+    root = Path(ctx.root)
+    path, edit = edit_by_number(root, number)
+    answers = answers_for(root, number)
+    last = answers[-1] if answers else None
+    if last is None or last.get("action") not in ("accepted", "reworded"):
+        raise Refused(f"{number} has no accept from the owner"
+                      + (f" (its answer is {last.get('action')})" if last else f" (state {edit.get('state')})"))
+    if edit.get("state") != "accepted":
+        raise Refused(f"{number} is {edit.get('state')}, not accepted")
+    target = edit.get("new") or ""
+    if hashing.digest(target) != last.get("new_hash"):
+        raise Refused(f"{number}'s text isn't the text the owner accepted: its hash differs from the accept's new_hash")
+    doc_path = _writable(root, edit)
+    fields, _ = records.read(doc_path)
+    if fields.get("owner") != ctx.role:
+        raise Refused(f"only {fields.get('owner') or 'the doc owner'} applies an edit to {edit['doc']}")
+    text = doc_path.read_text(encoding="utf-8")
+    changed = _changed(text, edit)
+    if changed is None:
+        _mirror(path, {"redraft": True})
+        raise Refused(f"{edit['doc']} no longer holds the old text of {number} exactly once: "
+                      "the edit is marked for the steward to redraft")
+    front, body = records.split_front_matter(changed)
+    front["verified_against"] = ctx.now.strftime("%Y-%m-%d")
+    new_doc = records.join_front_matter(front, body)
+    _write_text(doc_path, new_doc)
+    eid, _ = ledger.append(ctx, "doc-applied", factory=edit.get("factory"), source=f"file:{edit['doc']}",
+                           hash=hashing.digest(new_doc), fields={"number": number, "edit": edit["id"]},
+                           body=new_doc)
+    _mirror(path, {"state": "applied"})
+    return {"number": number, "doc": edit["doc"], "event": eid}

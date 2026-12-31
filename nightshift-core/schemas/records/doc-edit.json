@@ -163,9 +163,10 @@
         "accepted",
         "rejected",
         "dropped",
-        "applied"
+        "applied",
+        "withdrawn"
       ],
-      "description": "open until answered; accepted (or reworded, which stores the owner's text in new) or rejected by the owner's typed answer; dropped after 7 days unanswered (it comes back when its lesson is seen again); applied once the doc changed. A rejected edit comes back only with a new origin."
+      "description": "open until answered; accepted (or reworded, which stores the owner's text in new) or rejected by the owner's typed answer; dropped after 7 days unanswered (it comes back when its lesson is seen again); applied once the doc changed. A rejected edit comes back only with a new origin. withdrawn: its factory ended before it was applied (a ledger withdrawn event citing the end change)."
     },
     "first_shown": {
       "anyOf": [
@@ -177,6 +178,10 @@
         }
       ],
       "description": "When a posted daily report first showed it; null until then. The 7 days run from here."
+    },
+    "redraft": {
+      "type": "boolean",
+      "description": "Set by lessons apply when the doc no longer holds the edit's old text (or its place, for an add) exactly once: a mirror, like state. lessons draft then drafts the edit's lessons again."
     }
   },
   "required": [

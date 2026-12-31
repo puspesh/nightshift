@@ -45,6 +45,7 @@ TABLE = {
     "config classify": "nslib.classify",
     "secrets": "nslib.secrets",
     "tasks": "adapter:task_store",
+    "calendar": "nslib.calendar",
     "code": "adapter:code_host",
     "init": "nslib.apply",
     "type": "nslib.apply",

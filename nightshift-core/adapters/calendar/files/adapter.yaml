@@ -1,0 +1,15 @@
+# Calendar files: the core's calendar. One record file per entry in project files.
+adapter: files
+role: calendar
+version: "0.1"
+summary: One record file per entry under factories/<factory>/calendars/<calendar folder>/<yyyy-mm>/, written only by the calendar's lead.
+operations: [list, get, add, update, cancel]
+capabilities:
+  lives_in: project_files
+  shared: false
+  timezones: true
+  reached_via: files
+setup: []
+limits:
+  - "Project files keep no history and the last write wins, so each calendar has one writer: the lead of the area whose scope holds it (calendar plan, D3). ns.py calendar checks that before calling this adapter."
+  - "An entry stays in the month folder of the start it was added with. An update that moves start into another month is refused: cancel the entry and add a new one, so nothing is deleted."

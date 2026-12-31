@@ -1,0 +1,18 @@
+# Builtin uptime: the relay checks each target itself on its timer (relay/checks.js), so no outside service or webhook is needed.
+adapter: builtin
+role: uptime
+version: "0.1"
+summary: The relay requests each builtin monitor's target every 5 minutes; two failed checks in a row open a key with the relay's own incident id, and two passes close it.
+operations: [list_checks, check_state]
+capabilities:
+  incident_id: true
+  recovered_event: true
+  retries_on_error: true
+  notifies_owner: false
+  reached_via: relay
+  checks_by: relay
+setup: []
+limits:
+  - "A slow answer (past the monitor's timeout_ms), another status than expect_status, or no answer is a failed check; one failure is checked again on the next tick before a key opens, which is what retries_on_error means here."
+  - "The checks run from the relay alone, so a relay that is down can't report anything: notifies_owner is false, and the owner needs an outside watcher that checks the sites and the relay's health URL (setup raises that to-do)."
+  - "list_checks and check_state read the relay's uptime route (?monitor=NAME for one), with the uptime route's own token."

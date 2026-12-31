@@ -260,7 +260,9 @@ test("each route needs its own route token", async () => {
   assert.equal(health.body.version, core.VERSION);
   assert.equal(health.body.store, "ok");
   assert.deepEqual(health.body.keys, { open: 0, closed: 0 });
-  assert.deepEqual((await r.get("uptime", SECRETS.UPTIME_TOKEN)).body, { ok: true, checks: [] });
+  assert.deepEqual((await r.get("uptime", SECRETS.UPTIME_TOKEN)).body, { ok: true, checks: [
+    { monitor: "example-site-home", by: "service", state: "unknown", since: null, checked_at: null, key: null },
+  ] });
   await watcher(r, down());
   await r.post("example-host", { deploy: "dpl-5", state: "success", environment: "production" }, SECRETS.HOST_SECRET);
   const keys = await r.get("keys", SECRETS.KEYS_TOKEN);

@@ -4,7 +4,7 @@
 
 The interface has to fit both targets named for that choice: Cloudflare Workers with a Durable Object, and a Vercel function. It assumes nothing else about either.
 
-## The five things a shim provides
+## The six things a shim provides
 
 1. **Requests in and out.** Turn the platform's request into the core's request object, `{ method, path, headers, body }`. `headers` uses lowercased names; `body` is the raw text or null. `path` keeps its query string. Call `handle(request, store, clock, config)`, then send its `{ status, body }` back with `body` as JSON. Nothing else is added to the answer.
 2. **A store** with three operations on one key:
@@ -15,7 +15,8 @@ The interface has to fit both targets named for that choice: Cloudflare Workers 
    The store must give read-after-write on that key and survive cold starts. The core keeps its whole state under one key (`STATE_KEY`). It writes only through `cas` and reads again when `cas` fails, so two repeats that arrive close together can't both pass as the first. A store that can't give compare-and-set with read-after-write can't host the relay, and the platform plan checks this before anything is deployed. The core never calls `put`; a shim may use it to reset the store.
 3. **The clock**: a function that returns milliseconds since the epoch. The core never reads the time any other way.
 4. **A timer.** It calls `tick("5m", store, clock, config)` every 5 minutes, which closes keys open 24 hours and drops keys closed more than 7 days ago. It also calls `tick("weekly", store, clock, config)` once a week, which stores the test alert marked `test: true`.
-5. **Secrets** from the platform's secret store. `config` is `{ table, secret }`. `table` is the route table it was deployed with (`schemas/config/relay-routes.schema.json`). `secret(name)` returns the value of `${NAME}`. Values live only in the platform's secret store, never in the table, the repo or a log.
+5. **Secrets** from the platform's secret store. `config` is `{ table, secret, probe }`. `table` is the route table it was deployed with (`schemas/config/relay-routes.schema.json`). `secret(name)` returns the value of `${NAME}`. Values live only in the platform's secret store, never in the table, the repo or a log.
+6. **A probe** for the builtin uptime checks (relay/checks.js): `config.probe(url, timeout_ms)` requests the address and resolves to `{ status, ms }`, the answer's status and how long it took, or rejects on a timeout or no answer. It reads no body and is the core's only outside request; `tick("5m")` calls it for each builtin monitor before it reads the store.
 
 ## What a shim must not do
 

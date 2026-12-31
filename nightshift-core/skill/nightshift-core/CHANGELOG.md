@@ -4,6 +4,10 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+## 0.2.0
+
+Stage 2 items finished since 0.1.0, packaged from one commit of the nightshift-core branch. Parts of later plans already merged are listed too; commands they don't build yet still exit 9.
+
 ### Calendars (plan calendar v1)
 
 - A new service role, `calendar`, for any kind of calendar (content, releases, reviews), with five operations: `list`, `get`, `add`, `update` and `cancel`. An entry has a title, a start and an optional end (a date, or a timestamp with its offset), a status (`planned`, `confirmed`, `done` or `cancelled`), the tasks, intake items or requests it belongs to, notes, and who changed it last. Nothing is ever deleted: cancelling sets the status and keeps the entry. A manifest says where the calendar lives, whether people outside the project see it (`shared`), whether it keeps time offsets as given, and how it is reached. Formats in docs/adapters.md, "calendar", `schemas/adapters/calendar.schema.json` and `schemas/records/calendar-entry.json`.
@@ -74,7 +78,7 @@ Gaps found when 0.1.0 was first switched on in a project, each fixed where the r
 - The validator refuses `approved_by: card` outside project files or outside `factories/{factory}/plans/`.
 - The approval gate (decision D2): `tasks from-plan` takes a card plan only from its frozen `v<N>/work-plan.md`, through any task store adapter. When the plan needs approval (the factory isn't automatic, the plan goes beyond the factory's envelope, or a request asks for it) it refuses the plan until an owner's approval event matches the frozen files' hashes; a plan that may start without approval needs none.
 
-## 0.1.0 (release candidate)
+## 0.1.0
 
 The core, built by hand before nightshift builds the rest of itself.
 

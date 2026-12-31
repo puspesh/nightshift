@@ -221,7 +221,7 @@ def test_docs_describe_the_contract():
     assert "| Control page data | `status/page.json` | the orchestrator (`status rebuild`) | `page.json` |" in formats
     assert "## Control page data" in formats
     cli = (ROOT / "docs" / "cli.md").read_text()
-    assert "`status rebuild [--only waiting,agents,schedules,tools,page]`" in cli
+    assert "`status rebuild [--only waiting,agents,schedules,tools,flow,releases,page]`" in cli
     part = cli[cli.index("- `page.json` (control page"):]
     part = part[:part.index("\n")]
     for words in ("written last", "never a state that depends on the clock", "`readable: false`",

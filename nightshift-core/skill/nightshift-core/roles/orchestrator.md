@@ -65,7 +65,7 @@ Each time you wake, do these steps in order. Skip a step whose input hasn't chan
    4. new work from the owner or a schedule ("Routing" below);
    5. finished runs ("Finished runs and links" below).
 6. **Records.** For each item you finished, write its intake file or its ledger event as the sections below say, before you message anyone about it, so the files always lead.
-7. **Status.** Run `status rebuild`. It rewrites only the status files whose content changed. A finding (exit 1) is something to fix or to put to the owner, never to ignore.
+7. **Status.** Run `status rebuild`. It rewrites only the status files whose content changed, including `flow.json` (work stages) and `releases.json` (which gives new releases their P-numbers), before `page.json`. A finding (exit 1) is something to fix or to put to the owner, never to ignore.
 8. **Checkpoint.** After each item you finished, merge what is new into your checkpoint with `record write checkpoint --lead-number N` (N is your own number in `status/agents.json`), and set `last_event` to the last ledger event it covers.
 
 Deadlines don't need a sweep: you set a reminder for each one you own (a request's `deadline` or `expires_at`, a lead's 2-minute take), and every wake also compares the open requests with the clock, in case a reminder didn't come.

@@ -169,7 +169,7 @@ def test_trust_is_stamped_and_an_untrusted_origin_cant_be_trusted(run, root):
 
 
 def test_lessons_subcommands_wait_for_their_tasks(run):
-    for sub in ("draft", "answer", "apply"):
+    for sub in ("answer", "apply"):  # lessons draft came with learning T3
         assert run("steward", "lessons", sub)[0] == 9
 
 

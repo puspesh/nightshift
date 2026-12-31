@@ -82,8 +82,8 @@ def a_day(p: Project) -> dict:
                   {"id": "example/v1/T2", "stage": "build", "stage_since": "2026-12-30T09:30:00Z",
                    "blocked": True, "waits_on": [q_number]}]}))
 
-    # releases.json and flow.json stand in for the S2 generators, which this package doesn't run in a
-    # rebuild yet: one release, and a flow file cut off mid-write, so it can't be read.
+    # releases.json and flow.json stand in for the S2 generators, which the rebuild below leaves out
+    # (--only): one release, and a flow file cut off mid-write, so it can't be read.
     release = json.loads((SAMPLE / SAMPLE_DAY / "nightshift" / "status" / "releases.json").read_text())["releases"][0]
     release = {**release, "number": "P-1", "factory": "dev", "short": "Signup copy", "title": "Signup copy",
                "done_at": "2026-12-30T11:00:00Z"}
@@ -92,7 +92,7 @@ def a_day(p: Project) -> dict:
     (p.root / UNREADABLE).write_text('{"skill": "0.1.0", "written_at": "2026-12-3')
 
     p.clock = 2 * 3600 - 1  # the rebuild runs at REBUILD_AT (each run ticks the clock once)
-    p.ok("orchestrator", "status", "rebuild")
+    p.ok("orchestrator", "status", "rebuild", "--only", "waiting,agents,schedules,tools,page")
     return {"question": q_number, "merge": m_number, "freeze": freeze}
 
 

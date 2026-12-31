@@ -44,7 +44,7 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
-from . import CheckFailed, NotEnabled, NotFound, Refused, UsageError, hashing, ids, ledger, records
+from . import CheckFailed, NotEnabled, NotFound, NsError, Refused, UsageError, hashing, ids, ledger, records
 from . import effective as eff
 
 PROJECT = None  # the factory value of a project-level change
@@ -466,6 +466,10 @@ def propose(ctx, factory: str | None, fields: dict, body: str, moves: dict | Non
         raise UsageError("a change needs command: the command text as typed")
     if factory is not None:
         records.check_name(factory, "factory", records.FACTORY_RE)
+    if factory is None and _INIT.match(command):
+        waiting = waiting_init(root)
+        if waiting:
+            raise Refused(f"init change {waiting} is still waiting: apply or reject it before proposing another")
     files = eff.files_from_body(body)
     _check_paths(files, factory)
     cid = ids.new_id(ctx.role, now=ctx.now)
@@ -574,12 +578,30 @@ def _load(root: Path, cid: str):
 # /factory init
 
 
+def waiting_init(root) -> str | None:
+    """The id of an init change that was proposed and not applied (nor rejected, expired or rolled back)."""
+    root = Path(root)
+    started = {e.get("change") for e in ledger.events(root, kind="change")}
+    for p in sorted((root / "changes").glob("*.md")) if (root / "changes").is_dir() else []:
+        try:
+            fields, _ = records.read(p)
+        except NsError:
+            continue
+        if is_init(fields) and fields.get("id") not in started and \
+                fields.get("status") not in ("rolled-back", "rejected", "expired"):
+            return fields.get("id")
+    return None
+
+
 def init(ctx, fields: dict, body: str) -> dict:
     """Create nightshift/ with its folders and empty status files, and propose the init change."""
     root = Path(ctx.root)
     again = root.exists()
     if again and removed(root) is None:
         raise Refused(f"{root.name}/ already exists: nightshift is set up here")
+    waiting = waiting_init(root) if again else None
+    if waiting:
+        raise Refused(f"init change {waiting} is still waiting: apply or reject it before proposing another")
     files = eff.files_from_body(body)
     if "nightshift.yaml" not in files:
         raise UsageError("init needs nightshift.yaml in the body, as a fenced block with path=nightshift.yaml")
@@ -785,10 +807,11 @@ def remove_block(ctx, factories: list[str], docs_to=None) -> dict:
     from . import setup_todos
     root = Path(ctx.root)
     sched = records.read_json(root / "status" / "schedules.json", {}) or {}
-    todos = []
+    todos, seen = [], set()
     for scope in [None, *factories]:
         for t in setup_todos.todos(ctx, scope)["todos"]:
-            if t.get("request") or t.get("done"):
+            if (t.get("request") or t.get("done")) and t["topic"] not in seen:
+                seen.add(t["topic"])  # a step two factories share (an adapter's) is undone once
                 todos.append({"topic": t["topic"], "undo": f"Undo outside what this setup step did: {t['text']}"})
     steward = [a["role"] for a in records.load_agents(root) if a.get("role") == "steward"]
     return {"ends": [end_block(ctx, f, docs_to) for f in factories],
@@ -892,11 +915,21 @@ def end_step(ctx, do: str, cid: str, fields: dict, files: dict, step: dict):
     name, end = _block_for(fields, do)
     f = end["factory"] if end else None
     if name == "tasks":
-        # A task marked close isn't written: the task store has one writer, the factory's lead, who is
-        # ending. Its file is archived with the folder (the core's files store keeps tasks there).
+        # A task marked close is closed through the task store's close operation, whatever the store:
+        # its lead is ending, so the store lets the orchestrator close what this change marks close.
+        # Once the folder is archived, a later step has run and the closes are done.
+        store = None
+        archived = not (Path(ctx.root) / "factories" / f).is_dir()
         for t in end["tasks"]:
             if t["to"] != "close":
                 _hand_task(ctx, cid, f, t)
+                continue
+            if archived:
+                continue
+            store = store or _task_store(ctx, f)
+            if store is not None:
+                store.cli(["close", t["task"], "--factory", f, "--end-change", cid,
+                           "--reason", f"factory {f} ended (change {cid})"], ctx)
     elif name == "requests":
         closed = {e.get("request") for e in ledger.events(root) if e.get("kind") in CLOSED_REQUEST}
         for r in end["requests"]:

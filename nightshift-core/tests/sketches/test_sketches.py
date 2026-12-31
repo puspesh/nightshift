@@ -1,6 +1,7 @@
 """T16: the genericity check, as far as it can be run.
 
-types/_sketches/content.yaml and website.yaml are laid out as one made-up
+The real content type (types/content/, with a made-up factory file) and the
+website sketch (types/_sketches/website.yaml) are laid out as one made-up
 project next to the real development type, and the core runs on it: the
 validator, POLICY.md, setup to-dos, the task store, the effect steps, status
 and the steward. Each test walks one of the scenarios docs/genericity-check.md
@@ -63,11 +64,24 @@ def test_sketches_bring_their_own_effect_types():
         assert own and not own & core, "a new kind of work needs no change to the core registry"
 
 
-def test_content_sketch_has_no_repo_and_no_code_host():
+def test_content_type_has_no_repo_and_no_code_host():
     t = S.sketch("content")["type"]
     assert "code_host" not in t["services"]["required"] + t["services"]["optional"]
     assert t["plan_home"]["where"] == "project_files"
-    assert all("connector" in tool or tool.get("role") == "task_store" for tool in t["tools"].values())
+    # The real type reaches its calendar through the calendar service role, which the sketch didn't have.
+    assert all("connector" in tool or tool.get("role") in ("task_store", "calendar") for tool in t["tools"].values())
+
+
+def test_the_content_sketch_is_gone_and_the_website_sketch_stays():
+    assert not (S.SKETCHES / "content.yaml").exists()
+    assert (S.SKETCHES / "website.yaml").exists()
+
+
+def test_the_content_factory_is_the_real_type(project):
+    pinned = project / "factories" / "content" / "type"
+    assert sorted(p.relative_to(pinned) for p in pinned.rglob("*") if p.is_file()) == \
+        sorted(p.relative_to(S.CONTENT_TYPE) for p in S.CONTENT_TYPE.rglob("*") if p.is_file())
+    assert S.sketch("content")["principles"] == ["C1", "C2", "C3", "C4", "C5"]
 
 
 def test_three_factories_validate_together(project):

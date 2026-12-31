@@ -71,4 +71,4 @@ def test_a_test_key_closed_by_test_validates():
 
 def test_shim_md_names_the_probe():
     text = (RELAY / "SHIM.md").read_text()
-    assert "config.probe(url, timeout_ms)" in text and "six things" in text
+    assert "config.probe(url, timeout_ms)" in text and "seven things" in text

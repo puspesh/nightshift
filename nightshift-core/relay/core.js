@@ -14,7 +14,9 @@
 // clock:    () -> milliseconds since the epoch
 // config:   { table: the route table (schemas/config/relay-routes.schema.json),
 //             secret(name) -> the value of ${NAME} from the platform's secret store,
-//             probe(url, timeoutMs) -> { status, ms }, the builtin checks' one outside request }
+//             probe(url, timeoutMs) -> { status, ms }, the builtin checks' one outside request,
+//             fire(fields) -> { ok }, starts the alert task with fixed fields (the alert sender),
+//             limits: { at_once, fire_limit }, its own fires allowed in any 10 minutes }
 //
 // An ES module, so both kinds of runtime load it as it is. Its one import is relay/checks.js,
 // the builtin uptime checks, which sit beside it and are deployed with it.
@@ -37,6 +39,8 @@ const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const TIME = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$/;
 const SECRET_REF = /^\$\{([A-Z][A-Z0-9_]{2,63})\}$/;
 const CAS_TRIES = 8;
+const FIRE_WINDOW_MS = 10 * 60 * 1000;
+const FIRED = ["opened", "still-down", "test"]; // what an uptime event fires the alert task for
 
 function emptyState() {
   return { seq: 0, keys: [], events: [], checks: {} };
@@ -129,6 +133,7 @@ function uptimeEvent(state, fields, sender, row, nowMs) {
     const key = {
       id, monitor: fields.monitor, factory: row.factory, severity: row.severity, incident: fields.incident,
       opened_at: now, closed_at: now, closed_by: "test", last_still_down_at: null, events: [], test: true,
+      fires: [],
     };
     state.keys.push(key);
     store(state, key, { id: nextId(state, nowMs), kind: fields.state, ...base, outage: id });
@@ -153,11 +158,90 @@ function uptimeEvent(state, fields, sender, row, nowMs) {
   const key = {
     id, monitor: fields.monitor, factory: row.factory, severity: row.severity, incident: fields.incident,
     opened_at: iso(nowMs), closed_at: null, closed_by: null, last_still_down_at: null, events: [],
-    test: fields.test,
+    test: fields.test, fires: [],
   };
   state.keys.push(key);
   store(state, key, { id: nextId(state, nowMs), kind: "down", ...base, outage: id });
   return "opened";
+}
+
+// The alert sender. Each new key and each still-down repeat (and the weekly test alert) fires the
+// alert task once, through config.fire, with fixed fields only. The relay counts its own fires in
+// the last 10 minutes against limits.at_once (triage.at_once, 1 when unset) and limits.fire_limit
+// (the platform's limit for the task, none when unset). Over either, the fire is refused: it is
+// recorded on the key, the key stays open, and the next still-down repeat tries again.
+// planFire only decides and records; the call itself runs after the state is written (sendFires).
+function firesInWindow(state, nowMs) {
+  let n = 0;
+  for (const k of state.keys) {
+    for (const f of k.fires || []) {
+      if (f.result !== "refused" && nowMs - Date.parse(f.at) < FIRE_WINDOW_MS) n += 1;
+    }
+  }
+  return n;
+}
+
+function fireLimit(config) {
+  const limits = config.limits || {};
+  const atOnce = Number.isInteger(limits.at_once) && limits.at_once >= 1 ? limits.at_once : 1;
+  const task = Number.isInteger(limits.fire_limit) && limits.fire_limit >= 1 ? limits.fire_limit : null;
+  return task !== null && task < atOnce ? { max: task, reason: "fire_limit" } : { max: atOnce, reason: "at_once" };
+}
+
+function planFire(state, key, nowMs, config) {
+  if (typeof config.fire !== "function") return null;
+  const event = state.events[state.events.length - 1];
+  const at = iso(nowMs);
+  key.fires = key.fires || [];
+  const { max, reason } = fireLimit(config);
+  if (firesInWindow(state, nowMs) >= max) {
+    const refused = { event: event.id, at, result: "refused", reason };
+    key.fires.push(refused);
+    return { ...refused, fields: null };
+  }
+  key.fires.push({ event: event.id, at, result: "sent", reason: null });
+  const fields = {
+    key: key.id, event: event.id, kind: event.kind, factory: key.factory, monitor: key.monitor,
+    severity: key.severity, incident: key.incident, since: event.since,
+    repeat: state.events.filter((e) => e.outage === key.id && e.kind === "still-down").length,
+    test: key.test === true, fired_at: at,
+  };
+  return { event: event.id, at, result: "sent", reason: null, fields };
+}
+
+// An uptime event, then its fire. Returns { result, fire } (fire null when nothing fires).
+function uptimeAndFire(state, fields, sender, row, nowMs, config) {
+  const result = uptimeEvent(state, fields, sender, row, nowMs);
+  if (!FIRED.includes(result)) return { result, fire: null };
+  const event = state.events[state.events.length - 1];
+  const key = state.keys.find((k) => k.id === event.outage);
+  return { result, fire: planFire(state, key, nowMs, config) };
+}
+
+// Call the alert task for each planned fire, then mark a call that failed on its key.
+async function sendFires(store, fires, config) {
+  const failed = [];
+  for (const f of fires) {
+    if (!f || f.result !== "sent") continue;
+    let ok = false;
+    try {
+      const answer = await config.fire(f.fields);
+      ok = !(answer && answer.ok === false);
+    } catch (e) {
+      ok = false; // no answer counts as a failed call; the next still-down repeat tries again
+    }
+    if (!ok) failed.push(f.event);
+  }
+  if (failed.length) {
+    await commit(store, (state) => {
+      const next = JSON.parse(JSON.stringify(state));
+      for (const k of next.keys) {
+        for (const f of k.fires || []) if (failed.includes(f.event) && f.result === "sent") f.result = "failed";
+      }
+      return { result: null, state: next };
+    });
+  }
+  return failed;
 }
 
 function deployEvent(state, fields, sender, row, nowMs) {
@@ -223,10 +307,13 @@ function inbound(request, state, nowMs, config, name) {
     if (factories.length !== 1) return reply(422, { ok: false, error: "no-single-factory" });
     row = rows[0];
   }
-  const result = sender.kind === "uptime"
-    ? uptimeEvent(state, fields, sender.name, row, nowMs)
-    : deployEvent(state, fields, sender.name, row, nowMs);
-  return reply(200, { ok: true, result });
+  if (sender.kind !== "uptime") return reply(200, { ok: true, result: deployEvent(state, fields, sender.name, row, nowMs) });
+  const { result, fire } = uptimeAndFire(state, fields, sender.name, row, nowMs, config);
+  const response = fire && fire.result === "refused"
+    ? reply(429, { ok: false, error: "fire-refused", result, kept: true })
+    : reply(200, { ok: true, result });
+  response.fires = fire ? [fire] : [];
+  return response;
 }
 
 function agentRoute(request, state, nowMs, config, route) {
@@ -290,7 +377,9 @@ function step(request, state, nowMs, config) {
   } else {
     response = reply(404, { ok: false, error: "no-such-route" });
   }
-  return { response, state: next };
+  const fires = response.fires || [];
+  delete response.fires;
+  return { response, state: next, fires };
 }
 
 // Read the state, run fn on it, and write it back only if no other request wrote in between.
@@ -308,11 +397,20 @@ async function commit(store, fn) {
 async function handle(request, store, clock, config) {
   const nowMs = clock();
   const out = await commit(store, (state) => {
-    const { response, state: next } = step(request, state, nowMs, config);
-    // A refused or bad request stores nothing, not even the expiry it ran.
-    return { result: response, state: response.status === 200 ? next : state };
+    const { response, state: next, fires } = step(request, state, nowMs, config);
+    // A refused or bad request stores nothing, not even the expiry it ran; an alert whose fire was
+    // refused is kept, so its key stays open for the next repeat.
+    const keep = response.status === 200 || fires.length > 0;
+    return { result: { response, fires: keep ? fires : [] }, state: keep ? next : state };
   });
-  return out || reply(503, { ok: false, error: "busy" });
+  if (!out) return reply(503, { ok: false, error: "busy" });
+  // The call runs after the state is written, so a slow alert task never holds a write. A failed call
+  // is an error answer to the outside caller, which may send again; the key and the event are kept.
+  const failed = await sendFires(store, out.fires, config);
+  if (failed.length && out.response.status === 200) {
+    return reply(502, { ok: false, error: "fire-failed", result: out.response.body.result, kept: true });
+  }
+  return out.response;
 }
 
 // The timer: "5m" runs the builtin checks, closes keys past 24 hours and drops old ones; "weekly"
@@ -326,21 +424,27 @@ async function tick(schedule, store, clock, config) {
     const next = JSON.parse(JSON.stringify(state));
     expire(next, nowMs);
     const rows = new Map(((config.table || {}).monitors || []).map((row) => [row.monitor, row]));
+    const fires = [];
     for (const fields of applyResults(next, results)) {
-      uptimeEvent(next, fields, "builtin", rows.get(fields.monitor), nowMs);
+      fires.push(uptimeAndFire(next, fields, "builtin", rows.get(fields.monitor), nowMs, config).fire);
     }
     if (schedule === "weekly") {
       const seen = new Set();
       for (const row of ((config.table || {}).monitors || [])) {
         if (seen.has(row.factory)) continue;
         seen.add(row.factory);
-        uptimeEvent(next, { monitor: "relay-test", state: "down", incident: null, since: iso(nowMs), test: true },
-          "builtin", { factory: row.factory, severity: "low" }, nowMs);
+        fires.push(uptimeAndFire(next, { monitor: "relay-test", state: "down", incident: null, since: iso(nowMs), test: true },
+          "builtin", { factory: row.factory, severity: "low" }, nowMs, config).fire);
       }
     }
-    return { result: { changed: JSON.stringify(next) !== JSON.stringify(state) }, state: next };
+    return { result: { changed: JSON.stringify(next) !== JSON.stringify(state), fires: fires.filter(Boolean) }, state: next };
   });
-  return out || { changed: false, error: "busy" };
+  if (!out) return { changed: false, error: "busy" };
+  // Builtin checks have no outside caller to answer: a refused or failed fire is only recorded on the key.
+  if (typeof config.fire !== "function") return { changed: out.changed };
+  const failed = await sendFires(store, out.fires, config);
+  return { changed: out.changed, fired: out.fires.filter((f) => f.result === "sent" && !failed.includes(f.event)).length,
+    refused: out.fires.filter((f) => f.result === "refused").length, failed: failed.length };
 }
 
-export { VERSION, STATE_KEY, step, handle, tick, uptimeEvent, sameSecret, emptyState };
+export { VERSION, STATE_KEY, step, handle, tick, uptimeEvent, sameSecret, emptyState, FIRE_WINDOW_MS };

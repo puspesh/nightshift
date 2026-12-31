@@ -50,6 +50,7 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Run record | `factories/<name>/runs/<yyyy-mm>/<run-id>.md` | the run's lead | `run-record.json` |
 | Task file | `factories/<name>/tasks/<id>.md` (task files adapter only) | the factory's lead | `task.json` |
 | Calendar entry | `factories/<factory>/calendars/<calendar folder>/<yyyy-mm>/<id>.md` (files calendar adapter only; `<yyyy-mm>` is the month of `start`). The calendar folder is the calendar's name lowercased, with each run of characters other than a-z and 0-9 turned into one hyphen and hyphens trimmed from both ends ("Content calendar" becomes `content-calendar`); two names in one factory that give the same folder are refused | the lead of the area whose scope holds the calendar | `calendar-entry.json` |
+| Relay event, relay key | the relay's own store, not in `nightshift/` (below, "Relay events and keys") | the relay | `relay-event.json` |
 | Checkpoint | `agents/<role>/state.md` | the agent that holds the role | `checkpoint.json` |
 | Role file | `type/roles/<role>.md` in a factory type; generic roles in the core skill | the type's author | `role.json` |
 | Brief | none: the opening message to an agent | the lead, or the orchestrator for a new lead | `brief.json` |
@@ -245,6 +246,13 @@ Each `steward run` looks for work in three places: TODO and FIXME lines in the f
 ### Cleanups
 
 The `cleanups` check lists branches and draft PRs older than 14 days with no open task naming them, in each factory's repos (the code host's `list_branches` and `list_drafts`; without them, a flag). It sends one `ask-orchestrator` request per run listing them all. The orchestrator raises one owner to-do with the list and, for each, the command to delete it by hand: one to-do, so the list doesn't use up the day's asks. The owner deletes; no agent and no command deletes a branch or draft (decision D1 of the steward-full plan). Run records and the ledger are never moved or deleted.
+
+## Relay events and keys
+
+What the relay stores (S13), in its own store rather than in `nightshift/`; agents read them through its `keys` and `uptime` routes (docs/adapters.md, "relay"). Fields: `schemas/records/relay-event.json`. Every value is an id, an enum, a time or a boolean: anything else a sender posts is dropped before it is stored.
+
+- **Relay event.** `id`, `kind` (`down`, `still-down`, `up` or `deploy`), `received_at`, `test` (true for the weekly test alert), `sender` (from the route table, `builtin` for the relay's own checks), `factory` and `severity` (from the route table's row, never from the event), and `outage` (the id of the key it belongs to). An uptime event adds `monitor`, `incident` (the service's id, the relay's own for a builtin check, or null) and `since`. A deploy adds `deploy` (the deployment id), `state` (`success`, `failure` or `error`) and `environment` (`production`, the only one kept).
+- **Relay key** (`$defs/key` in the same schema). One per outage, or per deploy: `id` (the monitor plus the incident id, else plus the down-since time; a deploy's id), `monitor`, `factory`, `severity`, `incident`, `opened_at`, `closed_at` and `closed_by` (`up` or `timeout` after 24 hours, both null while open), `last_still_down_at` (the one repeat kept every 5 minutes), `events` (the event ids, oldest first) and `test`.
 
 ## Files carried by a change
 

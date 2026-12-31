@@ -99,7 +99,33 @@ Outside checks of a live target. Stage 2.
 
 Alerts and recovered events come in through the relay as fixed fields (ids, enums, times), never free text.
 
-Capabilities: `incident_id` (alerts carry an id used as the incident key), `recovered_event`, `retries_on_error`, `notifies_owner` (its own notice to the owner, so no path depends only on agents), `reached_via`.
+Capabilities: `incident_id` (alerts carry an id used as the incident key), `recovered_event`, `retries_on_error`, `notifies_owner` (its own notice to the owner, so no path depends only on agents), `reached_via`, and `checks_by` (`relay` when the relay runs the checks itself, `service` when an outside service posts its events). An outside service's adapter also holds `inbound.js`, which maps the service's webhook body to the fixed fields (`monitor`, `state` up or down, `incident`, `since`, `test`) and drops everything else.
+
+**The `builtin` adapter** (`adapters/uptime/builtin/`) is the first. Its checks run inside the relay: on its timer the relay requests each monitor's `target` from the route table, and an answer slower than `timeout_ms` or other than `expect_status` is a failure. Two failures in a row open a key with the relay's own incident id, and two passes in a row close it, through the same key logic as an inbound alert, so an outside adapter can replace it with no change to the rest. `list_checks` and `check_state` read through the relay's `uptime` route. Its manifest says `incident_id: true`, `recovered_event: true`, `notifies_owner: false`, `reached_via: relay` and `checks_by: relay`. Because a relay that is down can't say so, `notifies_owner: false` means the owner needs an outside watcher that checks the sites and the relay's `health` URL and notices the owner directly; setup raises a to-do for it, naming the need, not a service.
+
+## relay
+
+The one small, always-on place that receives outside events, keeps one key per outage, and holds the write tokens agents never hold. Stage 2 (S13). It names no platform: whoever deploys it later deploys a copy of `relay/` from a tag of the repo into the owner's own platform account, through a shim that turns the platform's requests, store, clock, timer and secrets into the core's (relay/SHIM.md). The route table it is deployed with is `schemas/config/relay-routes.schema.json`; the events and keys it stores are `schemas/records/relay-event.json` (docs/formats.md, "Relay events and keys").
+
+**Routes for agents.** Every call presents the route's own token, a secret the route table names per route (`${NAME}`, never its value); a role is granted single routes in its factory's `tools` (`relay:keys`).
+
+| Route | Answers |
+|---|---|
+| `health` | the relay's own version, its store's state and counts of open and closed keys |
+| `keys` | open keys and keys closed in the last 7 days, with their times and event ids |
+| `uptime` | each monitor's check state: up or down, since, its open key |
+| `status`, `deploys`, `logs`, `rollback`, `promote` | reserved for the host routes (S15): "not built" until then |
+
+**Inbound events.** Each sender in the route table has a shared secret, compared in constant time; a request without the right one is refused and nothing is stored. The relay keeps only fixed fields, ids, enums and times, never free text (P11), and takes `factory` and `severity` from the route table's row for the monitor, never from the event:
+
+- uptime: `monitor`, `state` (`down` or `up`), `incident` (the service's incident id, or null), `since`, `test`;
+- deploy: `deploy` (the deployment id), `state` (`success`, `failure` or `error`), `environment`, `test`. Only production deploys in a final state are kept, keyed by deployment id; previews and in-between states are dropped.
+
+**Keys.** One key per outage: the monitor plus the incident id, else plus the down-since time. A key stays open until an `up` event (or two passing builtin checks) or 24 hours after it opened, whichever comes first, and the monitor's next outage gets a new key. While a key is open, repeats are dropped, except one `still-down` event every 5 minutes.
+
+**The weekly test alert.** Once a week the relay's timer stores a test alert, marked `test: true`, like any other alert, so a reader can see the whole path works.
+
+**The store's guarantee.** The relay's store must give read-after-write and compare-and-set on one key, and survive cold starts, so two repeats that arrive close together can't both pass as the first. A platform whose store can't give that can't host the relay; the plan that chooses the platform checks it before anything is deployed.
 
 ## task_store
 

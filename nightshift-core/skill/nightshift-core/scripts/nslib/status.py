@@ -352,8 +352,55 @@ def tool_key(tool: dict) -> str | None:
 
 
 # tools.json keys other commands fill, kept as they are by a rebuild: the relay line comes from
-# ``relay health`` and ``relay keys`` (nslib.relay); triage and the alert test come in S14.
+# ``relay health`` and ``relay keys`` (nslib.relay). ``triage`` and ``last_alert_test`` are built by
+# the rebuild itself from the event intake items ``triage take`` files (S14, _alert_lines), and kept
+# when there are none yet.
 TOOLS_KEPT = ("relay", "triage", "last_alert_test")
+ALERT_TEST_TAKE_S = 5 * 60  # a test alert not taken by its first still-down repeat's time has failed
+
+
+def _alert_lines(ctx, ns) -> dict:
+    """tools.json's ``triage`` and ``last_alert_test``, from every factory's event intake items.
+
+    ``triage``: ``run_today`` the lines taken today (one per key: a repeat files nothing new), and
+    ``running`` those no lead has taken or turned down yet. ``last_alert_test``: the newest test alert's intake
+    item as ``event``, ``passed`` once a lead took it, ``failed`` when none had 5 minutes after it was
+    taken; until then the earlier value stays."""
+    from . import flow
+    root = Path(ctx.root)
+    items, decided = [], {}
+    for f in ns.get("factories") or []:
+        fdir = root / "factories" / str(f)
+        for i in flow._md_records(fdir / "intake"):
+            if i.get("kind") == "event" and i.get("incident_key") and i.get("triaged_at"):
+                items.append((str(f), i))
+        try:
+            statuses = flow._statuses(root, str(f))
+        except records.BadRecord:
+            statuses = []
+        for st in statuses:
+            for entry in st.get("taken") or []:
+                if isinstance(entry, dict) and entry.get("intake"):
+                    decided.setdefault(entry["intake"], entry.get("decision"))
+    out = {}
+    if items:
+        items.sort(key=lambda fi: (fi[1]["triaged_at"], str(fi[1].get("id"))))
+        today = _today(ctx, ns)
+        out["triage"] = {
+            "running": sum(1 for _, i in items if decided.get(i.get("id")) not in ("taken", "rejected")),
+            "run_today": sum(1 for _, i in items if _local_date(i["triaged_at"], ns) == today)}
+        tests = [i for _, i in items if (i.get("fields") or {}).get("test") is True]
+        if tests:
+            t_ = tests[-1]
+            if decided.get(t_.get("id")) == "taken":
+                result = "passed"
+            elif (ctx.now - records.parse_time(t_["triaged_at"])).total_seconds() >= ALERT_TEST_TAKE_S:
+                result = "failed"
+            else:
+                result = None
+            if result:
+                out["last_alert_test"] = {"at": t_["triaged_at"], "result": result, "event": t_.get("id")}
+    return out
 
 
 def build_tools(ctx, notes) -> dict:
@@ -381,7 +428,7 @@ def build_tools(ctx, notes) -> dict:
             entry["used_by"] = sorted(used_by[name])
         entry.update({k: old.get(k) for k in ("last_success_at", "last_error_at", "last_error")})
         out.append(entry)
-    return {"tools": out, **{k: old_file[k] for k in TOOLS_KEPT if k in old_file}}
+    return {"tools": out, **{k: old_file[k] for k in TOOLS_KEPT if k in old_file}, **_alert_lines(ctx, ns)}
 
 
 # --------------------------------------------------------------------------

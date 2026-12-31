@@ -4,6 +4,14 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Core follow-ups (plan core-follow-ups v1)
+
+- The card plan approval gate runs in the core's `tasks from-plan` path before any task store adapter is called, so every task store gets it, including one with no gate of its own. The core and every task store read the task table with one reader, `nslib.plans.read_task_table`.
+- The route word `coordinator` is refused for every role kind that runs in a thread of its own (lead, worker, reviewer, validator, steward). It stays allowed for the orchestrator and for a role with no kind yet. `announce due` and `announce list` skip an agents.json entry with a bad thread value and report it under `bad_thread`, instead of failing for the whole audience.
+- The schemas describe fields the code already writes: the steward report's `since`, `to_confirm` and `confirmed` (approval event ids only), and a setup step's optional machine `check` (exactly one of `path_exists` or `config_set`). `ledger list` shows an announcement event's `action` and announcement id.
+- `ns.py plan graph --plan PATH [--write] [--base REF]` writes a plan's Graph section from its task table: waves by `depends` and shared `touches`, who runs each task (a subagent for size S, a worker for larger), and the integration line after a wave of parallel build tasks. `--write` refuses a frozen `v<N>/` copy, and, with `--base`, a plan already on the base branch. It no longer exits 9, and the plan template points to it.
+- Merge commits an agent makes, base merges included, carry both trailers (nightshift-core/CLAUDE.md and the development type's coder role). docs/genericity-check.md lists checkpoint.md's credit link as the one outside link kept.
+
 ### The content factory type (plan content-type v1)
 
 - A second factory type, `content` (S12), in `types/content/`. It plans, drafts and checks posts and emails from a calendar: the lead plans the week on a card, writers draft, a post-checker on another model checks, and the owner publishes and sends by hand. It has no repo and no code host. Its places are connectors and the calendar, and its plans live in project files and are approved on a card. It needs the `task_store` and `calendar` services. Which drive, design tool and calendar provider it uses are settings, never special cases.

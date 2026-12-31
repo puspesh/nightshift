@@ -52,6 +52,8 @@ Use made-up examples (`example-site`, `acme`, `coder-1`). `ns.py secrets scan` r
 
   No co-author line. Commits from cloud threads aren't signed and show as unverified; that is expected.
 
+- Merge commits are agent commits too: a merge of the base into your branch carries both trailers, written with `git merge -m` (after a conflict, `git commit -m`, since the default message drops them).
+
 ## Tests
 
 From `nightshift-core/`: `python3 -m pytest -q`. Each task adds its tests under its own `tests/<part>/` folder. Run your part while you work and the whole suite before you open the PR.

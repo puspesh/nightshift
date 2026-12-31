@@ -337,6 +337,7 @@ def test_check_passes_on_a_quiet_project(project):
 
 def test_run_writes_report_requests_and_index(project):
     code_host(project, main_with())
+    (project / "nightshift.yaml").write_text((project / "nightshift.yaml").read_text() + "steward_requests_per_run: 50\n")
     big = project / "agents" / "dev-lead" / "state.md"
     big.parent.mkdir(parents=True)
     big.write_text("x" * 5000)

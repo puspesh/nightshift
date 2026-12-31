@@ -105,7 +105,7 @@ def test_queued_by_asks_per_day(run, ns_root, write_file, effective_stub):
 def test_only_orchestrator_rebuilds(run):
     code, out = run("--role", "dev-lead", "status", "rebuild")
     assert code == 3
-    code, out = run("--role", "orchestrator", "status", "rebuild", "--only", "flow")
+    code, out = run("--role", "orchestrator", "status", "rebuild", "--only", "nosuch")
     assert code == 2
 
 

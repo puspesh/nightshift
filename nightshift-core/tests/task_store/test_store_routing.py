@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -194,22 +195,27 @@ def test_every_task_command_goes_through_the_chosen_store(root, tmp_path):
     assert not (root / "factories" / "dev" / "tasks").exists()  # nothing went to task files
 
 
-def test_a_repo_home_goes_to_the_repo_homes_store(root, monkeypatch):
+def test_a_repo_home_gets_a_pushed_copy_of_each_batch(root, tmp_path):
+    """A local bare repo stands in for the private repo; no network."""
+    def git(*args):
+        return subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=example@users.noreply.github.com",
+                               *args], check=True, capture_output=True, text=True).stdout
+    bare, seed = tmp_path / "app.git", tmp_path / "seed"
+    git("init", "-q", "--bare", bare)
+    git("init", "-q", seed)
+    git("-C", seed, "commit", "-q", "--allow-empty", "-m", "seed")
+    git("-C", seed, "push", "-q", bare, "HEAD:refs/heads/main")
     p = root / "nightshift.yaml"
     ns = records.parse_yaml(p.read_text())
-    ns["services"]["task_store"]["home"] = "app"
+    repo = ns["repos"][0]
+    ns["services"]["task_store"]["home"] = repo
+    ns["repo_settings"] = {**(ns.get("repo_settings") or {}), repo: {"address": str(bare), "visibility": "private"}}
     p.write_text(records.dump_yaml(ns))
-    asked = []
-
-    def store_for(ctx, factory, **kw):
-        asked.append(factory)
-        s = store(root, role=ctx.role, factory=factory)
-        s.pushes = [{"pushed": False, "error": "made up"}]
-        return s
-    monkeypatch.setitem(sys.modules, "ns_task_store_beads_repo_home", SimpleNamespace(store_for=store_for))
-    out = ok(root, "lead", "tasks", "create", "--factory", "dev", "--lead-number", 1, "--set", f"id={IDS[0]}",
-             "--set", "title=Made up")
-    assert asked == ["dev"] and out["pushed"] is False and out["push_error"] == "made up"
+    out = ok(root, "lead", "tasks", "from-plan", "--factory", "dev", "--lead-number", 1,
+             "--plan", plan_file(tmp_path, ROWS), "--slug", PLAN, "--version", 1)
+    assert out["created"] == IDS and out["pushed"] is True and "push_error" not in out
+    assert "refs/dolt/data" in git("ls-remote", bare)
+    assert out["generation"] in gens(root)  # and the save in project files, as ever
 
 
 def test_task_files_stay_the_default_and_refuse_the_other_stores_commands(filed):

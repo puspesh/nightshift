@@ -44,7 +44,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from nslib import CheckFailed, NotEnabled, NotFound, Refused, UsageError
+from nslib import CheckFailed, NotFound, Refused, UsageError
 from nslib import hashing, records
 
 HERE = Path(__file__).resolve().parent
@@ -981,8 +981,6 @@ def store_for(ctx, factory: str):
     ts = (_nightshift_yaml(ctx.root).get("services") or {}).get("task_store")
     if ((ts.get("home") if isinstance(ts, dict) else None) or "project_files") == "project_files":
         return BeadsStore(ctx, factory, waits=test_waits())
-    if not (HERE / "repo_home.py").is_file() and "ns_task_store_beads_repo_home" not in sys.modules:
-        raise NotEnabled("this version has no repo home for the task store: use home: project_files")
     return _load_beside("repo_home").store_for(ctx, factory, waits=test_waits())
 
 

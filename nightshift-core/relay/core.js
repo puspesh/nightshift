@@ -81,7 +81,7 @@ function uniqueKeyId(state, base) {
 }
 
 function openKey(state, monitor) {
-  return state.keys.find((k) => k.monitor === monitor && k.closed_at === null);
+  return state.keys.find((k) => k.monitor === monitor && k.closed_at === null && !k.test);
 }
 
 // Keys open for 24 hours close; keys closed more than 7 days ago go, with their events.
@@ -112,12 +112,25 @@ function store(state, key, event) {
 // An uptime change for a monitor in the route table: open, repeat, still-down or close its key.
 // fields: { monitor, state: "down" or "up", incident (id or null), since (time), test }.
 // T3's builtin checks feed the same function, with sender "builtin" and the relay's incident id.
+// A test event (test: true) never opens, repeats or closes a real key: it gets a key of its own,
+// closed at once, so a test notice can't hide a real outage.
 function uptimeEvent(state, fields, sender, row, nowMs) {
-  const open = openKey(state, fields.monitor);
   const base = {
     received_at: iso(nowMs), test: fields.test, sender, monitor: fields.monitor,
     factory: row.factory, severity: row.severity, incident: fields.incident, since: fields.since,
   };
+  if (fields.test) {
+    const id = uniqueKeyId(state, `${fields.monitor}:${fields.incident || fields.since}`);
+    const now = iso(nowMs);
+    const key = {
+      id, monitor: fields.monitor, factory: row.factory, severity: row.severity, incident: fields.incident,
+      opened_at: now, closed_at: now, closed_by: "up", last_still_down_at: null, events: [], test: true,
+    };
+    state.keys.push(key);
+    store(state, key, { id: nextId(state, nowMs), kind: fields.state, ...base, outage: id });
+    return "test";
+  }
+  const open = openKey(state, fields.monitor);
   if (fields.state === "up") {
     if (!open) return "dropped";
     open.closed_at = iso(nowMs);
@@ -166,15 +179,17 @@ function fixedFields(kind, raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const test = raw.test === undefined ? false : raw.test;
   if (typeof test !== "boolean") return null;
+  // Each id and enum must be a string before its pattern: a pattern test would read ["d1"] as "d1".
+  const str = (v) => typeof v === "string";
   if (kind === "uptime") {
     const incident = raw.incident === undefined ? null : raw.incident;
-    if (!NAME.test(raw.monitor || "") || !["down", "up"].includes(raw.state)) return null;
-    if (incident !== null && !REF.test(String(incident))) return null;
+    if (!str(raw.monitor) || !NAME.test(raw.monitor) || !str(raw.state) || !["down", "up"].includes(raw.state)) return null;
+    if (incident !== null && (!str(incident) || !REF.test(incident))) return null;
     if (typeof raw.since !== "string" || !TIME.test(raw.since)) return null;
     return { monitor: raw.monitor, state: raw.state, incident, since: raw.since, test };
   }
-  if (!REF.test(raw.deploy || "") || typeof raw.state !== "string" || !NAME.test(raw.state)) return null;
-  if (typeof raw.environment !== "string" || !NAME.test(raw.environment)) return null;
+  if (!str(raw.deploy) || !REF.test(raw.deploy) || !str(raw.state) || !NAME.test(raw.state)) return null;
+  if (!str(raw.environment) || !NAME.test(raw.environment)) return null;
   return { deploy: raw.deploy, state: raw.state, environment: raw.environment, test };
 }
 
@@ -284,9 +299,6 @@ async function tick(schedule, store, clock, config) {
         seen.add(row.factory);
         uptimeEvent(next, { monitor: "relay-test", state: "down", incident: null, since: iso(nowMs), test: true },
           "builtin", { factory: row.factory, severity: "low" }, nowMs);
-        const key = openKey(next, "relay-test");
-        key.closed_at = iso(nowMs); // a test alert never waits for a recovery
-        key.closed_by = "up";
       }
     }
     return { result: { changed: JSON.stringify(next) !== JSON.stringify(state) }, state: next };

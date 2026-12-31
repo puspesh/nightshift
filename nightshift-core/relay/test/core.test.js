@@ -100,6 +100,53 @@ test("the key is the incident id, else the down-since time", async () => {
   assert.equal(r.state().keys[0].id, "example-site-home:2026-12-31T01:59:00Z");
 });
 
+test("an id or enum sent as a list, a number or an object is refused, never stored", async () => {
+  const r = relay();
+  const host = (body) => r.post("example-host", body, SECRETS.HOST_SECRET);
+  const deploy = { deploy: "d1", state: "success", environment: "production" };
+  for (const bad of [{ deploy: ["d1"] }, { deploy: 7 }, { state: ["success"] }, { environment: ["production"] },
+    { deploy: { id: "d1" } }]) {
+    const res = await host({ ...deploy, ...bad });
+    assert.equal(res.status, 400, JSON.stringify(bad));
+    assert.deepEqual(res.body, { ok: false, error: "bad-fields" });
+  }
+  for (const bad of [{ incident: ["hello"] }, { incident: 7 }, { monitor: ["example-site-home"] },
+    { state: ["down"] }, { since: ["2026-12-31T01:59:00Z"] }]) {
+    const res = await watcher(r, down(bad));
+    assert.equal(res.status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual(r.state().keys, []);
+  assert.deepEqual(r.state().events, []);
+  // The string form is stored once, and a second post of it is a duplicate.
+  assert.equal((await host(deploy)).body.result, "stored");
+  assert.equal((await host(deploy)).body.result, "dropped");
+  assert.deepEqual(r.state().keys.map((k) => k.id), ["d1"]);
+});
+
+test("a test alert never opens, repeats or closes a real key", async () => {
+  const r = relay();
+  assert.equal((await watcher(r, down({ test: true, incident: "test-1" }))).body.result, "test");
+  const res = await watcher(r, down({ incident: "inc-2" }));
+  assert.equal(res.body.result, "opened");
+  const real = r.state().keys.find((k) => !k.test);
+  assert.equal(real.id, "example-site-home:inc-2");
+  assert.equal(real.test, false);
+  assert.equal(real.closed_at, null);
+  // A test recovery doesn't close it, and a test repeat isn't its still-down.
+  r.at(T0 + 5 * MIN);
+  assert.equal((await watcher(r, up({ test: true, incident: "test-1" }))).body.result, "test");
+  assert.equal(r.state().keys.find((k) => k.id === real.id).closed_at, null);
+  assert.equal((await watcher(r, down({ incident: "inc-2" }))).body.result, "still-down");
+  const stillDown = r.state().events.find((e) => e.kind === "still-down");
+  assert.equal(stillDown.test, false);
+  assert.equal(stillDown.outage, real.id);
+  // Each test event has its own key, closed at once.
+  const tests = r.state().keys.filter((k) => k.test);
+  assert.equal(tests.length, 2);
+  assert.ok(tests.every((k) => k.closed_at !== null && k.events.length === 1));
+  assert.ok(r.state().events.filter((e) => e.test).every((e) => tests.some((k) => k.id === e.outage)));
+});
+
 test("the factory and severity come from the route table, never the event", async () => {
   const r = relay();
   await watcher(r, down({ factory: "other", severity: "low" }));
@@ -285,8 +332,10 @@ test("the weekly test alert is marked test and stored like any alert", async () 
   assert.notEqual(keys.body.keys[0].closed_at, null); // it waits for nothing
   assert.equal(r.state().events.filter((e) => !e.test).length, 0);
   // An inbound alert a sender marks as a test is stored, marked too.
-  await watcher(r, down({ test: true }));
-  assert.equal(r.state().keys.find((k) => k.monitor === "example-site-home").test, true);
+  assert.equal((await watcher(r, down({ test: true }))).body.result, "test");
+  const own = r.state().keys.find((k) => k.monitor === "example-site-home");
+  assert.equal(own.test, true);
+  assert.notEqual(own.closed_at, null);
 });
 
 test("keys closed more than 7 days ago are dropped with their events", async () => {

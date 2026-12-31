@@ -1,12 +1,13 @@
 """Short numbers the owner types: R- (requests and to-dos), L- (doc edits), P- (releases).
 
-A number is given once, in an ``asked`` ledger event, and never reused.
+A number is given once, in a ledger event, and never reused: R- and L-numbers
+in an ``asked`` event, P-numbers in a ``numbered`` event for a done effect.
 Nothing is cached: every call rebuilds the map from the ledger, so an
 orchestrator that lost its context (a compaction, a replacement) can never
 hand out a number twice or forget one.
 
-L- and P-numbers come with stage 2; ``number give L|P`` exits 9 in the core,
-but find and rebuild already read all three kinds.
+L-numbers come with their stage-2 item; ``number give L`` exits 9, but find
+and rebuild already read all three kinds.
 """
 
 from __future__ import annotations
@@ -17,34 +18,37 @@ from . import CheckFailed, NotEnabled, NotFound, Refused, UsageError, ledger, re
 
 NUMBER_RE = re.compile(r"^(?P<kind>[RLP])-(?P<n>[1-9][0-9]*)$")
 KINDS = ("R", "L", "P")
-ENABLED = ("R",)
+ENABLED = ("R", "P")
+DONE_KINDS = ("done", "done-by-owner")
 
 
 def scan(root):
-    """(numbers, next, problems) from the ledger's asked events.
+    """(numbers, next, problems) from the ledger's asked and numbered events.
 
-    numbers: {"R-1": {"for", "hash", "event"}}; next: {"R": 2, "L": 1, "P": 1};
-    problems: a number given twice, or one request given two numbers of a kind.
+    numbers: {"R-1": {"for", "hash", "event"}}, where ``for`` is the request id (the
+    effect id for a P-number); next: {"R": 2, "L": 1, "P": 1};
+    problems: a number given twice, or one request or effect given two numbers of a kind.
     """
     numbers, problems = {}, []
     by_request = {}
     top = {k: 0 for k in KINDS}
-    for e in ledger.events(root, kind="asked"):
+    for e in ledger.events(root, kind=("asked", "numbered")):
         num = str(e.get("number", ""))
         m = NUMBER_RE.match(num)
         if not m:
             problems.append({"event": e.get("id"), "problem": f"bad number {num!r}"})
             continue
         top[m["kind"]] = max(top[m["kind"]], int(m["n"]))
-        entry = {"for": e.get("request"), "hash": e.get("hash"), "event": e.get("id")}
+        target = e.get("effect_id") if e.get("kind") == "numbered" else e.get("request")
+        entry = {"for": target, "hash": e.get("hash"), "event": e.get("id")}
         if num in numbers:
             problems.append({"number": num, "events": [numbers[num]["event"], e.get("id")],
                              "problem": "number given twice"})
             continue
         numbers[num] = entry
-        key = (m["kind"], e.get("request"))
+        key = (m["kind"], target)
         if key in by_request:
-            problems.append({"request": e.get("request"), "numbers": [by_request[key], num],
+            problems.append({"request": target, "numbers": [by_request[key], num],
                              "problem": "request numbered twice"})
         else:
             by_request[key] = num
@@ -60,15 +64,26 @@ def number_of(root, request_id, kind="R"):
     return None
 
 
+def _orchestrator(ctx):
+    records.need_role(ctx)
+    if records.role_kind(ctx.root, ctx.role) != "orchestrator":
+        raise Refused("only the orchestrator gives out numbers")
+
+
 def give(ctx, kind, for_id, hash, card=None):
-    """Write the asked event for the next free number. Returns (number, event id)."""
+    """Write the asked event for the next free number. Returns (number, event id).
+
+    P-numbers go through ``give_release``: they number a done effect, not a request.
+    """
     if kind not in KINDS:
         raise UsageError(f"number kinds are {', '.join(KINDS)}")
     if kind not in ENABLED:
         raise NotEnabled(f"{kind}-numbers come with stage 2")
-    records.need_role(ctx)
-    if records.role_kind(ctx.root, ctx.role) != "orchestrator":
-        raise Refused("only the orchestrator gives out numbers")
+    if kind == "P":
+        return give_release(ctx, for_id)
+    _orchestrator(ctx)
+    if hash is None:
+        raise UsageError(f"number give {kind} needs --hash")
     records.check_id(for_id, "request")
     path = ctx.root / "requests" / f"{for_id}.md"
     if not path.is_file():
@@ -89,6 +104,31 @@ def give(ctx, kind, for_id, hash, card=None):
     return number, eid
 
 
+def give_release(ctx, effect_id):
+    """Write the ``numbered`` event giving a done effect (a release) the next free P-number.
+
+    It cites the effect's done or done-by-owner event and carries that event's hash.
+    Returns (number, event id). Exit 3 if the effect has a P-number or isn't done, 4 if
+    there is no such effect.
+    """
+    from . import effects  # here, not at the top: effects is a large module numbers doesn't otherwise need
+    _orchestrator(ctx)
+    records.check_id(effect_id, "effect")
+    state = effects.effect_state(ctx.root, effect_id)
+    result = state["result"]
+    if result is None or result.get("kind") not in DONE_KINDS:
+        raise Refused(f"effect {effect_id} isn't done, so it isn't a release")
+    numbers, nxt, _ = scan(ctx.root)
+    for num, entry in numbers.items():
+        if entry["for"] == effect_id and num.startswith("P-"):
+            raise Refused(f"{effect_id} already has {num}")
+    number = f"P-{nxt['P']}"
+    eid, _ = ledger.append(ctx, "numbered", factory=state["intent"].get("factory"),
+                           source={"kind": "ledger", "id": result["id"]}, hash=result["hash"],
+                           fields={"number": number, "effect_id": effect_id})
+    return number, eid
+
+
 def cli(argv, ctx) -> dict:
     if not argv:
         raise UsageError("number needs a subcommand: give, find, rebuild")
@@ -97,7 +137,7 @@ def cli(argv, ctx) -> dict:
         p = records._parser("number give")
         p.add_argument("kind")
         p.add_argument("--for", dest="for_id", required=True)
-        p.add_argument("--hash", required=True)
+        p.add_argument("--hash")
         p.add_argument("--card")
         a = records._parse(p, rest)
         number, eid = give(ctx, a.kind, a.for_id, a.hash, a.card)

@@ -224,6 +224,18 @@ def epoch_depths(manifests: list[dict]) -> dict:
     return depth
 
 
+def shared_parents(manifests: list[dict]) -> list[dict]:
+    """Health items: two or more lines restored from one parent (a late listing). The one order puts them by the
+    epoch's time, a container's clock, since nothing else orders them; the steward flags them."""
+    firsts: dict = {}
+    for m in manifests:
+        own = line_of(m["generation"])
+        if m.get("parent") and line_of(m["parent"]) != own:
+            firsts.setdefault(m["parent"], set()).add(own)
+    return [{"parent": p, "lines": sorted(ls), "why": "restored from one parent; ordered by the epoch's time"}
+            for p, ls in sorted(firsts.items()) if len(ls) > 1]
+
+
 def chain(m: dict, by_name: dict) -> list[dict]:
     """The manifest and its parents, as far as they are here."""
     out, seen = [], set()

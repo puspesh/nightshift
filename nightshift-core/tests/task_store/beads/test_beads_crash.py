@@ -171,3 +171,37 @@ def test_a_crash_mid_write_restores_before_the_next_write_in_the_same_container(
     out = again.update(T1, 1, now["version"], comment="carry on")
     assert [c["text"] for c in out["task"]["comments"]] == ["carry on"]
     assert "not journaled" not in again.export().decode()
+
+
+@pytest.mark.parametrize("point", ["gen_part:backup.tgz", "before_manifest", "manifest_part"])
+def test_a_crash_in_the_first_save_leaves_a_store_that_still_starts(world, bx, point):
+    with pytest.raises(bx.Crash):
+        world.store(hooks=bx.crash_at(point)).start(1)         # nothing was ever saved
+    world.settle()
+    before = world.files()
+    out = world.store(container="c2").start(1)                 # goes on without --new-store
+    assert out["restored"] is None and out["skipped"]
+    assert all(s["why"] == "no manifest" for s in out["skipped"])   # the half generation: skipped and flagged
+    after = world.files()
+    assert all(after.get(k) == v for k, v in before.items())   # and never deleted
+    world.store(container="c2").create({"id": T1, "title": "Build the first part"}, 1)
+
+
+def test_an_empty_folder_for_a_factory_with_tasks_needs_the_orchestrators_new_store(disk, bx):
+    tasks = disk.root / "factories" / bx.FACTORY / "tasks"
+    tasks.mkdir(parents=True)
+    (tasks / "acme-plan__v1__T1.md").write_text("---\nid: acme-plan/v1/T1\n---\n")
+    with pytest.raises(bx.A.CheckFailed, match="--new-store"):
+        disk.store().start(1)
+    with pytest.raises(Refused, match="only the orchestrator"):
+        disk.store().start(1, new_store=True)
+    out = disk.store(role="orchestrator", container="orchestrator").start(1, new_store=True)
+    assert out["restored"] is None and (tasks / "acme-plan__v1__T1.md").exists()
+
+
+def test_a_store_with_saved_copies_none_good_refuses_and_names_new_store(disk, bx):
+    lead, t1 = seeded(disk)
+    for p in sorted((disk.base / "gen").glob("*/manifest.json")):
+        p.write_bytes(b"{")                                    # every copy arrived broken (test only)
+    with pytest.raises(bx.A.CheckFailed, match="--new-store"):
+        disk.store(container="c2").start(1)

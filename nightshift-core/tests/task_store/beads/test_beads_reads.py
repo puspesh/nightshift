@@ -216,27 +216,44 @@ def test_an_entry_left_after_the_new_leads_first_save_is_a_conflict(world, bx):
     assert new.db_tasks()[T1]["stage"] == "ready"
 
 
-def test_a_lead_restoring_with_a_late_listing_starts_a_new_epoch(world, bx):
+def test_a_lead_restoring_inside_the_arrival_window_starts_a_new_epoch_with_everything(world, bx):
     _, t1 = seeded(world)
-    r = world.store(wait_15s=0).update(T1, 1, t1["version"], stage="build")  # may not have reached others yet
+    r = world.store(wait_15s=0).update(T1, 1, t1["version"], stage="build")  # not yet in other containers
+    t2 = world.store(wait_15s=0).create({"id": T2, "title": "Build the second part"}, 1)
     again = world.store(container="c2")
-    out = again.start(1)
-    line_a, line_b = bx.snap.line_of(r["generation"]), bx.snap.line_of(out["generation"])
-    assert line_a != line_b                                   # a new epoch: no seq is ever reused
+    out = again.start(1)                                       # lists, waits out the window, lists again
+    assert out["restored"] == t2["generation"] and out["conflicts"] == []
+    assert {t: v["stage"] for t, v in again.db_tasks().items()} == {T1: "build", T2: "ready"}
+    assert bx.snap.line_of(out["generation"]) != bx.snap.line_of(r["generation"])  # a new epoch
     seen = world.folder("x")
-    for names in (seen.list("gen"), seen.list("journal")):    # a write's generation takes its entry's name
-        assert len({bx.snap.parse(n.removesuffix(".json"))["line"] + "-" + str(bx.snap.parse(
-            n.removesuffix(".json"))["seq"]) for n in names}) == len(names)
-    w = again.update(T1, 1, again.get(T1)["task"]["version"], comment="after the restart")
+    for names in (seen.list("gen"), seen.list("journal")):    # no seq of a line is ever used twice
+        keys = [(bx.snap.parse(n.removesuffix(".json"))["line"], bx.snap.parse(n.removesuffix(".json"))["seq"])
+                for n in names]
+        assert len(set(keys)) == len(keys)
+
+
+def test_a_start_never_takes_files_still_arriving_for_an_empty_store(world, bx):
+    lead = world.store(wait_15s=0)
+    lead.create({"id": T1, "title": "Build the first part"}, 1)
+    lead.create({"id": T2, "title": "Build the second part"}, 1)   # the lead is replaced seconds later
+    world.set_lead(2)
+    new = world.store(container="c2")
+    out = new.start(2)
+    assert out["restored"] is not None and sorted(new.db_tasks()) == [T1, T2]
     world.settle()
-    if out["restored"] == t1["generation"]:                   # the listing was late: the build is a conflict
-        later = again.update(T1, 1, w["version"], comment="later")
-        assert [c["entry"] for c in later["conflicts"]] == [r["generation"]]
-        assert again.db_tasks()[T1]["stage"] == "ready"
-    else:                                                     # the listing was whole: it was the newest
-        assert out["restored"] == r["generation"] and again.db_tasks()[T1]["stage"] == "build"
-    if world.kind == "double":
-        assert out["restored"] == t1["generation"]            # the double's arrival is late here
+    assert sorted(t["id"] for t in world.store(role="steward", container="reader").list()["tasks"]) == [T1, T2]
+
+
+def test_a_listing_that_keeps_changing_stops_the_start(disk, bx):
+    lead, _ = seeded(disk)
+    n = [0]
+
+    def another_writer_saving(store):
+        n[0] += 1
+        disk.put(f"journal/{bx.snap.name(1, lead.state()['epoch'], 50 + n[0])}.json", b"{}")
+
+    with pytest.raises(CheckFailed, match="kept changing"):
+        disk.store(container="c2", hooks={"start_window": another_writer_saving}).start(1)
 
 
 def test_a_generation_of_a_lower_lead_is_never_used_once_a_higher_one_exists(world, bx):

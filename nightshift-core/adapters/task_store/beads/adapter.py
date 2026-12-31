@@ -50,6 +50,8 @@ BD_VERSION = "1.5.1"
 PREFIX = "t"
 CONFIRM_WAIT_S = 120  # second_session: wait up to 2 minutes for a confirm file
 WAIT_15S = 15         # wait_15s
+ARRIVAL_S = 15        # a start lists, waits this long for files on their way, and lists again
+ARRIVAL_TRIES = 4
 POLL_S = 1.0
 CONFIRMS = ("second_session", "wait_15s")
 CONFIRMERS = ("orchestrator", "steward")
@@ -64,7 +66,7 @@ OWN = {"id", "factory", "stage_since", "blocked", "blocked_on", "history", "upda
 FROZEN = {"plan_task", "done_when", "touches", "checks", "plan", "plan_version", "carried_from", "decision", "stage"}
 BACKUP, VIEW = "backup.tgz", "tasks.jsonl"
 HOOK_POINTS = (
-    "before_journal", "journal_part", "after_journal", "after_lead_check", "after_db",
+    "start_window", "before_journal", "journal_part", "after_journal", "after_lead_check", "after_db",
     "gen_part:backup.tgz", "gen_part:tasks.jsonl", "before_manifest", "manifest_part", "after_manifest",
     "during_wait",
 )
@@ -257,7 +259,7 @@ class BeadsStore:
         self.root = Path(ctx.root)
         self.factory = records.check_name(factory, "factory")
         self.fs = folder if folder is not None else snap.Folder(self.root / "factories" / factory / "task-store")
-        self.local = Path(local) if local is not None else default_local(self.root, factory)
+        self.local = Path(local) if local is not None else default_local(self.root, factory, ctx.role)
         self.confirm_mode = confirm or configured_confirm(self.root)
         if self.confirm_mode not in CONFIRMS:
             raise UsageError(f"confirm must be one of {', '.join(CONFIRMS)}")
@@ -265,6 +267,7 @@ class BeadsStore:
         self.confirm_wait = float(w.get("confirm", CONFIRM_WAIT_S))
         self.wait_15s = float(w.get("wait_15s", WAIT_15S))
         self.poll = float(w.get("poll", POLL_S))
+        self.arrival = float(w.get("arrival", ARRIVAL_S))
         self.hooks = hooks or {}
         self.clock = clock or RealClock()
         self.bd = bd
@@ -475,15 +478,56 @@ class BeadsStore:
 
     # ---- restore ----------------------------------------------------------
 
-    def start(self, lead_number) -> dict:
+    def start(self, lead_number, new_store: bool = False) -> dict:
         """Restore: throw the local database away, restore the newest good generation, replay its own line,
-        list the rest as conflicts, and save a new generation in a new epoch."""
+        list the rest as conflicts, and save a new generation in a new epoch. ``new_store`` (the orchestrator
+        only) begins an empty store where a start would refuse; it deletes nothing."""
         lead = self.writer(lead_number)
+        if new_store and records.need_role(self.ctx) != "orchestrator":
+            raise Refused("only the orchestrator begins a new, empty store (--new-store)")
         with self.lock():
-            return self._start(int(lead_number), lead)
+            return self._start(int(lead_number), lead, new_store)
 
-    def _start(self, lead_number: int, lead: dict) -> dict:
+    def _listing(self) -> tuple:
+        gens = tuple((g, self.fs.read(f"{snap.GEN}/{g}/{snap.MANIFEST}") is not None) for g in self.fs.list(snap.GEN))
+        return gens, tuple(self.fs.list(snap.JOURNAL))
+
+    def _settled_listing(self):
+        """List, wait out the arrival window, list again; go on only when two listings agree, so a start never
+        takes files still on their way for a store with less in it."""
+        prev = self._listing()
+        for _ in range(ARRIVAL_TRIES):
+            self._hook("start_window")
+            self.clock.sleep(self.arrival)
+            now = self._listing()
+            if now == prev:
+                return
+            prev = now
+        raise CheckFailed(f"task-store/ kept changing over {ARRIVAL_TRIES} arrival windows: another writer is "
+                          "still saving; start again")
+
+    def has_tasks_elsewhere(self) -> list[str]:
+        """What shows this factory already has tasks outside this store: task files, its status files, or a
+        plan its status shows running or done."""
+        base = self.root / "factories" / self.factory
+        found = []
+        if sorted((base / "tasks").glob("*.md")):
+            found.append(f"task files in factories/{self.factory}/tasks/")
+        for p in sorted(base.glob("status*.json")):
+            st = records.read_json(p, {}) or {}
+            if st.get("tasks") or st.get("current_task"):
+                found.append(f"tasks in {p.relative_to(self.root)}")
+            elif any((pl or {}).get("status") in ("running", "done") for pl in st.get("plans") or []):
+                found.append(f"a running or done plan in {p.relative_to(self.root)}")
+        return found
+
+    def _refuse_start(self, why: str):
+        raise CheckFailed(f"{why}; nothing restored and nothing deleted. If this store is meant to begin again "
+                          "empty, the orchestrator starts it with --new-store (it deletes nothing)")
+
+    def _start(self, lead_number: int, lead: dict, new_store: bool = False) -> dict:
         self._marker(True)
+        self._settled_listing()
         good, flags = snap.generations(self.fs)
         higher = [m for m in good if m["lead_number"] > lead_number]
         if higher:
@@ -507,11 +551,20 @@ class BeadsStore:
                 continue
             restored = m
             break
+        if restored is None and not new_store:
+            entries, _ = snap.journal(self.fs)
+            copies = good or [f for f in flags if snap.parse(f["generation"]) and f["why"] != "no manifest"]
+            if copies or entries:            # something was saved: never begin an empty store over it
+                self._refuse_start("no generation of this store checks out (flags: "
+                                   + "; ".join(f"{f['generation']}: {f['why']}" for f in skipped)
+                                   + f"; {len(entries)} journal entries)")
+            elif not flags and self.has_tasks_elsewhere():
+                self._refuse_start("task-store/ is empty but this factory already has tasks ("
+                                   + "; ".join(self.has_tasks_elsewhere()) + ")")
+            # Otherwise a new store, or one whose first save never finished (generations with no manifest and
+            # no journal entry): those are skipped and flagged, never deleted.
         if restored is None:
-            if good or [f for f in flags if snap.parse(f["generation"])]:
-                raise CheckFailed("no generation of this store checks out; nothing restored (flags: "
-                                  + "; ".join(f"{f['generation']}: {f['why']}" for f in skipped) + ")")
-            self._fresh_db()  # a new store: nothing saved yet
+            self._fresh_db()
         # Replay the restored generation's own line, in seq order, stopping at the first gap or base mismatch.
         replayed_seq, replay_conflicts = None, []
         if restored is not None:
@@ -548,10 +601,28 @@ class BeadsStore:
         if st is None or st.get("lead") != lead_number or (self.local / "writing").exists() or not self.db.exists():
             self._start(lead_number, lead)
             st = self.state()
-        if records.need_role(self.ctx) == "orchestrator" and not st.get("restored_from_lead", 0) < lead_number:
+        self._orchestrator_check(st, lead_number)
+        return st
+
+    def _orchestrator_check(self, st: dict, lead_number: int):
+        """The orchestrator writes only under a number no other writer can write under: one ``agents raise-lead``
+        gave it (never the first number, 1), above the generation its restore started from, and with nothing in
+        the store under that number but its own line. Otherwise the lead and the orchestrator could both write
+        under one number, and one's reported write would become a conflict of the other's."""
+        if records.need_role(self.ctx) != "orchestrator":
+            return
+        if lead_number < 2:
             raise Refused("the orchestrator writes only under a raised lead number, restored in a new epoch: "
                           "run agents raise-lead first")
-        return st
+        own = snap.line(lead_number, st["epoch"])
+        names = self.fs.list(snap.GEN) + [n[:-5] for n in self.fs.list(snap.JOURNAL) if n.endswith(".json")]
+        others = sorted(n for n in names if (snap.parse(n) or {}).get("lead") == lead_number and snap.line_of(n) != own)
+        if others:
+            raise Refused(f"lead number {lead_number} is in use by another writer ({others[0]}): the orchestrator "
+                          "writes only under a number it alone holds; run agents raise-lead again")
+        if not st.get("restored_from_lead", 0) < lead_number:
+            raise Refused("the orchestrator writes only under a raised lead number, restored in a new epoch: "
+                          "run agents raise-lead first")
 
     # ---- one write --------------------------------------------------------
 
@@ -579,6 +650,7 @@ class BeadsStore:
             self._hook("after_journal")
             try:                                                           # 5. the lead number again
                 self.writer(lead_number)
+                self._orchestrator_check(st, lead_number)
             except Refused:
                 raise Refused("handed over, not confirmed: read again from the new lead "
                               f"(entry {entry['entry']} stays in the journal)") from None
@@ -718,9 +790,18 @@ class BeadsStore:
             raise Refused(f"only the orchestrator or the steward confirms generations, not {role}")
         good, flags = snap.generations(self.fs)
         done = snap.confirms(self.fs)
-        out = {"confirmed": [], "bad": [], "not_there_yet": [f["generation"] for f in flags]}
+        entries, _ = snap.journal(self.fs)
+        own_lines = {snap.line(e["lead_number"], e["epoch"]) for e in entries if e.get("actor") == role}
+        st = self.state()
+        if st and st.get("epoch"):
+            own_lines.add(snap.line(st["lead"], st["epoch"]))       # what this container saved itself
+        out = {"confirmed": [], "bad": [], "own": [], "not_there_yet": [f["generation"] for f in flags],
+               "health": snap.shared_parents(good)}
         for m in good:
             gen = m["generation"]
+            if snap.line_of(gen) in own_lines:                          # never the writer's own read-back
+                out["own"].append(gen)
+                continue
             if any(c.get("role") == role for c in done.get(gen, [])):
                 continue
             _, problems = snap.check_files(self.fs, m)
@@ -760,20 +841,21 @@ def commit_author(root) -> tuple[str, str]:
     return a.get("name") or "nightshift", email
 
 
-def default_local(root: Path, factory: str) -> Path:
-    """This container's own disk: one folder per (project root, factory), never in project files."""
+def default_local(root: Path, factory: str, role: str | None) -> Path:
+    """This container's own disk: one folder per (project root, factory, role), never in project files. A
+    role's own folder, so a confirming session in the lead's container never takes the lead's saves for its own."""
     base = Path(os.environ.get("NS_TASK_STORE_LOCAL") or (Path.home() / ".cache" / "nightshift-task-store"))
     key = hashlib.sha256(str(Path(root).resolve()).encode()).hexdigest()[:12]
-    return base / key / factory
+    return base / key / factory / (role or "reader")
 
 
 def test_waits() -> dict | None:
-    """Tests only: NS_TEST_TASK_STORE_WAIT_S shortens both waits. The shipped defaults are 120 and 15 seconds."""
+    """Tests only: NS_TEST_TASK_STORE_WAIT_S shortens every wait. The shipped defaults are 120 and 15 seconds."""
     v = os.environ.get("NS_TEST_TASK_STORE_WAIT_S")
     if not v:
         return None
     s = float(v)
-    return {"confirm": s, "wait_15s": s, "poll": min(POLL_S, max(s / 4, 0.05))}
+    return {"confirm": s, "wait_15s": s, "arrival": s, "poll": min(POLL_S, max(s / 4, 0.05))}
 
 
 # --------------------------------------------------------------------------
@@ -817,8 +899,11 @@ def cli(argv, ctx) -> dict:
         return BeadsStore(ctx, a.factory, waits=test_waits())
 
     if sub == "start":
-        a = _parse("tasks start", rest, lambda p: _writes(p, base=False))
-        return store(a).start(a.lead_number)
+        def b(p):
+            _writes(p, base=False)
+            p.add_argument("--new-store", action="store_true")
+        a = _parse("tasks start", rest, b)
+        return store(a).start(a.lead_number, new_store=a.new_store)
     if sub == "create":
         def b(p):
             _writes(p, base=False)

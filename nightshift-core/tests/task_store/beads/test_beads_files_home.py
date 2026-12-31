@@ -168,6 +168,25 @@ def test_the_orchestrator_writes_only_under_a_raised_lead_number_in_a_new_epoch(
         lead.update(T1, 1, a["version"], comment="the old lead")
 
 
+def test_the_orchestrator_and_the_lead_never_write_under_one_number_on_an_empty_store(disk):
+    orch = disk.store(role="orchestrator", container="orchestrator")
+    with pytest.raises(Refused, match="raised lead number"):
+        orch.create({"id": T1, "title": "Build the first part"}, 1)   # number 1 was never raised
+    lead = disk.store()
+    lead.create({"id": T2, "title": "Build the second part"}, 1)
+    with pytest.raises(Refused, match="raised lead number"):
+        orch.create({"id": T3, "title": "Build the third part"}, 1)
+    disk.set_lead(2)                                         # raised: but the lead also starts under 2
+    disk.store(container="lead-again").start(2)
+    with pytest.raises(Refused, match="in use by another writer"):
+        disk.store(role="orchestrator", container="orchestrator2").create({"id": T3, "title": "Build the third part"}, 2)
+    disk.set_lead(3)                                         # raised again: the orchestrator alone holds 3
+    out = disk.store(role="orchestrator", container="orchestrator3").create({"id": T3, "title": "Build the third part"}, 3)
+    reader = disk.store(role="steward", container="reader")
+    assert sorted(t["id"] for t in reader.list()["tasks"]) == [T2, T3]   # every reported write is in the store
+    assert out["conflicts"] == [] and reader.confirm()["conflicts"] == []
+
+
 def test_two_calls_in_one_container_are_serialized_by_the_local_lock(disk):
     disk.store().start(1)
     inside, overlaps, results = [0], [], []
@@ -218,6 +237,7 @@ def test_a_second_session_confirms_the_write(world, bx):
 
 def test_with_no_second_session_the_write_is_saved_not_confirmed_after_two_minutes(world):
     lead = world.store(confirm="second_session")
+    lead.start(1)                                              # its arrival window is a start's, not the write's
     t0 = world.clock.now()
     out = lead.create({"id": T1, "title": "Build the first part"}, 1)
     assert out["confirmed"] is False and out["note"] == "saved, not confirmed"
@@ -252,8 +272,10 @@ def test_a_generation_read_back_bad_is_a_conflict_not_dropped(disk, bx):
 
 
 def test_wait_15s_waits_fifteen_seconds(disk):
+    lead = disk.store(confirm="wait_15s")
+    lead.start(1)
     t0 = disk.clock.now()
-    out = disk.store(confirm="wait_15s").create({"id": T1, "title": "Build the first part"}, 1)
+    out = lead.create({"id": T1, "title": "Build the first part"}, 1)
     assert out["confirm"] == "wait_15s" and disk.clock.now() - t0 == 15
 
 
@@ -302,3 +324,36 @@ def test_every_file_the_store_writes_has_the_contracts_shape(disk, bx):
         assert errors("#/$defs/journal_entry", json.loads(fs.read(f"journal/{j}"))) == []
     for c in confirms:
         assert errors("#/$defs/confirm_file", json.loads(fs.read(f"confirm/{c}"))) == []
+
+
+def test_a_confirming_role_never_confirms_a_generation_it_wrote(disk, bx):
+    lead = disk.store()
+    a = lead.create({"id": T1, "title": "Build the first part"}, 1)
+    disk.set_lead(2)
+    orch = disk.store(role="orchestrator", container="orchestrator")
+    w = orch.close(T1, 2, a["version"], "superseded by v2")
+    out = orch.confirm()
+    assert w["generation"] in out["own"] and w["generation"] not in out["confirmed"]
+    assert a["generation"] in out["confirmed"]                 # the lead's: read back by a second session
+    other = disk.store(role="orchestrator", container="orchestrator-later").confirm()
+    assert w["generation"] in other["own"]                     # its journal names the orchestrator: still its own
+    assert w["generation"] in disk.store(role="steward", container="steward").confirm()["confirmed"]
+
+
+def test_two_restores_from_one_parent_are_a_health_item(disk, bx):
+    lead = disk.store()
+    a = lead.create({"id": T1, "title": "Build the first part"}, 1)
+    fs = disk.folder("x")
+    m = json.loads(fs.read(f"gen/{a['generation']}/manifest.json"))
+    lines = []
+    for epoch in ("20261231T090000Zaaaa", "20261231T090000Zbbbb"):   # a late listing: two restores of one copy
+        name = bx.snap.name(1, epoch, 1)
+        files = [bx.snap.file_entry(f["name"], fs.read(f"gen/{a['generation']}/{f['name']}")) for f in m["files"]]
+        for f in m["files"]:
+            disk.put(f"gen/{name}/{f['name']}", fs.read(f"gen/{a['generation']}/{f['name']}"))
+        disk.put(f"gen/{name}/manifest.json", bx.snap.canonical(
+            bx.snap.manifest_for(name, a["generation"], 1, None, m["head"], files, "2026-12-31T09:00:00Z")))
+        lines.append(bx.snap.line_of(name))
+    health = disk.store(role="steward", container="steward").confirm()["health"]
+    assert health == [{"parent": a["generation"], "lines": sorted(lines),
+                       "why": "restored from one parent; ordered by the epoch's time"}]

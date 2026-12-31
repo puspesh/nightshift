@@ -182,7 +182,8 @@ def test_adapters_md_describes_the_relay_once():
     relay = section(text, "## relay")
     for route in ("health", "keys", "uptime", "status", "deploys", "logs", "rollback", "promote"):
         assert f"`{route}`" in relay, route
-    for words in ('"not built"', "constant time", "never free text", "24 hours", "every 5 minutes",
+    assert "not built" not in relay  # the host routes are built (plan host v1)
+    for words in ("the host routes (S15), built", "constant time", "never free text", "24 hours", "every 5 minutes",
                   "`test: true`", "read-after-write and compare-and-set on one key", "cold starts",
                   "keyed by deployment id", "route's own token"):
         assert words in relay, words

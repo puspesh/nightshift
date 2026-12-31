@@ -28,7 +28,7 @@ from . import OutsideFailure, NotFound, Refused, UsageError, records
 from . import effective as eff
 
 BUILT = ("health", "keys", "uptime")
-RESERVED = ("status", "deploys", "logs", "rollback", "promote")  # the host routes, S15: "not built" until then
+RESERVED = ("status", "deploys", "logs", "rollback", "promote")  # the host routes (S15): built, and served by a relay with a host
 LOOPBACK = ("127.0.0.1", "localhost", "::1")  # the local relay of the tests is served over http here
 TIMEOUT_S = 10
 

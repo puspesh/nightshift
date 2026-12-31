@@ -11,7 +11,7 @@
   "additionalProperties": false,
   "properties": {
     "routes": {
-      "description": "Each agent route the relay serves, with the name of the secret its callers present. health, keys and uptime are built; status, deploys, logs, rollback and promote are reserved for the host routes and answer \"not built\" until then.",
+      "description": "Each agent route the relay serves, with the name of the secret its callers present. health, keys and uptime are served by every relay; status, deploys, logs, rollback and promote are the host routes (S15), built and served by a relay with a host, which answer 501 when the relay has none.",
       "type": "object",
       "propertyNames": {
         "enum": [

@@ -64,6 +64,7 @@ Outside `adapters/` and `types/development/`, searched in the skill's text, the 
 - `nslib/apply.py` reads a type's source repo and commit from the master repo's own checkout. That is about where nightshift's types come from, not about a factory's work, and `type_source` covers a folder that isn't a checkout.
 - checkpoint.md and roles/orchestrator.md mention a repo's CLAUDE.md, each time as "where a role works in a repo".
 - Examples in docs/formats.md and the record schemas often use a merge. They are examples.
+- checkpoint.md's credit line links the outside repo its method is borrowed from, by its owner and name. It is the one outside link the core keeps: the method is borrowed, in our own words, from an MIT-licensed skill, and the line says where it came from. It names no vendor, tool or factory.
 
 **Not kept:** gaps 2, 3 and 7 above, and the dispatcher's fixed list of adapter roles in ns.py (gap 6).
 

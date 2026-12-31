@@ -12,7 +12,7 @@ checks:
   - "the branch starts from the base branch, and the PR goes into it (D1)"
   - "each behaviour change has a test, and the test run's output is cited (D5)"
   - "docs the change makes stale are updated in the same PR (D2)"
-  - "every commit is authored as commit_author and ends with the Nightshift-Run and Nightshift-Role trailers (D7)"
+  - "every commit, merges of the base included, is authored as commit_author and ends with the Nightshift-Run and Nightshift-Role trailers (D7)"
 may_decide:
   - "how the task's change is split into commits"
 asks_when:
@@ -35,6 +35,7 @@ Read the generic worker role first; this file only adds to it.
 
 - Create your branch from the base branch (`code create-branch`, or git with the same names), and keep every commit on it. If the host fixes the branch you can push to, use that one instead and report its name ("Fixed branch" in dev-lead.md).
 - Run the repo's own tests, and add tests for what you change (D5). Update any doc the change makes stale in the same branch (D2).
+- A merge of the base into your branch is a commit like any other: it carries both trailers too, as the repo's CLAUDE.md says where it has the rule.
 - On a public repo, everything you push is public: commits, branch names, the PR's text (D7). Run `ns.py secrets scan` on your changed files before each push.
 - When the task's checks pass, open the PR into the base branch with `code open-pr`, its description written to a file first. Its description cites the task id and the evidence for each check.
 

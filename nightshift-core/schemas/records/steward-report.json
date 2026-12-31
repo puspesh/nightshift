@@ -165,6 +165,48 @@
           }
         }
       }
+    },
+    "confirmed": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/id"
+      },
+      "description": "Approval events the steward confirmed by reading their source itself (roles/steward.md, step 1)."
+    },
+    "confirmed_on_record": {
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/id"
+      },
+      "description": "Card-sourced events the steward passed on their recorded option: the card exists, is the owner's card for that request and lists the option, but the tap itself is the orchestrator's word."
+    },
+    "to_confirm": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "source": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "option": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The tapped option the event records, for a card source."
+          }
+        },
+        "required": [
+          "event",
+          "source",
+          "path"
+        ]
+      },
+      "description": "Approval events whose card or message source only the steward can read, carried to the next run until confirmed."
     }
   },
   "required": [

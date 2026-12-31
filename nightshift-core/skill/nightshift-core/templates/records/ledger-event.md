@@ -19,6 +19,7 @@ for: null  # required if kind is approval; merge | plan | change | effect | setu
 hashes: []  # an approval under a rule must have them; each {effect: ..., hash: ...}, when one card covers several effects
 approved_by: null  # required if kind is approval; owner, or AR-<n> for an approval under a rule (then for is plan)
 answer: null  # required if kind is answer
+option: null  # approval and answer: the tapped option's label, word for word, when the source is a card (ledger append needs it then); none for other sources
 change: null  # required if kind is change, or a rule event added or changed
 intake: null  # required if kind is hand-off
 to_factory: null  # required if kind is hand-off

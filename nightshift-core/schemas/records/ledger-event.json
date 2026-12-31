@@ -652,6 +652,11 @@
         "fail"
       ],
       "description": "For review events: the reviewer's verdict on the frozen plan. A role's latest review of a plan and hash is the one that counts."
+    },
+    "option": {
+      "type": "string",
+      "minLength": 1,
+      "description": "For an approval or answer with a card source: the label of the option the owner tapped, word for word from the card. Required with a card source by ledger append, and absent for other sources; events written before it have none."
     }
   },
   "required": [

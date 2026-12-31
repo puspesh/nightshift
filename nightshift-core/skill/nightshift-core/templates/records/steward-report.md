@@ -12,6 +12,9 @@ flags: []  # required; each {check, what, factory, request}
 proposals: []  # required; work proposals filed this run: what, factory, intake, source, trust
 counts_per_action: {}  # required; verified runs in a row, keyed <factory>:<action>
 auto_proposals: []  # optional; auto proposals written this run: factory, action, runs, since, request
+to_confirm: []  # optional; approval events left to confirm: event, source, path, and option when recorded
+confirmed: []  # optional; approval event ids confirmed by reading their source
+confirmed_on_record: []  # optional; card-sourced event ids passed on their recorded option (the tap is the orchestrator's word)
 ---
 
 ## Flags

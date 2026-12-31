@@ -127,6 +127,19 @@ Some steps only the owner takes: a step that is itself the approval (in the deve
 - For an effect, the orchestrator writes `effect done-by-owner`, citing the owner's message or the step's own source, and a checker verifies the result as usual. Doing the step is its own approval.
 - For a step that approves a plan or a change, the orchestrator writes an `approval` event with the request's `for`, whose source is the step's own record.
 
+## Lessons and doc edits
+
+How the work turns into rules, from docs/formats.md, "Learning". None of these is a ninth action: a lesson goes up like a report, and nothing here changes a doc without the owner's accept. Commands and exit codes are in docs/cli.md, "lesson and lessons".
+
+| Step | Template | Command | Writer |
+|---|---|---|---|
+| keep a lesson | `templates/records/lesson.md` | `lesson add` | a lead, the orchestrator or the steward; anyone who learned something worth keeping sends it up to one of them (a worker in its report, a subagent in its result) |
+| draft doc edits | `templates/records/doc-edit.md` | `lessons draft`, which gives each its L-number | the steward |
+| record the owner's answer | `templates/records/ledger-event.md`, kind `doc-edit` | `lessons answer` | the orchestrator, from the owner's own message |
+| write an accepted edit | none: it writes the doc | `lessons apply` | the doc's owner, for a reference doc; a principles or policy doc goes through `change propose`, a repo doc through a docs-only PR the lead opens |
+
+Outside text can't become a rule: a lesson from it, or from another model's answer, is `untrusted` and never drafted (P11). When to write one is in roles/lead.md, "Lessons"; when edits are drafted, roles/steward.md; how the owner answers, roles/orchestrator.md, "Doc edits".
+
 ## Record templates
 
 Each markdown record has one template in `templates/records/`, named after its schema: `request.md`, `change.md`, `intake.md`, `ledger-event.md`, `run-record.md`, `task.md`, `checkpoint.md`, `role.md`, `brief.md`, `steward-report.md`, and `status.json`, a JSON skeleton for a lead's `status.json`. The orchestrator's own status files (`status/waiting.json`, `agents.json`, `schedules.json`, `tools.json`) are written only by `ns.py`, so they have none.

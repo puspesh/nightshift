@@ -35,7 +35,9 @@ Everything the owner can answer by typing carries its number, which is never reu
 | `R-89: <text>` | the answer to a question | an `answer` event with the text |
 | `revoke AR-2` (optionally with a reason) | stop that approval rule now | a `rule` event through `rule revoke` (roles/orchestrator.md, "Approving under a rule") |
 | `done R-90` | the to-do is done | `effect done-by-owner` for an effect, else an `answer` event with `answer: done` |
-| `accept L-412`, `L-414: <new wording>` | doc edits | stage 2: reply that doc edits aren't enabled in this version |
+| `accept L-412 L-415` | accept those doc edits | a `doc-edit` event per number, action `accepted`, through `lessons answer` (roles/orchestrator.md, "Doc edits") |
+| `reject L-413` | no to that doc edit | a `doc-edit` event, action `rejected`; the edit comes back only with a new origin |
+| `L-414: <new wording>` | accept it in the owner's words | a `doc-edit` event, action `reworded`, with the owner's text as the edit's new text |
 | `show R-88` | show that request again | nothing. An open request: put its card up again, the same request at the hash it was asked with, as a message if cards fail. A closed one: post the request (`record show ID`, after `number find R-88`) and the event that closed it |
 | `show P-45` | show that release | nothing. Post its entry from `status/releases.json`, or from its `numbered` event and the effect's events (`number find P-45`) once it has left that file |
 | `show agent <role>` | show that agent | nothing. Post its entry from `status/agents.json` and its last checkpoint line |
@@ -44,11 +46,11 @@ Everything the owner can answer by typing carries its number, which is never reu
 | `show report <date>` | show that day's daily report | nothing. Post the newest `reports/<date>*.md` as written, adding and cutting nothing |
 | `/factory <name> status` | show one factory in full | nothing (commands/factory.md, "/factory status") |
 
-`show` is how the owner, or the control page, brings an item back to chat: the page's buttons only copy these commands, and the owner pastes them. It reads records and writes none. Nothing is approved, answered or changed by `show`, nor from the page: an approval still needs the owner's own reply or card decision on the item shown, recorded as below. An id `show` doesn't know (no such number, role, task, key or report) gets that answer back, with the kinds it takes. L-numbers come with the lessons that name them (S10).
+`show` is how the owner, or the control page, brings an item back to chat: the page's buttons only copy these commands, and the owner pastes them. It reads records and writes none. Nothing is approved, answered or changed by `show`, nor from the page: an approval still needs the owner's own reply or card decision on the item shown, recorded as below. An id `show` doesn't know (no such number, role, task, key or report) gets that answer back, with the kinds it takes. An L-number isn't a `show` id: its doc edit is in the daily report that showed it (`show report <date>`).
 
 One exception keeps the card: an approval of a change to principles.md or to a policy-kind doc is taken only from a card while cards work. A typed approval of one is answered by posting the card.
 
-A reply that names no number counts in one case only (the owner's decision): exactly one approval is open (it has an R-number and no `approval`, `answer`, `withdrawn` or `expired` event; `status/waiting.json`), and the owner's meaning is clear. Then record it for that request's exact hash, as an approval or a rejection, and echo what you recorded (step 5 below). This doesn't touch the card-only exception above: an approval of a change to principles.md or to a policy-kind doc still comes only from a card. In every other case, a reply without a number approves and answers nothing: ask which item it meant. A number that `number find` doesn't know, or one whose request is already closed, gets the same question back. Other roles cite this rule; they don't restate it.
+A reply that names no number counts in one case only (the owner's decision): exactly one approval is open (it has an R-number and no `approval`, `answer`, `withdrawn` or `expired` event; `status/waiting.json`), and the owner's meaning is clear. Then record it for that request's exact hash, as an approval or a rejection, and echo what you recorded (step 5 below). This doesn't touch the card-only exception above: an approval of a change to principles.md or to a policy-kind doc still comes only from a card. In every other case, a reply without a number approves and answers nothing: ask which item it meant. A doc edit is answered only by its L-number, and a doc edit no one answers stays unchanged: no reply means no change. A number that `number find` doesn't know, or one whose request is already closed, gets the same question back. Other roles cite this rule; they don't restate it.
 
 ## Recording a reply
 

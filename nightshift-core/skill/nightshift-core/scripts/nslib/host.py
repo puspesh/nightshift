@@ -12,9 +12,12 @@ when every one of these holds:
 2. the newest production deploy of the target is the live one and fails its check;
 3. the failure began within the rollback window after that deploy;
 4. the previous production deploy passed its check, and is within the host's ``rollback_depth``;
-5. exactly one merge sits between the two deploys, made by an agent (a merge the owner made by hand is
-   no), from a task of a plan with more than one task row, and that plan's design.md says
-   "safe to roll back: yes".
+5. the newest deploy holds exactly one change over the previous one: on the code host, the newest
+   deploy's commit is one merge whose first parent is the previous deploy's commit (whoever made it:
+   a second merge, the owner's own included, is no, and a code host that can't be read is no); that
+   merge is recorded done by an agent of this factory in the ledger (none recorded, or the owner's,
+   is a hand merge); it names a task of a plan with more than one task row, and that plan's design.md
+   says "safe to roll back: yes".
 
 Otherwise it says no with the first reason that failed. Either way it gives the rollback's key fields
 (``target``, ``from_deploy``, ``to_deploy``) where it found them, so the lead's intent uses the same.
@@ -51,8 +54,10 @@ REASONS = {
     "no-previous": "there is no earlier production deploy that succeeded",
     "previous-failed": "the previous deploy didn't pass its check",
     "past-depth": "the host rolls back no deploys (rollback_depth 0)",
-    "hand-merge": "the newest deploy holds a merge the owner made by hand",
+    "hand-merge": "the newest deploy holds a merge the owner made by hand, or one nobody recorded",
     "several-merges": "the newest deploy holds several merges",
+    "other-factory-merge": "the newest deploy's merge is another factory's",
+    "code-host-unread": "the code host can't say what the newest deploy holds",
     "no-task": "the merge names no task, so its plan can't be found",
     "no-plan": "the plan behind the newest deploy can't be read",
     "one-row-plan": "the plan behind the newest deploy has one task row",
@@ -169,19 +174,63 @@ def _no(reason: str, **found) -> dict:
     return {"rollback": False, "answer": "no", "reason": reason, "why": REASONS[reason], **found}
 
 
-def _merges(ctx, factory: str, after: str, upto: str) -> list[dict]:
-    """The merge effects recorded done for the factory between two times (after < written_at <= upto)."""
-    from . import effects, ledger
-    registry = effects._rules(ctx.root, factory)[0].get("effects") or {}
-    lo, hi = records.parse_time(after), records.parse_time(upto)
+def _recorded(ctx, commit: str) -> list[dict]:
+    """Every merge effect recorded done (by an agent or for the owner) whose evidence names the commit,
+    in any factory or none: a merge is matched by what it made, not by who recorded it."""
+    from . import effective, effects, ledger
+    registries = {}
     out = []
-    for e in ledger.events(ctx.root, kind=("done", "done-by-owner"), factory=factory):
-        entry = registry.get(e.get("effect_type")) or {}
-        if (entry.get("executor") or {}).get("operation") != "merge" or not e.get("written_at"):
+    for e in ledger.events(ctx.root, kind=("done", "done-by-owner")):
+        ev = e.get("evidence") if isinstance(e.get("evidence"), dict) else {}
+        if commit not in [str(v) for v in ev.values() if isinstance(v, (str, int))]:
             continue
-        if lo < records.parse_time(e["written_at"]) <= hi:
+        f = e.get("factory")
+        if f not in registries:
+            try:  # a merge recorded with no factory is judged by the core registry
+                registries[f] = (effects._rules(ctx.root, f)[0].get("effects") or {}) if f else effective.core_registry()
+            except NsError:  # a factory that can't be read: its merges still count, by the core registry
+                registries[f] = effective.core_registry()
+        entry = (registries[f] or {}).get(e.get("effect_type")) or {}
+        if (entry.get("executor") or {}).get("operation") == "merge":
             out.append(e)
     return out
+
+
+def _held(ctx, factory: str, previous: str | None, newest: str | None) -> list[str] | None:
+    """The commits the newest deploy holds over the previous one: the first-parent line from the
+    newest deploy's commit back to the previous deploy's, on the factory's one repo and base branch,
+    read with the code host's commit_log. None when that can't be told."""
+    if not previous or not newest:
+        return None
+    try:
+        commits = _code_log(ctx, factory)
+    except NsError:
+        return None
+    by_sha = {str(c.get("sha")): c for c in commits or []}
+    line, at = [], newest
+    while at != previous:
+        c = by_sha.get(at)
+        if c is None or len(line) > 50:  # not in the log read: the range can't be told
+            return None
+        line.append(at)
+        parents = c.get("parents") or []
+        if not parents:
+            return None
+        at = str(parents[0])
+    return line
+
+
+def _code_log(ctx, factory: str) -> list[dict]:
+    """The factory's one repo's commit log on its base branch, through the code host adapter."""
+    from . import steward
+    ns = records.parse_yaml((Path(ctx.root) / "nightshift.yaml").read_text(encoding="utf-8")) or {}
+    repos = [r for r in steward.code_repos(ctx, ns)[0] if r["factory"] == factory and r["address"]]
+    if len(repos) != 1:
+        raise Refused(f"factory {factory} has {len(repos)} repos with an address: the deploy's commits can't be read")
+    r = repos[0]
+    _, call = steward.adapter(ctx, "code_host", factory)
+    argv = ["commit-log", "--repo", r["address"]] + (["--branch", r["branch"]] if r["branch"] else [])
+    return call(argv).get("commits") or []
 
 
 def _plan_text(ctx, factory: str, task: str, plan_dir: str | None) -> tuple[str, str] | None:
@@ -245,18 +294,27 @@ def precheck(ctx, factory: str, incident: str, target: str | None = None, plan_d
     if depth < 1:
         return _no("past-depth", **found)
 
-    merges = _merges(ctx, factory, previous["at"], newest["at"])
+    # What the deploy holds, from the code host: whoever made it, recorded or not.
+    held = _held(ctx, factory, previous.get("commit"), newest.get("commit"))
+    if held is None:
+        return _no("code-host-unread", **found)
+    found["held_commits"] = held
+    if len(held) != 1:
+        return _no("several-merges", **found)
+    # Every recorded merge of that commit, in every factory, so another factory's is seen.
+    merges = _recorded(ctx, held[0])
     found["merges"] = [m.get("effect_id") or m.get("id") for m in merges]
     if not merges or any(m.get("kind") == "done-by-owner" for m in merges):
         return _no("hand-merge", **found)
-    if len(merges) > 1:
-        return _no("several-merges", **found)
+    if any(m.get("factory") != factory for m in merges):
+        return _no("other-factory-merge", **found)
     task = str(((merges[0].get("evidence") or {}) if isinstance(merges[0].get("evidence"), dict) else {}).get("task") or "")
     from .effects import TASK_ID
     if not TASK_ID.match(task):
         return _no("no-task", **found)
     found["task"] = task
     text = _plan_text(ctx, factory, task, plan_dir)
+    found["plan_read_from"] = plan_dir or f"factories/{factory}/plans/{task.split('/')[0]}/{task.split('/')[1]}"
     if text is None:
         return _no("no-plan", **found)
     from . import plans

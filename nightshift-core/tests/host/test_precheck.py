@@ -23,7 +23,7 @@ sys.path.insert(0, str(CORE / "tests" / "effects"))
 from local_relay import LocalRelay  # noqa: E402
 from effects_support import NIGHTSHIFT, TYPE, Ctx, Project  # noqa: E402
 
-from nslib import Refused, UsageError, host, records, relay, status  # noqa: E402
+from nslib import OutsideFailure, Refused, UsageError, host, records, relay, status  # noqa: E402
 from nslib import validate as v  # noqa: E402
 
 ROUTES = ("health", "keys", "uptime", "status", "deploys", "logs", "rollback", "promote")
@@ -77,13 +77,15 @@ class Site:
                                                                   "routes": ["status", "deploys", "logs", "rollback"]}}}
         self.project.set_factory({**base, **overrides})
 
-    def merge(self, at: str, kind: str = "done", task: str | None = TASK):
+    def merge(self, at: str, kind: str = "done", task: str | None = TASK, commit: str = "c-newest",
+              factory: str | None = "dev"):
+        """A merge recorded done in the ledger; its evidence names the merge commit it made."""
         self.n += 1
         rid = f"dev-lead-{at.replace('-', '').replace(':', '')}-m{self.n:03d}"
-        evidence = {"note": "merged"} | ({"task": task} if task else {})
+        evidence = {"note": "merged", "merge_commit": commit} | ({"task": task} if task else {})
         md(self.root / "ledger" / "2026-12" / f"{rid}.md",
            {"written_at": at, "id": rid, "role": "orchestrator" if kind == "done-by-owner" else "dev-lead",
-            "kind": kind, "factory": "dev", "effect_type": "merge_code_pr", "effect_id": f"intent-{self.n}",
+            "kind": kind, "factory": factory, "effect_type": "merge_code_pr", "effect_id": f"intent-{self.n}",
             "evidence": evidence})
 
     def plan(self, design: str, work: str):
@@ -110,10 +112,17 @@ def local():
         yield r
 
 
+# The code host's commit log on the factory's base branch: the newest deploy's commit is one merge
+# whose first parent is the previous deploy's commit.
+ONE_MERGE = [{"sha": "c-newest", "parents": ["c-prev", "c-feature"]}, {"sha": "c-feature", "parents": ["c-prev"]},
+             {"sha": "c-prev", "parents": ["c-old"]}]
+
+
 @pytest.fixture
 def site(ns_root, local, monkeypatch):
     for name, value in SECRETS.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(host, "_code_log", lambda ctx, factory: ONE_MERGE)
     return Site(ns_root, local)
 
 
@@ -197,20 +206,48 @@ def test_a_merge_the_owner_made_by_hand_is_no(site):
     assert broken(site).precheck()["reason"] == "hand-merge"
 
 
-def test_a_deploy_with_no_merge_in_the_ledger_is_a_hand_merge(ns_root, site):
-    for p in (ns_root / "ledger").rglob("*.md"):
-        p.unlink()
+def test_a_hand_merge_recorded_with_no_factory_is_no(site):
+    site.merge(at="2026-12-31T09:55:00Z", kind="done-by-owner", task=None, factory=None)
     assert broken(site).precheck()["reason"] == "hand-merge"
 
 
-def test_a_deploy_holding_several_merges_is_no(site):
-    site.merge(at="2026-12-31T09:55:00Z", task="fix-home/v1/T2")
-    assert broken(site).precheck()["reason"] == "several-merges"
+def test_a_deploy_whose_merge_nobody_recorded_is_a_hand_merge(ns_root, site):
+    for p in (ns_root / "ledger").rglob("*.md"):
+        p.unlink()
+    site.merge(at="2026-12-31T09:50:00Z", commit="c-something-else")  # a recorded merge of another commit
+    assert broken(site).precheck()["reason"] == "hand-merge"
 
 
-def test_merges_before_the_previous_deploy_dont_count(site):
-    site.merge(at="2026-12-31T08:30:00Z", task="older/v1/T1")
-    assert broken(site).precheck()["answer"] == "yes"
+def test_a_deploy_holding_several_merges_is_no_whoever_made_them(site, monkeypatch):
+    # A second merge on the line between the two deploys, which nobody recorded (the owner's, by hand):
+    # the ledger still has one agent merge for the newest commit, and the answer is no.
+    log = [{"sha": "c-newest", "parents": ["c-hand", "c-feature"]}, {"sha": "c-hand", "parents": ["c-prev", "c-x"]},
+           {"sha": "c-prev", "parents": ["c-old"]}]
+    monkeypatch.setattr(host, "_code_log", lambda ctx, factory: log)
+    out = broken(site).precheck()
+    assert out["reason"] == "several-merges" and out["held_commits"] == ["c-newest", "c-hand"]
+
+
+def test_another_factorys_merge_in_the_deploy_is_no(site):
+    site.merge(at="2026-12-31T09:55:00Z", factory="web", task="web-plan/v1/T1")  # the same commit, recorded by web
+    assert broken(site).precheck()["reason"] == "other-factory-merge"
+
+
+def test_a_deploy_whose_merge_is_only_another_factorys_is_no(ns_root, site):
+    for p in (ns_root / "ledger").rglob("*.md"):
+        p.unlink()
+    site.merge(at="2026-12-31T09:50:00Z", factory="web", task="web-plan/v1/T1")
+    assert broken(site).precheck()["reason"] == "other-factory-merge"
+
+
+@pytest.mark.parametrize("log", ["down", [{"sha": "c-newest", "parents": ["c-elsewhere"]}], []])
+def test_a_code_host_that_cant_say_what_the_deploy_holds_is_no(site, monkeypatch, log):
+    def read(ctx, factory):
+        if log == "down":
+            raise OutsideFailure("the code host didn't answer")
+        return log
+    monkeypatch.setattr(host, "_code_log", read)
+    assert broken(site).precheck()["reason"] == "code-host-unread"
 
 
 def test_a_one_row_plan_is_no(site):
@@ -222,6 +259,18 @@ def test_a_one_row_plan_is_no(site):
 def test_the_plan_must_say_safe_to_roll_back_yes(site, design):
     site.plan(design, TWO_ROWS)
     assert broken(site).precheck()["reason"] == "not-safe"
+
+
+REAL_CODE_LOG = host._code_log
+
+
+def test_with_no_repo_address_the_code_host_isnt_read_and_the_answer_is_no(site, monkeypatch):
+    monkeypatch.setattr(host, "_code_log", REAL_CODE_LOG)  # the real read: the project gives no repo address
+    assert broken(site).precheck()["reason"] == "code-host-unread"
+
+
+def test_the_answer_says_where_the_plan_was_read(site):
+    assert broken(site).precheck()["plan_read_from"] == "factories/dev/plans/fix-home/v1"
 
 
 def test_a_merge_with_no_task_or_no_plan_is_no(ns_root, site):

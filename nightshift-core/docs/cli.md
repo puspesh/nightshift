@@ -462,15 +462,18 @@ Whether an auto rollback may run, for the factory's incident `KEY` (the relay's 
 2. The newest production deploy is the live one, and it fails its check.
 3. The failure began within the rollback window after that deploy.
 4. The previous production deploy passed its check, and the host's declared `rollback_depth` is at least 1.
-5. Exactly one merge effect is recorded done between the two deploys, by an agent. Its evidence names a `task` of a plan version with at least two task rows, and that plan's design.md says "safe to roll back: yes". The plan is read from its frozen copy, `factories/F/plans/<slug>/v<N>/`, else from `--plan-dir` (a repo-home plan the lead has checked out).
+5. The newest deploy holds exactly one change over the previous one. On the code host (`commit_log` on the factory's one repo and base branch), the newest deploy's commit is one merge whose first parent is the previous deploy's commit. Whoever made the commits doesn't matter: a second merge, the owner's own included, gives no, and so does a code host that can't be read.
+6. That merge commit is recorded done in the ledger by an agent of this factory, matched by the commit its evidence names, in any factory's records. None recorded, or one done by the owner, is a hand merge; another factory's is no.
+7. The merge's evidence names a `task` of a plan version with at least two task rows, and that plan's design.md says "safe to roll back: yes". The plan is read from its frozen copy, `factories/F/plans/<slug>/v<N>/`, else from `--plan-dir` (a repo-home plan the lead has checked out). The answer's `plan_read_from` says which.
 
 Otherwise it answers no, with the first `reason` that failed and `why` in words:
 
 - the incident: `test-alert` (a test alert runs the pre-check and never rolls back), `unknown-incident`, `other-factory`, `not-an-incident`, `incident-closed`;
 - the deploys: `nothing-live`, `newest-not-live`, `live-passes`, `failure-before-deploy`, `outside-window`, `no-previous`, `previous-failed`, `past-depth`;
-- the merges and the plan: `hand-merge` (a done-by-owner merge, or none in the ledger), `several-merges`, `no-task`, `no-plan`, `one-row-plan`, `not-safe`.
+- what the deploy holds: `code-host-unread`, `several-merges`, `hand-merge` (the owner's merge, or one nobody recorded), `other-factory-merge`;
+- the plan: `no-task`, `no-plan`, `one-row-plan`, `not-safe`.
 
-After a no, the lead raises a "now" to-do. Result: `rollback` (true or false), `answer` (`yes` or `no`), `reason`, `why`, and what it found: `factory`, `incident`, `target`, `window_minutes`, `failure_since`, `from_deploy` and `to_deploy` (the rollback's key fields for the intent), `rollback_depth`, `merges`, `task`. It writes nothing.
+After a no, the lead raises a "now" to-do. Result: `rollback` (true or false), `answer` (`yes` or `no`), `reason`, `why`, and what it found: `factory`, `incident`, `target`, `window_minutes`, `failure_since`, `from_deploy` and `to_deploy` (the rollback's key fields for the intent), `rollback_depth`, `held_commits` (what the newest deploy holds, newest first), `merges` (the recorded merges of it), `task`, `plan_read_from`. It writes nothing.
 
 The window is the effect's setting `effect_settings.rollback_previous.rollback_window`. The older `incident.rollback_window` is still read, and when both are set the shorter wins. It is 30 minutes when neither is set. Exit 3, before anything is read, when the factory's window from either key is longer than its type's (30 minutes when the type sets none): `config validate` refuses that first (rule `auto-effects`), and this is the second guard.
 

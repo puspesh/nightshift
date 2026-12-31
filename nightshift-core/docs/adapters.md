@@ -135,7 +135,7 @@ Tasks, labels and links. One store per project, with a label per factory, except
 |---|---|---|---|
 | `create` | factory label, title, fields, actor, lead number | task id | required |
 | `update` | task id, fields, actor, lead number | new state | required |
-| `close` | task id, reason, actor, lead number | closed state | required |
+| `close` | task id, reason, actor, and the lead number or, when a factory ends, the end change's id (from the orchestrator, for a task that change marks `close`) | closed state | required |
 | `label` | task id, labels | | required |
 | `link` | task id, depends on (may be another factory's task) | | cross-factory links go through intake instead |
 | `list` | label, stage | task ids with stage | required |

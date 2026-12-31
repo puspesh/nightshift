@@ -106,3 +106,99 @@ def test_build_is_reproducible(tmp_path, built):
     zpath, _ = built
     again = package.build(tmp_path / "again", src=SOURCE)
     assert again.read_bytes() == zpath.read_bytes()
+
+
+# ---- change entries and the release step (core-follow-ups-5, scope item 10) ----------------------------
+
+INTRO = "# Changelog\n\nVersions.\n\n"
+OLD = "## 0.2.0\n\n### Before\n\n- Old.\n"
+WAITING = "## Unreleased\n\n### From an older plan\n\n- Kept.\n\n"
+
+
+def skill_folder(tmp_path, log=INTRO + WAITING + OLD, version="0.3.0", **entries):
+    skill = tmp_path / "skill"
+    (skill / "changelog.d").mkdir(parents=True)
+    (skill / "VERSION").write_text(version + "\n")
+    (skill / "CHANGELOG.md").write_text(log)
+    (skill / "changelog.d" / "README.md").write_text("# Change entries\n")
+    for name, text in entries.items():
+        (skill / "changelog.d" / f"{name.replace('_', '-')}.md").write_text(text)
+    return skill
+
+
+def left(skill):
+    return sorted(p.name for p in (skill / "changelog.d").iterdir())
+
+
+def test_the_release_collects_every_entry_file_once_after_the_unreleased_ones(tmp_path):
+    skill = skill_folder(tmp_path, plan_b_T10="### B ten\n\n- Ten.\n", plan_b_T2="### B two\n\n- Two.\n",
+                         plan_a_T1="### A one\n\n- One.\n\n\n")
+    assert package.release(skill) == ["plan-a-T1.md", "plan-b-T2.md", "plan-b-T10.md"]
+    want = (INTRO + "## 0.3.0\n\n### From an older plan\n\n- Kept.\n\n### A one\n\n- One.\n\n### B two\n\n- Two.\n\n"
+            "### B ten\n\n- Ten.\n\n" + OLD)
+    assert (skill / "CHANGELOG.md").read_text() == want
+    assert left(skill) == ["README.md"]
+    assert package.release(skill) == []  # again: nothing moves, nothing doubles
+    assert (skill / "CHANGELOG.md").read_text() == want
+
+
+def test_the_release_works_with_no_unreleased_section(tmp_path):
+    skill = skill_folder(tmp_path, log=INTRO + OLD, plan_a_T1="### A one\n\n- One.\n")
+    package.release(skill)
+    assert (skill / "CHANGELOG.md").read_text() == INTRO + "## 0.3.0\n\n### A one\n\n- One.\n\n" + OLD
+
+
+def test_a_release_that_stopped_before_removing_the_files_is_finished(tmp_path):
+    entry = "### A one\n\n- One.\n"
+    skill = skill_folder(tmp_path, plan_a_T1=entry)
+    package.release(skill)
+    log = (skill / "CHANGELOG.md").read_text()
+    (skill / "changelog.d" / "plan-a-T1.md").write_text(entry)  # as if it was never removed
+    assert package.release(skill) == ["plan-a-T1.md"]
+    assert (skill / "CHANGELOG.md").read_text() == log and left(skill) == ["README.md"]
+
+
+@pytest.mark.parametrize("kw, problem", [
+    ({"version": "0.2.0", "plan_a_T1": "### A\n"}, "already has a section for 0.2.0"),
+    ({"version": "0.2.0"}, "already has a section for 0.2.0"),
+    ({"notes": "### A\n"}, "not named"),
+    ({"plan_a_T1": "- no heading\n"}, "must start with"),
+    ({"plan_a_T1": "### A\n\n## 0.9.0\n"}, "must start with"),
+    ({"log": INTRO + OLD}, "nothing to release"),
+])
+def test_a_release_that_would_lose_or_misplace_an_entry_changes_nothing(tmp_path, kw, problem):
+    skill = skill_folder(tmp_path, **kw)
+    before = (skill / "CHANGELOG.md").read_text(), left(skill)
+    with pytest.raises(package.PackageError, match=problem):
+        package.release(skill)
+    assert ((skill / "CHANGELOG.md").read_text(), left(skill)) == before
+
+
+def test_two_prs_that_each_add_an_entry_file_never_conflict(tmp_path):
+    skill = skill_folder(tmp_path)
+
+    def git(*args):
+        out = subprocess.run(["git", "-c", "user.name=Example", "-c", "user.email=example@users.noreply.github.com",
+                              "-c", "commit.gpgsign=false", "-C", str(skill), *args], capture_output=True, text=True)
+        assert out.returncode == 0, out.stdout + out.stderr
+    git("init", "-q", "-b", "base")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    for name in ("plan-a-T1", "plan-a-T2"):
+        git("checkout", "-qb", name, "base")
+        (skill / "changelog.d" / f"{name}.md").write_text(f"### {name}\n\n- Changed.\n")
+        git("add", "-A")
+        git("commit", "-qm", name)
+    git("checkout", "-q", "base")
+    for name in ("plan-a-T1", "plan-a-T2"):
+        git("merge", "-q", "--no-ff", "-m", f"merge {name}", name)
+    assert package.release(skill) == ["plan-a-T1.md", "plan-a-T2.md"]
+    log = (skill / "CHANGELOG.md").read_text()
+    assert log.count("### plan-a-T1") == log.count("### plan-a-T2") == log.count("### From an older plan") == 1
+
+
+def test_the_repos_own_entries_are_well_named_and_stay_out_of_the_package(built):
+    _, skill = built
+    assert (package.SKILL_SRC / "changelog.d" / "README.md").is_file()
+    package.entry_files()  # raises on a file with another name
+    assert not (skill / "changelog.d").exists()

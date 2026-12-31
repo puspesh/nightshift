@@ -4,7 +4,7 @@ One record file per entry at
 ``factories/<factory>/calendars/<calendar folder>/<yyyy-mm>/<id>.md`` in the project's
 ``nightshift/`` folder (docs/formats.md), with the fields of
 schemas/records/calendar-entry.json. The folder comes from ``nslib.calendar.folder`` and
-``<yyyy-mm>`` is the month of the entry's ``start``. Ids come from ``nslib.ids``.
+``<yyyy-mm>`` is the month of the entry's ``start``. ``add`` writes through ``records.write_record``.
 
 ``ns.py calendar`` (nslib/calendar.py) checks scope, the one writer and the shared rule before
 it calls this adapter; the adapter itself only stores. Nothing is ever deleted: ``cancel`` sets
@@ -67,9 +67,6 @@ class Calendar:
     def base(self, factory: str) -> Path:
         return self.root / "factories" / records.check_name(factory, "factory") / "calendars"
 
-    def path(self, factory: str, name: str, start: str, entry_id: str) -> Path:
-        return self.base(factory) / calendar.folder(name) / _month(start) / f"{entry_id}.md"
-
     def _find(self, factory: str, entry_id: str) -> Path:
         records.check_id(entry_id, "entry id")
         hits = sorted(self.base(factory).glob(f"*/*/{entry_id}.md")) if self.base(factory).is_dir() else []
@@ -95,18 +92,9 @@ class Calendar:
         return sorted(out, key=_sort_key)
 
     def add(self, factory: str, fields: dict) -> dict:
-        now = records.now_iso(self.ctx)
-        for _ in range(ids.NEW_ID_TRIES):
-            data = records.stamp({**fields, "updated_by": self.ctx.role, "updated_at": now}, self.ctx,
-                                 ids.new_id(self.ctx.role, now=self.ctx.now))
-            _check(data)
-            path = self.path(factory, data["calendar"], data["start"], data["id"])
-            try:
-                ids.write_new(path, records.join_front_matter(data))
-                return {"id": data["id"], "path": records.rel(self.ctx, path)}
-            except FileExistsError:
-                continue
-        raise Refused(f"no free id for {self.ctx.role}")
+        fields = {**fields, "updated_by": self.ctx.role, "updated_at": records.now_iso(self.ctx)}
+        out = records.write_record(self.ctx, SCHEMA, fields, factory=factory)
+        return {"id": out["id"], "path": out["path"]}
 
     def _rewrite(self, path: Path, fields: dict) -> dict:
         fields = {**fields, "updated_by": self.ctx.role, "updated_at": records.now_iso(self.ctx)}

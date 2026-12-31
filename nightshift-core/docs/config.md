@@ -90,7 +90,7 @@ Shared fields (both files): `mode`, `lifetime`, `ends_when`, `scope`, `goals`, `
 
 Some points worth stating here:
 
-- `scope`, and each area's `scope`, is a map from a **place** to path patterns in it. A place is a repo name from nightshift.yaml `repos`, or a tool name from `tools` (a Drive folder tree, a calendar, a design space), so a factory with no repo states its scope the same way: `drive: ["Content/**"]`. Paths are glob patterns in that place's own path form. Two scopes overlap only where they share a place, after a tool place is resolved to its connector or service role, and a pattern in each can match the same path. The validator checks overlap between areas inside a factory and across factories, and that each area's scope lies inside the factory's.
+- `scope`, and each area's `scope`, is a map from a **place** to path patterns in it. A place is a repo name from nightshift.yaml `repos`, or a tool name from `tools` (a Drive folder tree, a calendar, a design space), so a factory with no repo states its scope the same way: `drive: ["Content/**"]`. Paths are glob patterns in that place's own path form. Two scopes overlap only where they share a place, after a tool place is resolved to its connector or service role, and a pattern in each can match the same path. A calendar belongs to its factory, so a calendar's name in two factories is no overlap (docs/adapters.md, "calendar"). The validator checks overlap between areas inside a factory and across factories, and that each area's scope lies inside the factory's.
 
 - `tools` entries name either a service `role` (reached through the adapter that nightshift.yaml names, unless `adapter` is set) or an account `connector`. Credentials are named by kind (`secret: network`), never stored. A role gets a tool by name, or one relay route as `tool:route` (the tool's `via: relay`; the route must be one its `routes` and nightshift.yaml's relay block list).
 - `auto_after` (`runs`, default 10; `days`, default 30) is when the steward proposes moving an action to auto (docs/formats.md, "Moving an action to auto"). `runs` is `replace`: a lower count is a loosening, so any change to it needs the owner. `days` is `down`: a shorter window tightens. `proposals_per_week` (default 5, `down`) caps the work proposals the steward files for the factory in a week.
@@ -115,6 +115,8 @@ How factory.yaml combines with the type, and which way is a tightening, is writt
 | `shrink` | replaces (lists, or map keys) | removing entries | adding entries |
 | `grow` | replaces (lists of checks or guardrails) | adding entries | removing entries |
 | `merge` | an object combined key by key, each child by its own rule | by children | by children |
+
+In a `merge` map, a factory value of `null` leaves out a key the type has, such as `agents: {dev-lead: null, web-lead: {...}}` for a second factory whose lead has its own name. A `null` for a key the type doesn't have is refused.
 
 For maps (`scope`, `tools`, `agents`, `actions`), `x-keys` says what adding or removing a key means: `shrink` (removing tightens, adding loosens), `fixed` (both loosen: removing a reviewer weakens checks), or `order` (a missing key counts as its `x-missing` value; for actions that is `approval`, so removing an action or listing it as approval tightens, and adding an auto action loosens).
 

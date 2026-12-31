@@ -47,6 +47,6 @@ Read the generic lead role first; this file only adds to it. Commands are in doc
 
 ### Effects and closing, also:
 
-- **Publishing** is `publish_post`, and **sending** is `send_email`. Both are done by the owner by hand (C2). Their key is the item id and `package_hash`, the hash of the package the post-checker passed. Write the intent, ask for approval with that hash (C1), and give the owner the package to publish or send.
+- **Publishing** is `publish_post`, and **sending** is `send_email`. Both are done by the owner by hand (C2). Their key is the item id and `package_hash`, the hash of the package the post-checker passed. Ask for approval with that hash (C1). Once it is approved, ask the orchestrator to write the intent: only it writes one for a step the owner does, and `effect intent` refuses yours. Then the owner gets the package to publish or send.
 - When the owner says it is out, ask the orchestrator to record it with `effect done-by-owner`, citing the owner's message: only the orchestrator writes that event. Then set the entry's status to `done` with `calendar update` (C5), and give the intent to the post-checker to check.
 - An item that is dropped or moved changes its entry the same run: `calendar update` for a new slot, `calendar cancel` with the reason for a dropped one. Nothing deletes an entry.

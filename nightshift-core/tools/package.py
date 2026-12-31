@@ -3,6 +3,7 @@
 
     python3 tools/package.py [--out DIR] [--allow-dirty]
     python3 tools/package.py --check DIR_OR_ZIP
+    python3 tools/package.py --release
 
 The zip holds one folder, ``nightshift-core/``, with SKILL.md at its top, so
 that the upload finds ``nightshift-core/SKILL.md``. Into it go the skill
@@ -19,6 +20,11 @@ checkout) to that commit.
 Before writing, the package is checked (``check``): the SKILL.md front matter
 and size limits for an uploaded skill, every relative link inside it, the
 VERSION against the CHANGELOG, the control page's files, and a secrets scan. Any problem stops the build.
+
+``--release`` is the release PR's step, run once VERSION holds the new version: it moves
+CHANGELOG.md's "## Unreleased" entries under that version, adds each entry file of
+``changelog.d/`` after them and removes those files (``release``). The folder itself is
+never packaged: its entries reach the package through CHANGELOG.md.
 
 Standard library only. The zip is reproducible: sorted entries, fixed times.
 """
@@ -56,6 +62,8 @@ CONTROL_PAGE = ("control-page/index.html", "control-page/app.js", "control-page/
                 "control-page/samples/days.json")
 SKIP_PARTS = {"__pycache__", ".pytest_cache", ".git"}
 SKIP_SUFFIXES = {".pyc", ".pyo"}
+ENTRIES = "changelog.d"  # one file per change entry, in the skill folder (changelog.d/README.md)
+ENTRY_RE = re.compile(r"^(?P<plan>[a-z0-9]+(?:-[a-z0-9]+)*)-T(?P<task>[1-9][0-9]*)\.md$")
 ZIP_TIME = (2026, 1, 1, 0, 0, 0)
 
 # Limits for an uploaded skill. claude.ai's help page and the Agent Skills
@@ -94,7 +102,7 @@ def collect() -> dict[str, bytes]:
     """Package path (under nightshift-core/) -> bytes, from the repo."""
     files: dict[str, bytes] = {}
     for p in sorted(SKILL_SRC.rglob("*")):
-        if _wanted(p):
+        if _wanted(p) and p.relative_to(SKILL_SRC).parts[0] != ENTRIES:
             files[p.relative_to(SKILL_SRC).as_posix()] = p.read_bytes()
     for src, dst in EXTRA:
         base = CORE / src
@@ -110,6 +118,56 @@ def collect() -> dict[str, bytes]:
                     raise PackageError(f"{rel} would be packaged twice")
                 files[rel.as_posix()] = p.read_bytes()
     return files
+
+
+# --------------------------------------------------------------------------
+# The release step: change entries into CHANGELOG.md
+
+
+def entry_files(skill: Path = SKILL_SRC) -> list[Path]:
+    """The change entry files, by plan and then task number. A file with another name stops it."""
+    found = [p for p in (skill / ENTRIES).glob("*") if p.name != "README.md"] if (skill / ENTRIES).is_dir() else []
+    bad = sorted(p.name for p in found if not ENTRY_RE.match(p.name))
+    if bad:
+        raise PackageError(f"{ENTRIES}/ holds files not named <plan>-<task>.md: {', '.join(bad)}")
+    return sorted(found, key=lambda p: (ENTRY_RE.match(p.name)["plan"], int(ENTRY_RE.match(p.name)["task"])))
+
+
+def release(skill: Path = SKILL_SRC) -> list[str]:
+    """Collect the change entries under VERSION's section of CHANGELOG.md and remove their files.
+
+    Entries already under "## Unreleased" come first, as they are. CHANGELOG.md is written before any file
+    is removed, so a run that stopped between the two is finished by the next one: no entry is lost or
+    added twice. Returns the names of the files removed."""
+    version = (skill / "VERSION").read_text(encoding="utf-8").strip()
+    log = skill / "CHANGELOG.md"
+    text = log.read_text(encoding="utf-8")
+    paths = entry_files(skill)
+    entries = [p.read_text(encoding="utf-8").strip() for p in paths]
+    for p, entry in zip(paths, entries):
+        if not entry.startswith("### ") or re.search(r"^##? ", entry, re.M):
+            raise PackageError(f"{ENTRIES}/{p.name} must start with a ### heading and hold no # or ## heading")
+    parts = re.split(r"^(?=## )", text, flags=re.M)  # the intro, then one part per section
+    heads = [part.splitlines()[0].strip() if part else "" for part in parts]
+    at = heads.index("## Unreleased") if "## Unreleased" in heads else None
+    if f"## {version}" in heads:
+        done = parts[heads.index(f"## {version}")]
+        if at is not None or any(entry not in done for entry in entries):
+            raise PackageError(f"CHANGELOG.md already has a section for {version}: set VERSION to the new version first")
+    else:
+        old = parts.pop(at).partition("\n")[2].strip() if at is not None else ""
+        where = at if at is not None else next((i for i, h in enumerate(heads) if h.startswith("## ")), len(parts))
+        body = "\n\n".join(b for b in [old, *entries] if b)
+        if not body:
+            raise PackageError(f"nothing to release: no entry under Unreleased or in {ENTRIES}/")
+        parts[:where] = ["".join(parts[:where]).rstrip("\n") + "\n\n"]
+        parts.insert(1, f"## {version}\n\n{body}\n" + ("\n" if parts[1:] else ""))
+        tmp = log.with_name(".CHANGELOG.md.tmp")
+        tmp.write_text("".join(parts), encoding="utf-8")
+        tmp.replace(log)
+    for p in paths:
+        p.unlink()
+    return [p.name for p in paths]
 
 
 def _git(*args) -> str:
@@ -302,6 +360,7 @@ def main(argv=None) -> int:
     p.add_argument("--out", default=str(Path(tempfile.gettempdir()) / "nightshift-package"))
     p.add_argument("--allow-dirty", action="store_true")
     p.add_argument("--check", metavar="DIR_OR_ZIP")
+    p.add_argument("--release", action="store_true")
     a = p.parse_args(argv)
     try:
         if a.check:
@@ -309,6 +368,12 @@ def main(argv=None) -> int:
             for line in problems:
                 print(line)
             return 1 if problems else 0
+        if a.release:
+            print("\n".join(release()) or f"no files in {ENTRIES}/")
+            return 0
+        waiting = [e.name for e in entry_files()]
+        if waiting:
+            print(f"not in this package's CHANGELOG.md yet (run --release first): {', '.join(waiting)}", file=sys.stderr)
         path = build(Path(a.out), allow_dirty=a.allow_dirty)
     except PackageError as exc:
         print(exc, file=sys.stderr)

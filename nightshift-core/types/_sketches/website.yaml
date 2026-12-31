@@ -103,60 +103,6 @@ type:
     urgent_alerts: queue
 
 registry:
-  rollback_previous:
-    name: rollback_previous
-    version: 1
-    summary: "Roll the target back to its previous deploy."
-    through:
-      role: host
-    executor:
-      who: [lead]
-      operation: rollback
-    pre_check:
-      - id: rollback-pre-check
-        text: "The live target fails its check, the failure began within the rollback window after the newest deploy, the previous deploy passed, and the plan behind the newest deploy says a rollback is safe."
-    key: [incident_key, target_deploy]
-    search: list_deploys
-    verified_when:
-      - id: previous-live
-        text: "The previous deploy is live and the uptime service reports recovered."
-    verifiable: true
-    undo:
-      text: "Merge the fix and promote it."
-      effect: promote
-    checker: reviewer
-    release_kind: rollback
-    may_duplicate: false
-    never_auto: false
-    after:
-      - id: freeze
-        text: "Announce a freeze on deploys to the target."
-      - id: fix-to-do
-        text: "Raise one to-do for the owner: merge the fix and promote."
-  promote:
-    name: promote
-    version: 1
-    summary: "Make a chosen deploy the live one."
-    through:
-      role: host
-    executor:
-      who: [owner]
-    pre_check:
-      - id: deploy-is-approved
-        text: "The deploy holds the approved commit."
-    key: [target, deploy]
-    search: list_deploys
-    verified_when:
-      - id: deploy-live
-        text: "The chosen deploy is live and passes its check."
-    verifiable: true
-    undo:
-      text: "Roll back to the previous deploy."
-      effect: rollback_previous
-    checker: reviewer
-    release_kind: deploy
-    may_duplicate: false
-    never_auto: true
   merge_content_pr:
     name: merge_content_pr
     version: 1

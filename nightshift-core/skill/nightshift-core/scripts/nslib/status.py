@@ -368,6 +368,9 @@ SETTABLE_KINDS = ("lead", "worker", "reviewer", "steward", "validator")
 # The route word for a role reached by the coordinator route rather than a thread of its own
 # (the orchestrator has none); agents message it with message_coordinator.
 COORDINATOR_ROUTE = "coordinator"
+# Kinds that each run in a thread of its own, so the route word is refused for them (the steward
+# is a standing thread). Existing rows are left as they are.
+OWN_THREAD_KINDS = ("lead", "worker", "reviewer", "validator", "steward")
 
 
 def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None, deadline=None):
@@ -400,6 +403,9 @@ def agents_set(ctx, role, thread, model, factory=None, kind=None, area=None, dea
         role if role in SETTABLE_KINDS else None)
     if kind not in records.GENERIC_KINDS or (kind in records.NAMED_KINDS and kind != role):
         raise UsageError(f"give --kind for {role} (one of {', '.join(k for k in SETTABLE_KINDS if k != 'steward')})")
+    if thread == COORDINATOR_ROUTE and kind in OWN_THREAD_KINDS:
+        raise Refused(f"{role} is a {kind}, which runs in a thread of its own: give its thread id, not "
+                      f"{COORDINATOR_ROUTE!r} (actions.md, \"Answers\")")
     if deadline is not None and kind in records.LONG_RUNNING:
         raise UsageError(f"{role} is a {kind}: only a transitory agent (worker, reviewer, validator) has a deadline")
     now = records.now_iso(ctx)

@@ -110,6 +110,53 @@ def freeze_holding(root, now, effect_type, factory, role):
     return None
 
 
+ROLLBACK = "rollback_previous"
+
+
+def _holds_after_rollback(ctx, factory) -> bool:
+    """Whether the factory's host adapter declares hold_after_rollback; False when it can't be read.
+    A host adapter is reached through the relay, so its folder may hold only its manifest."""
+    try:
+        name = _adapters.name_for(ctx, "host", factory)
+    except NsError:
+        return False
+    folder = next((d / name for d in _adapters.search_dirs("host") if (d / name / "adapter.yaml").is_file()), None)
+    caps = _adapters.manifest(folder).get("capabilities") if folder else None
+    return (caps or {}).get("hold_after_rollback") is True
+
+
+def rollback_holding(ctx, rules: dict, effect_type: str, factory) -> dict | None:
+    """The rollback that freezes ``effect_type`` for an intent of ``factory``, else None.
+
+    With hold_after_rollback, a merge or deploy effect (a type whose release_kind is deploy) on a target
+    of the factory is frozen from a rollback_previous done (or done-by-owner) for that target until a
+    later done of the effect that ends it (the rollback's undo, promote). The freeze is in the ledger,
+    not in an announcement, so a merge before the announcement is held too. It never holds the
+    rollback itself, nor the effect that ends it."""
+    effects_ = rules.get("effects") or {}
+    ends = ((effects_.get(ROLLBACK) or {}).get("undo") or {}).get("effect")
+    if effect_type in (ROLLBACK, ends) or (effects_.get(effect_type) or {}).get("release_kind") != "deploy":
+        return None
+    targets = {t.get("name") for t in rules.get("targets") or [] if isinstance(t, dict) and t.get("name")}
+    if not targets:
+        return None
+    evs = _events(ctx.root)
+    intents = {e.get("id"): e for e in evs if e.get("kind") == "intent"}
+    last = {}  # target -> (rollback done or None, its intent)
+    for e in evs:
+        if e.get("kind") not in ("done", "done-by-owner") or e.get("effect_type") not in (ROLLBACK, ends):
+            continue
+        i = intents.get(e.get("effect_id")) or {}
+        target = (i.get("key_fields") or {}).get("target")
+        if target in targets:
+            last[target] = (e if e.get("effect_type") == ROLLBACK else None, i)
+    for target in sorted(last):
+        done, i = last[target]
+        if done is not None and _holds_after_rollback(ctx, i.get("factory")):
+            return {"rollback": done["id"], "target": target}
+    return None
+
+
 # --------------------------------------------------------------------------
 # Small helpers
 
@@ -413,6 +460,13 @@ def intent(
     if frozen is not None:
         err = Frozen(f"{effect_type} is held by announcement {frozen['id']} until {frozen['expires_at']}")
         err.result = {"announcement": frozen["id"], "expires_at": frozen["expires_at"]}
+        raise err
+    # A rollback on a host that holds deploys freezes merges and deploys on its target until a promote.
+    held = rollback_holding(ctx, rules, effect_type, factory)
+    if held is not None:
+        err = Frozen(f"{effect_type} is frozen on target {held['target']} by rollback {held['rollback']} "
+                     "until a promote is done")
+        err.result = dict(held)
         raise err
 
     # An earlier intent with the same key: done already, or open (a crash before the log).

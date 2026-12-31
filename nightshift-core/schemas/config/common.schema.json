@@ -39,7 +39,8 @@
         "code_host",
         "uptime",
         "task_store",
-        "other_model"
+        "other_model",
+        "calendar"
       ]
     },
     "sha256": {

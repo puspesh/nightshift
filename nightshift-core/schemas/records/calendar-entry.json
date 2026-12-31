@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/calendar-entry.json",
+  "title": "Calendar entry",
+  "description": "One dated entry of one calendar. Single writer: the lead of the area whose scope holds the calendar. Never deleted: cancelling sets status cancelled, so the record keeps what was planned.",
+  "x-path": "factories/<factory>/calendars/<calendar folder>/<yyyy-mm>/<id>.md",
+  "x-writer": "the lead of the area whose scope holds the calendar",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "common.json#/$defs/base"
+    }
+  ],
+  "required": [
+    "id",
+    "calendar",
+    "title",
+    "start",
+    "status",
+    "refs",
+    "updated_by",
+    "updated_at"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "calendar": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The calendar's name as the factory's scope gives it, such as \"Content calendar\"."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "start": {
+      "oneOf": [
+        {
+          "$ref": "common.json#/$defs/date"
+        },
+        {
+          "$ref": "common.json#/$defs/timestamp"
+        }
+      ],
+      "description": "A date (yyyy-mm-dd), or a timestamp with its offset."
+    },
+    "end": {
+      "oneOf": [
+        {
+          "$ref": "common.json#/$defs/date"
+        },
+        {
+          "$ref": "common.json#/$defs/timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional, in the same form as start."
+    },
+    "status": {
+      "enum": [
+        "planned",
+        "confirmed",
+        "done",
+        "cancelled"
+      ]
+    },
+    "refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Task ids, intake ids or request ids the entry belongs to."
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "updated_by": {
+      "$ref": "common.json#/$defs/role",
+      "description": "The role that made the last change."
+    },
+    "updated_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    }
+  },
+  "examples": [
+    {
+      "skill": "0.1.0",
+      "written_at": "2027-01-04T09:30:00Z",
+      "role": "content-lead",
+      "id": "content-lead-20270104T093000Z-a1b2",
+      "calendar": "Content calendar",
+      "title": "Publish the spring launch post",
+      "start": "2027-03-02",
+      "end": null,
+      "status": "planned",
+      "refs": [
+        "spring-launch/v1/T3"
+      ],
+      "notes": "Draft is in review.",
+      "updated_by": "content-lead",
+      "updated_at": "2027-01-04T09:30:00Z"
+    },
+    {
+      "skill": "0.1.0",
+      "written_at": "2027-01-04T09:45:00Z",
+      "role": "content-lead",
+      "id": "content-lead-20270104T094500Z-c3d4",
+      "calendar": "Content calendar",
+      "title": "Release call",
+      "start": "2027-03-05T15:00:00+05:30",
+      "end": "2027-03-05T15:30:00+05:30",
+      "status": "confirmed",
+      "refs": [],
+      "notes": null,
+      "updated_by": "content-lead",
+      "updated_at": "2027-01-04T09:45:00Z"
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/adapters/calendar.schema.json",
+  "title": "Calendar adapter: dated entries a factory plans by",
+  "description": "Manifest of an adapter for the calendar role. Operations come from docs/adapters.md; all five are required. A shared calendar's writes are refused until its own plan adds an effect type for them (calendar plan, decision D2).",
+  "type": "object",
+  "required": [
+    "adapter",
+    "role",
+    "version",
+    "summary",
+    "operations",
+    "capabilities"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "adapter": {
+      "$ref": "adapter.schema.json#/$defs/adapter"
+    },
+    "role": {
+      "const": "calendar"
+    },
+    "version": {
+      "$ref": "adapter.schema.json#/$defs/version"
+    },
+    "summary": {
+      "$ref": "adapter.schema.json#/$defs/summary"
+    },
+    "operations": {
+      "description": "Every operation is required, so the list holds all five.",
+      "type": "array",
+      "minItems": 5,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "list",
+          "get",
+          "add",
+          "update",
+          "cancel"
+        ]
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "lives_in",
+        "shared",
+        "timezones",
+        "reached_via"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lives_in": {
+          "enum": [
+            "project_files",
+            "outside"
+          ]
+        },
+        "shared": {
+          "description": "True when people outside the project see or change the calendar. Its writes are then shared writes, which the owner approves, and are refused until an effect type for them exists.",
+          "type": "boolean"
+        },
+        "timezones": {
+          "description": "True when the calendar stores a timestamp's offset as given.",
+          "type": "boolean"
+        },
+        "reached_via": {
+          "enum": [
+            "files",
+            "api"
+          ]
+        }
+      }
+    },
+    "setup": {
+      "$ref": "adapter.schema.json#/$defs/setup"
+    },
+    "limits": {
+      "$ref": "adapter.schema.json#/$defs/limits"
+    }
+  }
+}

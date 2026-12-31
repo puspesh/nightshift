@@ -49,6 +49,7 @@ The writer column follows the spec's one-writer-per-file table. The writer's rol
 | Ledger event | `ledger/<yyyy-mm>/<id>.md` | whoever the event is about (below) | `ledger-event.json` |
 | Run record | `factories/<name>/runs/<yyyy-mm>/<run-id>.md` | the run's lead | `run-record.json` |
 | Task file | `factories/<name>/tasks/<id>.md` (task files adapter only) | the factory's lead | `task.json` |
+| Calendar entry | `factories/<factory>/calendars/<calendar folder>/<yyyy-mm>/<id>.md` (files calendar adapter only; `<yyyy-mm>` is the month of `start`). The calendar folder is the calendar's name lowercased, with each run of characters other than a-z and 0-9 turned into one hyphen and hyphens trimmed from both ends ("Content calendar" becomes `content-calendar`); two names in one factory that give the same folder are refused | the lead of the area whose scope holds the calendar | `calendar-entry.json` |
 | Checkpoint | `agents/<role>/state.md` | the agent that holds the role | `checkpoint.json` |
 | Role file | `type/roles/<role>.md` in a factory type; generic roles in the core skill | the type's author | `role.json` |
 | Brief | none: the opening message to an agent | the lead, or the orchestrator for a new lead | `brief.json` |

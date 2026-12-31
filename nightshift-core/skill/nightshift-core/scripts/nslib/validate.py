@@ -827,6 +827,37 @@ _PROVIDED_REF = re.compile(r"^([a-z][a-z0-9_]*(?:-[a-z0-9_]+)*):([a-z][a-z0-9_]*
 _NOT_A_FACTORY = {"decision"}  # docs/plan-tasks.md: decision:<id>
 
 
+def _tasks(p: Project, name: str, f: dict):
+    """(where, fields or None, problem) for each of a factory's tasks, from the task store it uses: its task
+    files, or, for a store kept another way, the store's own ``list`` and ``get``."""
+    from . import NsError, adapters
+    store = next((t["adapter"] for t in (f["effective"].get("tools") or {}).values()
+                  if isinstance(t, dict) and t.get("role") == "task_store" and t.get("adapter")), None)
+    chosen = (p.config.get("services") or {}).get("task_store")
+    store = store or (chosen.get("adapter") if isinstance(chosen, dict) else chosen)
+    folder = None
+    if isinstance(store, str):
+        try:
+            folder = adapters.find("task_store", store)
+        except NsError:
+            pass  # not installed: another rule's finding
+    if folder is None or (adapters.manifest(folder).get("capabilities") or {}).get("reached_via", "files") == "files":
+        tasks = f["dir"] / "tasks"
+        for t in sorted(tasks.glob("*.md")) if tasks.is_dir() else []:
+            try:
+                yield f"tasks/{t.name}", eff.split_front_matter(t.read_text(encoding="utf-8"))[0], None
+            except eff.YamlError as e:
+                yield f"tasks/{t.name}", None, str(e)
+        return
+    ctx = records.make_ctx(p.root, command="config validate")  # reads only, in no role
+    try:
+        call = adapters.load(folder).cli
+        for row in call(["list", "--factory", name], ctx)["tasks"]:
+            yield f"task {row['id']}", call(["get", row["id"], "--factory", name], ctx)["task"], None
+    except (NsError, OSError) as exc:
+        yield "task store", None, f"the task store can't be read: {exc}"
+
+
 def rule_provides(p: Project):
     """Inputs from another factory name one that exists; tasks depend only on names it provides."""
     names = set(p.factories)
@@ -835,12 +866,9 @@ def rule_provides(p: Project):
             for src in item.get("from") or []:
                 if src.startswith("factory:") and src.split(":", 1)[1] not in names:
                     p.add("provides", _f(name, f"intake[{k}]"), f"{src}: no such factory")
-        tasks = f["dir"] / "tasks"
-        for t in sorted(tasks.glob("*.md")) if tasks.is_dir() else []:
-            try:
-                fields, _ = eff.split_front_matter(t.read_text(encoding="utf-8"))
-            except eff.YamlError as e:
-                p.add("provides", _f(name, f"tasks/{t.name}"), str(e))
+        for where, fields, problem in _tasks(p, name, f):
+            if problem:
+                p.add("provides", _f(name, where), problem)
                 continue
             refs = list(fields.get("depends") or []) + list(fields.get("waits_on") or [])
             refs += [f"{l.get('factory')}:" for l in fields.get("links") or [] if isinstance(l, dict)]
@@ -849,14 +877,14 @@ def rule_provides(p: Project):
                     continue
                 m = _PROVIDED_REF.match(ref)
                 if ref.endswith(":") and ref[:-1] not in names:
-                    p.add("provides", _f(name, f"tasks/{t.name}"), f"links to factory {ref[:-1]!r}, which doesn't exist")
+                    p.add("provides", _f(name, where), f"links to factory {ref[:-1]!r}, which doesn't exist")
                 if not m or m.group(1) in _NOT_A_FACTORY:
                     continue
                 other, what = m.groups()
                 if other not in names:
-                    p.add("provides", _f(name, f"tasks/{t.name}"), f"depends on {ref}: no factory {other!r}")
+                    p.add("provides", _f(name, where), f"depends on {ref}: no factory {other!r}")
                 elif what not in (p.factories[other]["effective"].get("provides") or []):
-                    p.add("provides", _f(name, f"tasks/{t.name}"), f"depends on {ref}: {other} doesn't provide {what!r}")
+                    p.add("provides", _f(name, where), f"depends on {ref}: {other} doesn't provide {what!r}")
 
 
 # --- principles, schedules, lock, secrets --------------------------------------
@@ -987,22 +1015,19 @@ def rule_end(p: Project):
         for name, f in p.factories.items():
             if name in p.ending:
                 continue
-            tasks = f["dir"] / "tasks"
-            for t in sorted(tasks.glob("*.md")) if tasks.is_dir() else []:
-                try:
-                    fields, _ = eff.split_front_matter(t.read_text(encoding="utf-8"))
-                except eff.YamlError:
+            for where, fields, problem in _tasks(p, name, f):
+                if problem:
                     continue  # rule_provides reports it
                 if fields.get("stage") == "done" or fields.get("closed_reason"):
                     continue
                 for ref in list(fields.get("depends") or []) + list(fields.get("waits_on") or []):
                     other, _, what = str(ref).partition(":")
                     if other == gone and what in provides and name not in given_to:
-                        p.add("provides", _f(name, f"tasks/{t.name}"),
+                        p.add("provides", _f(name, where),
                               f"depends on {ref}, which ending {gone} takes away, and the end hands no task to {name}")
                 for link in fields.get("links") or []:
                     if isinstance(link, dict) and link.get("factory") == gone and handed.get(link.get("task"), name) != name:
-                        p.add("provides", _f(name, f"tasks/{t.name}"),
+                        p.add("provides", _f(name, where),
                               f"waits on {gone}:{link.get('task')}, and the end doesn't hand that task to {name}")
 
 

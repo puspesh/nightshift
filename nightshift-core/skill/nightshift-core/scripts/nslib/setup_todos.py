@@ -120,7 +120,10 @@ def _steps(root: Path, factory: str | None, raised=()) -> list[dict]:
     parts = eff.factory_parts(root, factory)
     rules = eff.effective(root, factory)[0]
     setup = parts["type"].get("setup") or {}
-    for role in used_services(parts["type"], rules):
+    used = used_services(parts["type"], rules)
+    if "task_store" not in used and _adapter_name(ns, rules, "task_store"):
+        used.append("task_store")  # every factory's tasks go through the chosen store, whatever its type lists
+    for role in used:
         name = _adapter_name(ns, rules, role)
         choose = f"choose-{role.replace('_', '-')}"
         if not name or f"setup:{factory}:{choose}" in raised:

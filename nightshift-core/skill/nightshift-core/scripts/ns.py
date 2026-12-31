@@ -103,17 +103,18 @@ def run_adapter(role, command, argv, ctx):
     from nslib import adapters
     if not argv:
         raise UsageError(f"{command} needs a subcommand")
-    factory = None
-    if "--factory" in argv:
-        i = argv.index("--factory")
-        factory = argv[i + 1] if i + 1 < len(argv) else None
-    name = adapters.name_for(ctx, role, factory)
+    sub = argv[0]
+    if (command, sub) == ("tasks", "migrate"):
+        name, argv = migrate_target(argv)
+    else:
+        name = adapters.name_for(ctx, role, option(argv, "--factory"))
     folder = adapters.find(role, name)
     man = adapters.manifest(folder)
-    sub = argv[0]
-    if sub not in ON_TOP.get(command, set()) and not adapters.has_operation(man, sub.replace("-", "_")):
-        raise NotEnabled(f"{name} has no {sub.replace('-', '_')} operation; use the fallback in docs/adapters.md")
+    known = sub in ON_TOP.get(command, set()) or adapters.has_operation(man, sub.replace("-", "_"))
     module = adapters.load(folder)
+    # A store with commands of its own (start, confirm, migrate, ...) names them in ON_TOP (docs/cli.md, "tasks").
+    if not known and sub not in getattr(module, "ON_TOP", ()):
+        raise NotEnabled(f"{name} has no {sub.replace('-', '_')} operation; use the fallback in docs/adapters.md")
     ctx.adapter = man
     ctx.adapter_dir = folder
     gate = from_plan_gate(argv, ctx) if (command, sub) == ("tasks", "from-plan") else None
@@ -121,6 +122,22 @@ def run_adapter(role, command, argv, ctx):
     if gate is not None and isinstance(out, dict):
         out.update(gate)
     return out
+
+
+def option(argv, flag):
+    """The value after ``flag``, or None."""
+    i = argv.index(flag) if flag in argv else len(argv)
+    return argv[i + 1] if i + 1 < len(argv) else None
+
+
+def migrate_target(argv):
+    """(store name, argv without --to): ``tasks migrate`` runs in the store it copies into, not the chosen one."""
+    from nslib import records
+    to = option(argv, "--to")
+    if not to:
+        raise UsageError("tasks migrate needs --to STORE")
+    i = argv.index("--to")
+    return records.check_name(to, "adapter"), argv[:i] + argv[i + 2:]
 
 
 def from_plan_gate(argv, ctx):

@@ -685,6 +685,19 @@ def _read_text(path):
         raise NotFound(f"no such file: {path}") from None
 
 
+def unconfirmed_writes(ctx, factory) -> int | None:
+    """How many of the factory's tasks have a last change no second session has read back yet, from its task
+    store's ``list``; None for a store that confirms nothing, or one that can't be read now."""
+    from . import adapters
+    try:
+        module = adapters.resolve(ctx, "task_store", factory)[3]
+        if "confirm" not in getattr(module, "ON_TOP", ()):
+            return None
+        return sum(t.get("confirmed") is False for t in module.cli(["list", "--factory", factory], ctx)["tasks"])
+    except (NsError, OSError):
+        return None
+
+
 def write_factory_status(ctx, factory, lead_number, fields, area=None):
     """A lead writes its own factory's (or area's) status file."""
     records.need_role(ctx)
@@ -698,7 +711,10 @@ def write_factory_status(ctx, factory, lead_number, fields, area=None):
         raise Refused(f"{ctx.role} leads area {agent.get('area')!r}, not {area!r}")
     if int(agent.get("lead_number") or 0) != int(lead_number):
         raise Refused(f"stale lead number {lead_number} for {ctx.role}: the current one is {agent.get('lead_number')}")
-    data = {k: v for k, v in fields.items() if k not in ("skill", "written_at")}
+    data = {k: v for k, v in fields.items() if k not in ("skill", "written_at", "unconfirmed_writes")}
+    waiting = unconfirmed_writes(ctx, factory)
+    if waiting is not None:
+        data["unconfirmed_writes"] = waiting
     data.update({"factory": factory, "lead_number": int(lead_number)})
     if area:
         data["area"] = area

@@ -6,19 +6,22 @@ Nothing is cached: every call rebuilds the map from the ledger, so an
 orchestrator that lost its context (a compaction, a replacement) can never
 hand out a number twice or forget one.
 
-L-numbers come with their stage-2 item; ``number give L`` exits 9, but find
-and rebuild already read all three kinds.
+Who gives which (docs/formats.md, "Written by"): the orchestrator gives
+R-numbers when it raises a request, and P-numbers to done releases; the
+steward gives L-numbers when it saves a doc edit draft (learning plan D1).
+Each writer gives only its own kind.
 """
 
 from __future__ import annotations
 
 import re
 
-from . import CheckFailed, NotEnabled, NotFound, Refused, UsageError, ledger, records
+from pathlib import Path
+
+from . import CheckFailed, NotFound, Refused, UsageError, ledger, records
 
 NUMBER_RE = re.compile(r"^(?P<kind>[RLP])-(?P<n>[1-9][0-9]*)$")
 KINDS = ("R", "L", "P")
-ENABLED = ("R", "P")
 DONE_KINDS = ("done", "done-by-owner")
 
 
@@ -64,10 +67,25 @@ def number_of(root, request_id, kind="R"):
     return None
 
 
-def _orchestrator(ctx):
+def _orchestrator(ctx, kind="R"):
     records.need_role(ctx)
     if records.role_kind(ctx.root, ctx.role) != "orchestrator":
-        raise Refused("only the orchestrator gives out numbers")
+        raise Refused(f"only the orchestrator gives out {kind}-numbers"
+                      + (" (the steward gives L-numbers)" if kind == "R" else ""))
+
+
+def _steward(ctx):
+    records.need_role(ctx)
+    if records.role_kind(ctx.root, ctx.role) != "steward":
+        raise Refused("only the steward gives out L-numbers, when it saves a doc edit draft")
+
+
+def doc_edit_path(root, edit_id):
+    """lessons/<yyyy-mm>/<id>.md of a doc edit, or None (the inbox holds lessons, not edits)."""
+    for p in sorted((Path(root) / "lessons").glob(f"*/{edit_id}.md")):
+        if p.parent.name != "inbox":
+            return p
+    return None
 
 
 def give(ctx, kind, for_id, hash, card=None):
@@ -77,10 +95,10 @@ def give(ctx, kind, for_id, hash, card=None):
     """
     if kind not in KINDS:
         raise UsageError(f"number kinds are {', '.join(KINDS)}")
-    if kind not in ENABLED:
-        raise NotEnabled(f"{kind}-numbers come with stage 2")
     if kind == "P":
         return give_release(ctx, for_id)
+    if kind == "L":
+        return give_lesson(ctx, for_id, hash)
     _orchestrator(ctx)
     if hash is None:
         raise UsageError(f"number give {kind} needs --hash")
@@ -104,6 +122,31 @@ def give(ctx, kind, for_id, hash, card=None):
     return number, eid
 
 
+def give_lesson(ctx, edit_id, hash):
+    """Write the ``asked`` event giving a doc edit the next free L-number. Returns (number, event id).
+
+    Steward only. ``hash`` is the doc edit's hash. Exit 3 for another role or if the edit
+    already has an L-number, 4 if there is no such doc edit.
+    """
+    _steward(ctx)
+    if hash is None:
+        raise UsageError("number give L needs --hash")
+    records.check_id(edit_id, "doc edit")
+    path = doc_edit_path(ctx.root, edit_id)
+    if path is None:
+        raise NotFound(f"no doc edit {edit_id} under lessons/<yyyy-mm>/")
+    numbers, nxt, _ = scan(ctx.root)
+    for num, entry in numbers.items():
+        if entry["for"] == edit_id and num.startswith("L-"):
+            raise Refused(f"{edit_id} already has {num}")
+    edit, _ = records.read(path)
+    number = f"L-{nxt['L']}"
+    eid, _ = ledger.append(ctx, "asked", factory=edit.get("factory"),
+                           source={"kind": "file", "id": records.rel(ctx, path)}, hash=hash,
+                           fields={"number": number, "request": edit_id})
+    return number, eid
+
+
 def give_release(ctx, effect_id):
     """Write the ``numbered`` event giving a done effect (a release) the next free P-number.
 
@@ -112,7 +155,7 @@ def give_release(ctx, effect_id):
     there is no such effect.
     """
     from . import effects  # here, not at the top: effects is a large module numbers doesn't otherwise need
-    _orchestrator(ctx)
+    _orchestrator(ctx, "P")
     records.check_id(effect_id, "effect")
     state = effects.effect_state(ctx.root, effect_id)
     result = state["result"]

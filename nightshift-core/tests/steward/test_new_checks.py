@@ -375,6 +375,7 @@ def test_plans_store_notes_a_plan_whose_table_is_not_in_project_files(project):
 
 def test_run_turns_each_new_check_flag_into_a_request(project, monkeypatch):
     code_host(project, [])  # the commits check reads the fake host's empty log
+    (project / "nightshift.yaml").write_text((project / "nightshift.yaml").read_text() + "steward_requests_per_run: 50\n")
     real = steward.adapter
 
     def routed(c, role, factory):

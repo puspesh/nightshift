@@ -144,6 +144,13 @@
       "$ref": "common.schema.json#/$defs/clock",
       "x-merge": "replace"
     },
+    "steward_requests_per_run": {
+      "description": "The most new requests one steward run files; the rest share one summary request that points to the run's report. Lowering it tightens; raising it is a loosening the owner approves.",
+      "type": "integer",
+      "minimum": 1,
+      "default": 5,
+      "x-merge": "down"
+    },
     "daily_report": {
       "description": "When the steward generates the daily report, after its daily run.",
       "$ref": "common.schema.json#/$defs/clock",

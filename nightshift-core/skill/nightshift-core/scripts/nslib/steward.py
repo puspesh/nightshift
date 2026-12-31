@@ -1508,33 +1508,115 @@ def _open_topics(ctx) -> dict:
     return out
 
 
-def raise_requests(ctx, flags) -> int:
-    """Give each flag a request to the orchestrator; a flag already open keeps its request. Returns new ones."""
-    open_ = _open_topics(ctx)
-    new = 0
+REQUESTS_PER_RUN = 5  # the default for the most new requests one run files
+
+
+def requests_per_run(ns) -> int:
+    """nightshift.yaml's ``steward_requests_per_run``, else 5. Lowering it is a tightening; raising it is a
+    loosening the owner approves as a change (``x-merge: down``, docs/config.md)."""
+    value = ns.get("steward_requests_per_run")
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+        return value
+    return REQUESTS_PER_RUN
+
+
+def _source_key(source):
+    """``message:<id>`` or ``card:<id>`` for a flag about an owner's word, else None."""
+    try:
+        src = ledger.parse_source(source)
+    except UsageError:
+        return None
+    return f"{src['kind']}:{src['id']}" if src["kind"] in ("card", "message") else None
+
+
+def _groups(flags) -> list:
+    """Flags in request groups, in order: flags of one check about one source (one message or one card)
+    make one group; any other flag is a group of its own, keyed by its topic as before."""
+    groups = {}
     for fl in flags:
-        topic = _topic(fl)
-        if topic in open_:
-            fl["request"] = open_[topic]
-            continue
-        evidence = fl.get("evidence")
+        src = fl.get("_source")
+        if src:
+            key = f"{fl.get('factory') or ''}:source:{src}"
+            topic = f"steward-{fl['check']}-{hashing.digest(key)[:8]}"
+        else:
+            topic = _topic(fl)
+        groups.setdefault(topic, {"topic": topic, "source": src, "flags": []})["flags"].append(fl)
+    return list(groups.values())
+
+
+def plan_requests(ctx, flags, cap) -> dict:
+    """What raise_requests would do, read-only: ``joins`` (groups whose topic has an open request), ``filed``
+    (at most ``cap`` new ones), ``over`` (the rest, which share one summary request), and ``count``, the
+    requests a run files."""
+    open_ = _open_topics(ctx)
+    joins, new = [], []
+    for g in _groups(flags):
+        if g["topic"] in open_:
+            joins.append({**g, "request": open_[g["topic"]]})
+        else:
+            new.append(g)
+    filed, over = new[:cap], new[cap:]
+    return {"joins": joins, "filed": filed, "over": over, "count": len(filed) + (1 if over else 0)}
+
+
+def _request_fields(g) -> dict:
+    flags = g["flags"]
+    first = flags[0]
+    if len(flags) == 1:
+        evidence = first.get("evidence")
+        question = first["what"] + (f" (evidence: {evidence})" if evidence else "")
+    else:
+        events = [f.get("_event") for f in flags if f.get("_event")]
+        question = (f"{len(flags)} {first['check']} flags cite one source, {g['source']}: {first['what']}, and "
+                    f"{len(flags) - 1} more like it. Events: {', '.join(events)}")
+    return {
+        "short": f"Steward: {first['check']}"[:40],
+        "kind": "ask-orchestrator",
+        "factory": first.get("factory"),
+        "topic": g["topic"],
+        "question": question,
+        "why": "The steward's daily check found something the ledger, the config or the records don't explain.",
+        "urgency": "today",
+        "deadline": None,
+        "safe_default": "none",
+        "blocks": [],
+    }
+
+
+def raise_requests(ctx, flags, cap=None, report=None) -> int:
+    """Give each flag a request to the orchestrator; a flag already open keeps its request. Flags about one
+    source share one request. At most ``cap`` new requests (steward_requests_per_run); the rest share one
+    summary request that points to the run's report, which lists every flag. Returns the requests filed."""
+    cap = requests_per_run(nightshift(ctx)) if cap is None else cap
+    plan = plan_requests(ctx, flags, cap)
+    for g in plan["joins"]:
+        for fl in g["flags"]:
+            fl["request"] = g["request"]
+    for g in plan["filed"]:
+        rid = records.write_record(ctx, "request", _request_fields(g))["id"]
+        for fl in g["flags"]:
+            fl["request"] = rid
+    if plan["over"]:
+        n = sum(len(g["flags"]) for g in plan["over"])
+        where = report or "the steward's report for this run"
         fields = {
-            "short": f"Steward: {fl['check']}"[:40],
+            "short": "Steward: more flags in the report",
             "kind": "ask-orchestrator",
-            "factory": fl.get("factory"),
-            "topic": topic,
-            "question": fl["what"] + (f" (evidence: {evidence})" if evidence else ""),
-            "why": "The steward's daily check found something the ledger, the config or the records don't explain.",
+            "factory": None,
+            "topic": f"steward-more-{hashing.digest(records.now_iso(ctx))[:8]}",
+            "question": (f"{n} more flag(s) in {len(plan['over'])} group(s) this run, past the {cap} new requests "
+                         f"a run files (steward_requests_per_run). Every flag is listed in {where}."),
+            "why": "The steward files at most a few new requests a run, so the rest wait in one summary.",
             "urgency": "today",
             "deadline": None,
             "safe_default": "none",
             "blocks": [],
         }
-        out = records.write_record(ctx, "request", fields)
-        fl["request"] = out["id"]
-        open_[topic] = out["id"]
-        new += 1
-    return new
+        rid = records.write_record(ctx, "request", fields)["id"]
+        for g in plan["over"]:
+            for fl in g["flags"]:
+                fl["request"] = rid
+    return plan["count"]
 
 
 def follow(ctx, prev, named) -> tuple[list, list, list, list]:
@@ -1576,9 +1658,11 @@ def follow(ctx, prev, named) -> tuple[list, list, list, list]:
             if src.get("option"):
                 item["option"] = src["option"]
             back.append(item)
-            flags.append(_flag("approvals", f"approval {eid} was never settled",
-                               f"request {req} {e['kind']}" + (f" ({e['reason']})" if e.get("reason") else ""),
-                               src.get("factory")))
+            fl = _flag("approvals", f"approval {eid} was never settled",
+                       f"request {req} {e['kind']}" + (f" ({e['reason']})" if e.get("reason") else ""),
+                       src.get("factory"))
+            fl.update({"_source": _source_key(src.get("source")), "_event": eid})
+            flags.append(fl)
     return followed, settled, back, flags
 
 
@@ -1682,9 +1766,37 @@ def carry_unconfirmed(ctx, to_confirm, confirmed, flags) -> list:
         if t.get("event") not in now_ids:
             out.append(t)
             now_ids.add(t.get("event"))
-        flags.append(_flag("approvals", f"approval {t.get('event')} still unconfirmed after a second run",
-                           f"{t.get('path')}: {t.get('source')}"))
+        fl = _flag("approvals", f"approval {t.get('event')} still unconfirmed after a second run",
+                   f"{t.get('path')}: {t.get('source')}")
+        fl.update({"_source": _source_key(t.get("source")), "_event": t.get("event")})
+        flags.append(fl)
     return out
+
+
+def gather(ctx, since, own, only=None) -> dict:
+    """The run's checks and flags, read-only: the core checks (or those in ``only``), the steward's own
+    findings, and, with the approvals check, last run's followed and still-unconfirmed approvals. Both
+    ``steward check`` and ``steward run`` use it, so the dry run sees the flags the run raises."""
+    confirmed = list(own.get("confirmed") or [])
+    on_record = list(own.get("confirmed_on_record") or [])
+    _check_lists(ctx, confirmed, on_record)
+    checks, flags, extra = run_checks(ctx, only, since=since, confirmed=confirmed + on_record)
+    checks += own.get("checks") or []
+    own_flags = own.get("flags") or []
+    flags += own_flags
+    fresh = list(extra.get("to_confirm") or [])
+    followed, settled, to_confirm = [], [], fresh
+    if only is None or "approvals" in only:
+        # Events a flag names leave to_confirm and are followed through the flag's request (D2).
+        named = [ev for fl in own_flags for ev in fl.get("events") or []]
+        prev = (records.read_json(Path(ctx.root) / "steward" / "latest.json", None) or {}).get("followed") or []
+        followed, settled, back, unsettled = follow(ctx, prev, set(named))
+        flags += unsettled
+        skip = set(named) | {f["event"] for f in followed}
+        fresh = [t for t in fresh if t.get("event") not in skip] + back
+        to_confirm = carry_unconfirmed(ctx, fresh, confirmed + on_record + sorted(skip), flags)
+    return {"checks": checks, "flags": flags, "own_flags": own_flags, "to_confirm": to_confirm,
+            "followed": followed, "settled": settled, "confirmed": confirmed, "on_record": on_record}
 
 
 def run(ctx, since=None, own=None) -> dict:
@@ -1692,32 +1804,24 @@ def run(ctx, since=None, own=None) -> dict:
     own = own or {}
     _guard(ctx)
     since = since or last_run_at(ctx)
-    confirmed = list(own.get("confirmed") or [])
-    on_record = list(own.get("confirmed_on_record") or [])
-    _check_lists(ctx, confirmed, on_record)
-    checks, flags, extra = run_checks(ctx, since=since, confirmed=confirmed + on_record)
-    checks += own.get("checks") or []
-    own_flags = own.get("flags") or []
-    flags += own_flags
-    # Events a flag names leave to_confirm and are followed through the flag's request (D2).
-    named = [ev for fl in own_flags for ev in fl.get("events") or []]
-    prev = (records.read_json(Path(ctx.root) / "steward" / "latest.json", None) or {}).get("followed") or []
-    followed, settled, back, unsettled = follow(ctx, prev, set(named))
-    flags += unsettled
-    skip = set(named) | {f["event"] for f in followed}
-    fresh = [t for t in extra.get("to_confirm") or [] if t.get("event") not in skip] + back
-    to_confirm = carry_unconfirmed(ctx, fresh, confirmed + on_record + sorted(skip), flags)
-    raise_requests(ctx, flags)
-    for fl in own_flags:
-        for ev in fl.get("events") or []:
-            if ev not in {f["event"] for f in followed}:
-                followed.append({"event": ev, "request": fl["request"]})
+    g = gather(ctx, since, own)
+    checks, flags, own_flags, to_confirm = g["checks"], g["flags"], g["own_flags"], g["to_confirm"]
+    followed, settled, confirmed, on_record = g["followed"], g["settled"], g["confirmed"], g["on_record"]
     from . import audit
     audit_out = audit.build(ctx)
     counts, proposed = auto_proposals(ctx)
     filed, more = work_proposals(ctx)
-    raise_requests(ctx, more)
+    cap = requests_per_run(nightshift(ctx))
+    # What steward check counts: the requests for these flags alone, before the proposals' own flags,
+    # which come after them, so they take only places the checks left free.
+    checks_only = plan_requests(ctx, flags, cap)["count"]
     flags += more
+    report = records.rel(ctx, records.record_path("steward-report", {}, ctx, None))
+    requested = raise_requests(ctx, flags, cap, report)
+    for fl in own_flags:
+        for ev in fl.get("events") or []:
+            if ev not in {f["event"] for f in followed}:
+                followed.append({"event": ev, "request": fl["request"]})
     fields = {
         "run_at": records.now_iso(ctx),
         "since": since,
@@ -1738,7 +1842,8 @@ def run(ctx, since=None, own=None) -> dict:
     idx = index.build(ctx)
     # Doc edits are drafted in the daily run, before the daily report (learning T3).
     drafts = lessons.draft(ctx)
-    return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "followed": followed,
+    return {"report": out["path"], "requests": requested, "requests_without_proposals": checks_only, "flags": fields["flags"], "to_confirm": to_confirm,
+            "followed": followed,
             "settled": settled, "index": idx["path"],
             "audit": audit_out, "proposals": filed, "auto_proposals": proposed, "lessons": drafts}
 
@@ -1771,8 +1876,12 @@ def cli(argv, ctx) -> dict:
         # A run that wrote its report succeeded: its flags are already requests to the orchestrator.
         return run(ctx, a.since, load_own(a.from_, ctx.root))
     only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
-    checks, flags, extra = run_checks(ctx, only, a.since or last_run_at(ctx))
-    result = {"checks": checks, "flags": flags, "to_confirm": extra.get("to_confirm", [])}
+    g = gather(ctx, a.since or last_run_at(ctx), {}, only)
+    flags = [{k: v for k, v in f.items() if not k.startswith("_")} for f in g["flags"]]
+    plan = plan_requests(ctx, g["flags"], requests_per_run(nightshift(ctx)))
+    # The run also files work proposals, which this dry run leaves out: it would have to write them.
+    result = {"checks": g["checks"], "flags": flags, "to_confirm": g["to_confirm"], "requests": plan["count"],
+              "requests_left_out": "work proposals: steward run files them, and any flags they raise"}
     if flags:
         from . import CheckFailed
         err = CheckFailed(f"{len(flags)} flag(s)")

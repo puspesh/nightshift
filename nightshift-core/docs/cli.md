@@ -85,6 +85,7 @@ Library calls other modules share, so there is one of each:
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
 | `report daily`, `report weekly` | `nslib.report` | S5 (daily-report T1 to T3) |
+| `report shown` | `nslib.report` | core-follow-ups-2 T2 |
 | `audit build` | `nslib.audit` | S11 (steward-full T2) |
 | `ask-model` | `nslib.other_model` | S9 (other-model T2) |
 | `lesson add`, `lessons draft`, `lessons answer`, `lessons apply` | `nslib.lessons`; `lessons draft`, `answer` and `apply` exit 9 until they are built | S10 (learning T2 to T4) |
@@ -408,6 +409,9 @@ Writer: steward. Writes `reports/<D>.md` for the day D (yyyy-mm-dd, default toda
 
 `report weekly [--week W]`
 Writer: steward. Writes `reviews/<W>.md` for the ISO week W (`yyyy-Www`, default the week that ended last, in the project's time zone), following `schemas/records/weekly-review.json`: Needs you with every open request marked "whenever" (never cut), then Goals, Expired and parked, and Rules that keep being broken, from the week's records. A later run for the same week writes `reviews/<W>-2.md` and so on, never overwriting. Result: `path`, `week`, `shown`, `lines`. Exit 2 for a week that isn't `yyyy-Www`.
+
+`report shown NUMBER [--day D]`
+Any role; reads only and writes nothing. Whether an R-, L- or P-number has reached the owner in a batch: the daily report files of day D (yyyy-mm-dd, default today in the project's time zone), `-2` and later included, and the weekly reviews of the ISO week holding D, whose `shown` holds the number. A file that can't be read is skipped. Result: `number`, `day`, `files` (paths under `nightshift/`, oldest first, reports before reviews), `shown` (true when `files` isn't empty). Exit 2 for a number that isn't `R-<n>`, `L-<n>` or `P-<n>`, or a day that isn't yyyy-mm-dd.
 
 ### ask-model (S9)
 

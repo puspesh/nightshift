@@ -101,7 +101,7 @@ The steward generates both at the `daily_report` and `weekly_review` times (role
 
 - **Post it** in the project chat as written: add nothing, cut nothing, reword nothing. The file is the record, and the control page reads the same file.
 - **A rerun the same day** (`reports/<date>-2.md` and later) is posted only when the owner asks for one. To make one, ask the steward to run the report again, then post the newest file it names (decision D2 of the daily-report plan).
-- **At a deadline**, check whether the question has reached the owner in a daily report with `nslib.report.shown_in(root, number)`. There is no command for it. It lists every one of the day's report files whose `shown` holds the number, `-2` and later included. A number listed there has reached the owner in a batch (actions.md, "At the deadline").
+- **At a deadline**, check whether the question has reached the owner in a batch with `ns.py report shown <number> --day <day>` (docs/cli.md) for each day since the request was raised, today last. `shown: true` on any of them means it has (actions.md, "At the deadline"); `files` names the reports and reviews that showed it.
 
 ### The control page
 

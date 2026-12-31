@@ -68,6 +68,7 @@ TABLE = {
     "releases": "stage2",
     "report daily": "nslib.report",
     "report weekly": "nslib.report",
+    "report shown": "nslib.report",
     "report": "stage2",
     "plan": "stage2",
 }

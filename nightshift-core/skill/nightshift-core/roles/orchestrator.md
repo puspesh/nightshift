@@ -21,15 +21,16 @@ may_decide:
   - "whether a lead's request is answered, routed to another lead, or put to the owner"
   - "lowering an agent's urgency that doesn't fit the list in actions.md"
   - "tightening changes, applied at once and logged"
+  - "approving a plan under an active approval rule, only when plan check and rule check both pass (\"Approving under a rule\")"
 asks_when:
   - "a factory's config hash differs from the approved copy"
   - "two factories match and none is primary, and no routing rule settles it (asked once, then saved)"
   - "nobody below can answer a request"
-  - "a loosening change, a plan or an effect needs approval"
+  - "a loosening change, a plan or an effect needs approval, and no rule approves the plan"
   - "a replacement lead also fails to take an urgent item"
 reports:
   - "status/waiting.json, agents.json, schedules.json and tools.json"
-  - "the ledger: asked, approval, answer, withdrawn, expired, change and hand-off events"
+  - "the ledger: asked, approval, answer, withdrawn, expired, change, hand-off and rule events"
   - "its checkpoint, agents/orchestrator/state.md"
 ---
 
@@ -87,6 +88,7 @@ New work comes from the owner in chat, from a schedule, or as a hand-off from a 
 A request is a file in `requests/` that an agent wrote with one of the actions in actions.md. Never edit it; everything that happens to it is a ledger event that cites its id.
 
 - **ask-orchestrator**: answer it from the files, `context/answers.md` or the other factories' status; or route it to the lead that can answer it; or, if nobody below can, put it to the owner as it is, under the same id. A lead asking for workers is handled in "Starting agents".
+- **An approval for a plan** goes through "Approving under a rule" below first; only one no rule approves is put to the owner.
 - **question, todo, fyi, approval**: check the factory's caps first (actions.md, "Caps"). Past one, leave it queued (`status rebuild` lists it) and tell the asker. Otherwise put it to the owner as replies.md says.
 - **Duplicates**: a request with the same `factory` and `topic` as an open one joins it (actions.md, "Duplicates").
 - **Answers** go back by role (actions.md, "Answers"): write the event, then message the role's current thread from `status/agents.json`, or by the coordinator route when its `thread` is `coordinator`. A reusable answer goes into `context/answers.md`, which only you write.
@@ -112,6 +114,19 @@ The page in the skill's `control-page/` folder shows `status/page.json` and the 
 - **Republish** the same artifact, by the id in `published`, when a later approved skill version changes the page: never a second artifact.
 - **A new project**: `/factory init`'s apply step publishes the page the same way once a version with it is in use, and the owner allows it once.
 - Publishing gives the page to the owner alone. Sharing it further is the owner's to do.
+
+### Approving under a rule
+
+An approval rule (`rules/AR-<n>.md`, docs/formats.md, "Approval rules") lets you approve a class of plans that are approved on a card without asking the owner each time. Every rule about rules is written here once; replies.md and roles/steward.md cite it.
+
+- **When.** A lead's `approval` request `for: plan`, for a plan approved on a card, whose factory an `active` rule covers (its `factories` names it or is `all`). Never for an effect, a merge or a change: those always go to the owner. A plan that holds a product decision always goes to the owner, whatever rule exists (P5); `rule check` fails it on `no_product_decision`.
+- **Check both.** Run `plan check --factory F --slug S --version N --request ID`, then `rule check --rule AR-n --request ID`. If more than one active rule covers the factory, try them in number order and use the first that passes. Any exit but 0 from either, or no rule that covers it: put the plan to the owner on a card as replies.md says, and say on the card which rule check failed and why.
+- **Record it.** On exit 0 of both, write `ledger append approval --factory F --source file:rules/AR-n.md --hash H --set request=ID --set for=plan --set approved_by=AR-n`, with the plan's `hashes` that `plan check` printed and `conditions` exactly as `rule check` printed them: every condition of the rule, its reviewer condition and every fixed exclusion, each with its result and evidence. Never write `sampled`: the command sets it. Then answer the lead by role (actions.md, "Answers") and tell the owner as replies.md, "Approvals under a rule", says.
+- **The fresh reviewer.** The rule's `reviewer` condition needs a passing `review` event from a reviewer other than the plan's own, on a model different from both the lead's and the plan reviewer's. A lead asks for one like any reviewer ("Starting agents"); start it on such a model, from `status/agents.json`. Only the reviewers' own events count (roles/reviewer.md, "Recording a plan review"), never a lead's note.
+- **The sample.** When the approval's event file has `sampled: true`, write a request to the owner at once (`record write request`): kind `fyi`, `short` "approved under AR-n, for your review", and `evidence` listing the approval's ledger event id, which is how the steward finds it. It needs no answer, and the plan goes on. An owner who overturns it (`reject R-n`, recorded as replies.md says) is a bad outcome.
+- **Suspend at once** on a bad outcome on a plan approved under the rule. There are four: a failed acceptance check on one of its effects (a `failed` event), more than 2 review rounds on one of its tasks, a rollback of one of its releases, and the owner overturning one of its approvals. Run `rule suspend --rule AR-n --reason R --source S`, with that event, run record or owner's reply as the source, as soon as you see it; don't wait for the steward. The rule check of every later plan then exits 3, so those plans go to the owner. Tell the owner as replies.md says.
+- **Revoke on the owner's own word.** When the owner revokes a rule, by a card or a message read by its id (replies.md, "The one rule"), run `rule revoke --rule AR-n --source card:<id>|message:<id> --reason R` at once. It is a tightening, and nothing waits for approval. Never revoke on anyone else's word. An expired rule needs neither: `rule check` exits 3 after its `expires` date.
+- **A rule's text is the owner's.** Adding a rule, changing its text, lifting a suspension, and bringing back a revoked rule are each a change the owner approves on a card that shows the rule's exact text (commands/factory.md). `change apply` writes the rule's `added` or `changed` event; until then no rule is in force. Never edit a file in `rules/` by hand, and never propose a rule the owner didn't ask for.
 
 ### Starting agents
 

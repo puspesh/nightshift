@@ -211,7 +211,41 @@ def _minutes(value) -> int | None:
 
 
 def _cells(line: str) -> list[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
+    """A markdown table row's cells: one leading and one trailing pipe are the row's edges."""
+    line = line.strip()
+    if line.startswith("|"):
+        line = line[1:]
+    if line.endswith("|"):
+        line = line[:-1]
+    return [c.strip() for c in line.split("|")]
+
+
+TASK_HEADER = ["id", "title", "kind", "touches", "depends", "checks", "size"]  # docs/plan-tasks.md
+
+
+def read_task_table(text: str) -> list[dict] | None:
+    """The rows of a work plan's task table: the table under the ``## Tasks`` heading whose header is
+    exactly TASK_HEADER (docs/plan-tasks.md); other tables are ignored. Each row is a dict by column,
+    with ``_extra`` for cells past the last column. None if there is no such table.
+
+    The one reader of the task table: the card plan gate reads sizes with it and every task store's
+    ``tasks from-plan`` reads its tasks with it, so both always see the same table."""
+    lines = text.replace("\r\n", "\n").split("\n")
+    in_tasks = False
+    for i, line in enumerate(lines):
+        if re.match(r"^##\s", line):
+            in_tasks = line.strip() == "## Tasks"
+            continue
+        if in_tasks and line.strip().startswith("|") and _cells(line) == TASK_HEADER:
+            rows = []
+            for row in lines[i + 2:]:  # skip the |---| line
+                if not row.strip().startswith("|"):
+                    break
+                cells = _cells(row)
+                cells += [""] * (len(TASK_HEADER) - len(cells))
+                rows.append(dict(zip(TASK_HEADER, cells[:len(TASK_HEADER)])) | {"_extra": cells[len(TASK_HEADER):]})
+            return rows
+    return None
 
 
 def read_envelope(text: str) -> dict | None:
@@ -269,7 +303,7 @@ def _root_of(path: Path, factory: str) -> Path | None:
     return None
 
 
-def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list[dict]) -> dict | None:
+def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list[dict] | None) -> dict | None:
     """Refuse a plan in the factory's own plans folder (a plan approved on a card) that may not start.
 
     Every task store's ``tasks from-plan`` calls this before it creates anything. ``root`` is the
@@ -277,7 +311,8 @@ def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list
     ``factories/<factory>/plans/`` (a plan approved by merge). Otherwise the plan must be the frozen
     ``<slug>/v<version>/work-plan.md``, and it needs an owner's approval event whose hashes match the
     frozen files when (D2) the factory's effective mode isn't ``automatic``, the plan goes beyond the
-    factory's envelope, or a ``for: plan`` request names this plan version. Result: ``approval_needed``
+    factory's envelope, or a ``for: plan`` request names this plan version, or ``rows`` is None (no
+    task table under ``## Tasks``, so the sizes can't be read). Result: ``approval_needed``
     (the reasons, [] when it may start without approval) and ``approval`` (the event's id, or None).
     """
     from . import effective, ledger
@@ -304,7 +339,9 @@ def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list
     if rules.get("mode") != "automatic":
         reasons.append(f"the factory's mode is {rules.get('mode') or 'unset'}, not automatic")
     envelope = rules.get("envelope") if isinstance(rules.get("envelope"), dict) else {}
-    reasons += beyond_envelope(read_envelope(path.read_text(encoding="utf-8")), rows, envelope)
+    if rows is None:  # no task table under ## Tasks: its sizes can't be read, so the owner decides
+        reasons.append("the plan has no task table under '## Tasks', so its sizes can't be read")
+    reasons += beyond_envelope(read_envelope(path.read_text(encoding="utf-8")), rows or [], envelope)
     plan_ref = f"{slug}/v{version}"
     req_dir = root / "requests"
     for req in sorted(req_dir.glob("*.md")) if req_dir.is_dir() else []:

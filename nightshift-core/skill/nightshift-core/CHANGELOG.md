@@ -4,6 +4,15 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### A task store with a local database (plan beads v1)
+
+- A second task store adapter, `beads` (adapters/task_store/beads/), keeps each factory's tasks in a local database and saves them to `factories/<name>/task-store/` in project files (`services.task_store: {adapter: beads, home: project_files, confirm: ...}`), or pushes a copy to a private repo (`home: repo`). Every write is a journal entry first, then a saved generation; no file there is ever changed, every read names the generation it read, and a write counts as confirmed only once a second session has read its save back (docs/adapters.md, "A store with a local database").
+- `tasks start` restores the newest good save in a fresh local database, applies the writes of its own line that reached the journal, and lists every other unsaved write as a conflict, never applied and never dropped. A lead replaced while it writes is refused, and an older or broken copy is skipped and flagged.
+- Every `tasks` command goes through the chosen store, and `tasks from-plan`, `tasks migrate --to STORE` (dry run and real), the end-of-factory close, the steward's `task-stores`, single-writer and plans-store checks, the lead's status and the validator work with it. `bd init` writes no agent files.
+- An end-to-end test from the release zip runs a lead that writes and dies before its save, and a replacement lead under a raised number that restores and carries on while the orchestrator reads the view, and a `tasks from-plan` stopped after two of its three writes that ends with all three, each once, when run again.
+- Left to check: test 5, the repo home on a real private repo, with a writer killed right after a write.
+- Known limits, not fixed here (the next follow-up plan): a factory whose lead has already ended can't have its tasks closed on this store; a failed push to a repo home isn't retried or counted yet; `tasks migrate` decides what the store holds from one listing before its start, and a second listing after the start comes before any factory is switched to this store.
+
 ### Core follow-ups (plan core-follow-ups v1)
 
 - The card plan approval gate runs in the core's `tasks from-plan` path before any task store adapter is called, so every task store gets it, including one with no gate of its own. The core and every task store read the task table with one reader, `nslib.plans.read_task_table`.

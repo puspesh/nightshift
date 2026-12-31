@@ -8,10 +8,12 @@ Without node these tests fail, never skip.
 
 from __future__ import annotations
 
+import http.server
 import json
 import re
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -103,6 +105,71 @@ def test_the_weekly_test_alert_fires_through_the_local_relay():
         assert status == 200 and out["fired"] == 1
         assert [(f["test"], f["monitor"], f["factory"]) for f in relay.fires()] == \
             [(True, "relay-test", "example-site")]
+
+
+class Site:
+    """A local site whose status the test sets, served on 127.0.0.1."""
+
+    def __init__(self):
+        self.status = 200
+        site = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(site.status)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_the_local_relay_probes_builtin_targets_and_fires_on_an_outage():
+    target = "https://example.org/"
+    table = {**TABLE, "monitors": TABLE["monitors"] + [
+        {"monitor": "example-app-home", "factory": "example-app", "severity": "urgent", "target": target,
+         "check": {"expect_status": 200, "timeout_ms": 2000}},
+        {"monitor": "example-app-api", "factory": "example-app", "severity": "normal",
+         "target": "https://example.org/api", "check": {"expect_status": 200, "timeout_ms": 2000}}]}
+    site = Site()
+    try:
+        with LocalRelay(table, SECRETS, now="2026-12-31T02:00:00Z", at_once=5, targets={target: site.url}) as relay:
+            site.status = 503
+            for when in ("02:05", "02:10"):
+                relay.set_time(f"2026-12-31T{when}:00Z")
+                relay.tick("5m")
+            _, out = relay.get("uptime", token=SECRETS["UPTIME_TOKEN"])
+            states = {c["monitor"]: c["state"] for c in out["checks"] if c["by"] == "relay"}
+            # The api target has no local address, so its probe rejects: no answer is a failure too.
+            assert states == {"example-app-home": "down", "example-app-api": "down"}
+            assert sorted(f["monitor"] for f in relay.fires()) == ["example-app-api", "example-app-home"]
+            site.status = 200
+            for when in ("02:15", "02:20"):
+                relay.set_time(f"2026-12-31T{when}:00Z")
+                relay.tick("5m")
+            _, out = relay.get("uptime?monitor=example-app-home", token=SECRETS["UPTIME_TOKEN"])
+            assert [(c["state"], c["key"]) for c in out["checks"]] == [("up", None)]
+    finally:
+        site.close()
+
+
+def test_without_targets_the_local_relay_has_no_probe():
+    table = {**TABLE, "monitors": TABLE["monitors"] + [
+        {"monitor": "example-app-home", "factory": "example-app", "severity": "urgent",
+         "target": "https://example.org/", "check": {"expect_status": 200, "timeout_ms": 1000}}]}
+    with LocalRelay(table, SECRETS, now="2026-12-31T02:00:00Z") as relay:
+        for when in ("02:05", "02:10"):
+            relay.set_time(f"2026-12-31T{when}:00Z")
+            relay.tick("5m")
+        _, out = relay.get("uptime?monitor=example-app-home", token=SECRETS["UPTIME_TOKEN"])
+        assert out["checks"][0]["state"] == "unknown" and relay.fires() == []
 
 
 def test_shim_and_formats_describe_the_fire():

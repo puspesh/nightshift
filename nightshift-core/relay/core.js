@@ -37,6 +37,12 @@ const HOST_ROUTES = ["status", "deploys", "logs", "rollback", "promote"];
 const HOST_READS = ["status", "deploys", "logs"];
 const HOST_CHANGES = ["rollback", "promote"];
 const LIVE_CHANGE = ["pending", "running"]; // a change the host hasn't finished: it holds the target
+// A pending change is recorded before the host is called. If the relay stops before it records the
+// host's answer, the next change request for the target settles it from the host's own list of
+// changes, never by sending it again. One the host doesn't list counts as never made only after
+// this long, longer than any host call can run on a relay platform, so a call still on its way to
+// the host is never taken for a lost one.
+const PENDING_GRACE_MS = 2 * 60 * 1000;
 const HOST_ERRORS = { not_found: 404, refused: 409, busy: 409, held: 409, depth: 422, down: 502 };
 const STILL_DOWN_MS = 5 * 60 * 1000;
 const KEY_OPEN_MS = 24 * 60 * 60 * 1000;
@@ -422,7 +428,8 @@ function uptimeStates(state, config, path) {
 // repeated effect key (409 repeated), a test (422 test-key: a test key, or a test alert's incident
 // key, never changes anything), a second change on the target while one runs when the host has
 // one_change_at_a_time (409 busy), and a rollback past rollback_depth (422 depth). A rollback's
-// incident must be a key the relay holds. The relay records each change (ids, enums and times only)
+// incident must be an open uptime key the relay holds (409 closed-key, 422 not-an-incident), so a
+// target that has recovered is never rolled back on its old key. The relay records each change (ids, enums and times only)
 // in its state before calling the host, so two requests close together can't both pass as the first.
 
 function hostAnswer(err) {
@@ -491,19 +498,41 @@ function changeFields(route, raw) {
   return { target: raw.target, to: raw.deploy, incident: null, effect, test, key: `promote:${raw.target}:${raw.deploy}` };
 }
 
-// Bring the relay's running changes on the target up to date from the host's own list of changes.
-function refreshChanges(changes, target, listed) {
-  const byKey = new Map(((listed && listed.changes) || []).map((c) => [c.key, c]));
+// Bring the relay's unfinished changes on the target up to date from the host's own list of
+// changes, which the host keeps by key (called only when the list was read without error). A
+// running change the host has done is done. A pending one (the relay stopped between recording it
+// and recording the host's answer) takes the host's state when the host has it; when the host
+// doesn't have it after PENDING_GRACE_MS it is failed and its key free for a new try. A host that
+// lists no changes can't say: the pending change becomes "unknown" after PENDING_GRACE_MS, its key
+// held, and the caller is told, so the lead asks the owner to check the target. Even a new try of
+// a freed key can't run the change twice: the host treats a repeated key as the same change.
+function refreshChanges(changes, target, listed, nowMs) {
+  const lists = Array.isArray(listed && listed.changes);
+  const byKey = new Map((lists ? listed.changes : []).map((c) => [c.key, c]));
   for (const c of changes) {
-    if (c.target !== target || c.state !== "running") continue;
+    if (c.target !== target || !LIVE_CHANGE.includes(c.state)) continue;
     const got = byKey.get(c.key);
-    if (got && got.state === "done") c.state = "done";
+    if (got && got.state === "done") {
+      c.state = "done";
+      c.done_at = c.done_at || iso(nowMs);
+      if (typeof got.live === "string" && REF.test(got.live)) c.live = got.live;
+    } else if (got && c.state === "pending") {
+      c.state = "running";
+    } else if (!got && c.state === "pending" && nowMs - Date.parse(c.at) >= PENDING_GRACE_MS) {
+      c.state = lists ? "failed" : "unknown";
+      c.error = lists ? "no-answer" : "outcome-unknown";
+    }
   }
 }
 
 // The checks a change must pass against the state and the host's list; null when it may go ahead.
 function refuseChange(route, f, state, listed, caps) {
   const changes = state.changes || [];
+  // A change still pending on the target, after the refresh, has an outcome nobody knows yet.
+  const stuck = changes.find((c) => c.target === f.target && c.state === "pending");
+  if (stuck) return reply(409, { ok: false, error: "outcome-unknown", key: stuck.key, state: "pending" });
+  const unknown = changes.find((c) => c.state === "unknown" && (c.key === f.key || c.effect === f.effect));
+  if (unknown) return reply(409, { ok: false, error: "outcome-unknown", key: unknown.key, state: "unknown" });
   const kept = (c) => c.state !== "failed"; // a change the host refused never happened: its key is free
   if (changes.some((c) => kept(c) && (c.key === f.key || c.effect === f.effect))) {
     return reply(409, { ok: false, error: "repeated", key: f.key });
@@ -512,6 +541,8 @@ function refuseChange(route, f, state, listed, caps) {
     const incident = state.keys.find((k) => k.id === f.incident);
     if (incident && incident.test) return reply(422, { ok: false, error: "test-key" });
     if (!incident) return reply(404, { ok: false, error: "unknown-key" });
+    if (!incident.monitor) return reply(422, { ok: false, error: "not-an-incident" }); // a deploy's key
+    if (incident.closed_at !== null) return reply(409, { ok: false, error: "closed-key" });
   }
   if (caps.one_change_at_a_time && changes.some((c) => c.target === f.target && LIVE_CHANGE.includes(c.state))) {
     return reply(409, { ok: false, error: "busy" });
@@ -541,21 +572,32 @@ async function hostChange(route, request, store, clock, config) {
   if (f.effect === null) return reply(422, { ok: false, error: "no-effect-key" });
   if (f.test) return reply(422, { ok: false, error: "test-key" });
   const caps = capabilitiesOf(config);
-  let listed;
+  let listed = null;
+  let listError = null;
   try {
     listed = await config.host.listDeploys({ target: f.target }); // read before the state, like the probe
   } catch (e) {
-    return hostAnswer(e);
+    listError = e;
   }
   const nowMs = clock();
   // Reserve the change: written before the host is called, so a second request sees it.
   const reserved = await commit(store, (state) => {
     const next = JSON.parse(JSON.stringify(state));
+    expire(next, nowMs); // a key past its 24 hours is closed before it is checked
     next.changes = next.changes || [];
-    refreshChanges(next.changes, f.target, listed);
+    if (listError) {
+      // No list: a pending change stays pending, and nothing new starts.
+      const stuck = next.changes.find((c) => c.target === f.target && c.state === "pending");
+      const refused = stuck ? reply(409, { ok: false, error: "outcome-unknown", key: stuck.key, state: "pending" })
+        : hostAnswer(listError);
+      return { result: refused, state };
+    }
+    refreshChanges(next.changes, f.target, listed, nowMs);
     const refused = refuseChange(route, f, next, listed, caps);
-    if (refused) return { result: refused, state };
-    const change = { key: f.key, kind: route, target: f.target, effect: f.effect, incident: f.incident,
+    // A refusal keeps what the refresh settled, and adds nothing.
+    if (refused) return { result: refused, state: next };
+    next.seq += 1; // the change's own number, so its answer finds this record and no other
+    const change = { n: next.seq, key: f.key, kind: route, target: f.target, effect: f.effect, incident: f.incident,
       from: listed.live || null, to: f.to, state: "pending", at: iso(nowMs), done_at: null, error: null };
     next.changes.push(change);
     return { result: { change }, state: next };
@@ -575,7 +617,8 @@ async function hostChange(route, request, store, clock, config) {
   const state = failure ? "failed" : (answer && answer.state === "running" ? "running" : "done");
   await commit(store, (current) => {
     const next = JSON.parse(JSON.stringify(current));
-    const c = (next.changes || []).find((x) => x.key === f.key && x.state === "pending");
+    // Its own record, by number: pending, or settled by another request in the meantime.
+    const c = (next.changes || []).find((x) => x.n === reserved.change.n);
     if (!c) return { result: null, state: current };
     c.state = state;
     c.done_at = state === "done" ? iso(doneMs) : null;

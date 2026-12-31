@@ -181,7 +181,7 @@ test("a rollback needs an effect key, then rolls back to the previous deploy", a
   assert.equal((await r.fake.listDeploys({ target: "site" })).live, "dpl-0001");
   // The relay's own record: ids, enums and times only.
   const [change] = r.state().changes;
-  assert.deepEqual(change, { key: `rollback:${INCIDENT}:dpl-0001`, kind: "rollback", target: "site",
+  assert.deepEqual(change, { n: change.n, key: `rollback:${INCIDENT}:dpl-0001`, kind: "rollback", target: "site",
     effect: "intent-rb-1", incident: INCIDENT, from: "dpl-0002", to: "dpl-0001", state: "done",
     at: "2026-12-31T10:00:00Z", done_at: "2026-12-31T10:00:00Z", error: null, live: "dpl-0001" });
 });
@@ -301,6 +301,108 @@ test("finished changes go after 7 days; the record of a pair stays until then", 
   r.at(T0 + 7 * 24 * 60 * MIN + MIN);
   await r.tick("5m");
   assert.deepEqual(r.state().changes, []);
+});
+
+test("a rollback needs an open incident: a closed key or a deploy's key is refused", async () => {
+  const r = relay();
+  await r.alert();
+  await r.alert("inc-1", { state: "up" });
+  assert.equal(r.state().keys[0].closed_by, "up");
+  assert.deepEqual(await r.post("rollback", rollback()), { status: 409, body: { ok: false, error: "closed-key" } });
+  await r.event("example-host", { deploy: "dpl-0002", state: "failure", environment: "production" }, SECRETS.HOST_SECRET);
+  assert.deepEqual(await r.post("rollback", rollback({ incident: "dpl-0002" })),
+    { status: 422, body: { ok: false, error: "not-an-incident" } });
+  // A key closed after 24 hours is closed too.
+  await r.alert("inc-2");
+  r.at(T0 + 24 * 60 * MIN + MIN);
+  assert.equal((await r.post("rollback", rollback({ incident: "example-site-home:inc-2" }))).body.error, "closed-key");
+  assert.equal((await r.fake.listDeploys({ target: "site" })).live, "dpl-0002");
+  assert.equal((await r.fake.listDeploys({ target: "site" })).changes.length, 0);
+});
+
+// The relay stops between its two writes: the change is recorded pending, and the host's answer
+// never comes back. `sent` says whether the host got the call before the relay stopped.
+async function stopMidChange(r, { sent }) {
+  const real = r.fake;
+  r.config.host = { ...real, rollback: async (args) => {
+    if (sent) await real.rollback(args);
+    return new Promise(() => {}); // no answer: the relay is gone
+  } };
+  r.post("rollback", rollback()); // never settles
+  for (let i = 0; i < 50 && !(r.state().changes || []).length; i++) await new Promise((done) => setImmediate(done));
+  assert.deepEqual(r.state().changes.map((c) => c.state), ["pending"]);
+  r.config.host = real; // the relay comes back, with its host
+}
+
+const hostChanges = async (r) => (await r.fake.listDeploys({ target: "site" })).changes;
+
+test("stopped before the host got it: the change stays held while it may be in flight, then its key is free", async () => {
+  const r = relay();
+  await r.alert();
+  await stopMidChange(r, { sent: false });
+  const unknown = { status: 409, body: { ok: false, error: "outcome-unknown", key: `rollback:${INCIDENT}:dpl-0001`, state: "pending" } };
+  // At once and a minute later the first call may still be on its way: nothing new starts.
+  assert.deepEqual(await r.post("rollback", rollback({ effect: "intent-rb-2" })), unknown);
+  assert.deepEqual(await r.post("promote", promote({ deploy: "dpl-0002" })), unknown);
+  r.at(T0 + MIN);
+  assert.deepEqual(await r.post("rollback", rollback({ effect: "intent-rb-2" })), unknown);
+  assert.deepEqual(await hostChanges(r), []);
+  // Past the wait, the host's list has no such change: it was never made, so it is failed and the key free.
+  r.at(T0 + 3 * MIN);
+  const again = await r.post("rollback", rollback({ effect: "intent-rb-2" }));
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  assert.equal(again.body.live, "dpl-0001");
+  assert.deepEqual(r.state().changes.map((c) => [c.state, c.error]), [["failed", "no-answer"], ["done", null]]);
+  assert.equal((await hostChanges(r)).length, 1); // run once
+});
+
+test("stopped after the host did it: the host's list settles it, and it never runs twice", async () => {
+  const r = relay();
+  await r.alert();
+  await stopMidChange(r, { sent: true });
+  assert.equal((await r.fake.listDeploys({ target: "site" })).live, "dpl-0001"); // the host rolled back
+  // The next request for the target, at once: the host has it under its key, so it is done.
+  assert.deepEqual(await r.post("rollback", rollback({ effect: "intent-rb-2" })),
+    { status: 409, body: { ok: false, error: "repeated", key: `rollback:${INCIDENT}:dpl-0001` } });
+  const [c] = r.state().changes;
+  assert.equal(c.state, "done");
+  assert.equal(c.live, "dpl-0001");
+  // The target isn't held: the fix can be promoted.
+  r.fake.deploy({ target: "site", commit: "c3-fix" });
+  assert.equal((await r.post("promote", promote())).status, 200);
+  assert.deepEqual((await hostChanges(r)).map((x) => x.kind), ["rollback", "promote"]);
+});
+
+test("stopped, and the host's list can't be read: it stays pending, refused as outcome unknown", async () => {
+  const r = relay();
+  await r.alert();
+  await stopMidChange(r, { sent: false });
+  r.fake.set({ down: true });
+  r.at(T0 + 8 * 24 * 60 * MIN); // even days later, and the incident key long closed
+  const unknown = { status: 409, body: { ok: false, error: "outcome-unknown", key: `rollback:${INCIDENT}:dpl-0001`, state: "pending" } };
+  assert.deepEqual(await r.post("rollback", rollback()), unknown);
+  assert.deepEqual(await r.post("promote", promote({ deploy: "dpl-0002" })), unknown);
+  await r.tick("5m");
+  assert.deepEqual(r.state().changes.map((c) => c.state), ["pending"]); // never expired while unknown
+  r.fake.set({ down: false });
+  // Once the list reads, the change is settled (failed: the host never had it), and the target is free.
+  const res = await r.post("promote", promote({ deploy: "dpl-0002" }));
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(r.state().changes[0].state, "failed");
+});
+
+test("a host that lists no changes: after the wait the change is unknown and is never sent again", async () => {
+  const r = relay();
+  await r.alert();
+  await stopMidChange(r, { sent: true });
+  const real = r.fake;
+  r.config.host = { ...real, listDeploys: async (args) => { const { changes, ...rest } = await real.listDeploys(args); return rest; } };
+  r.at(T0 + 3 * MIN);
+  assert.deepEqual(await r.post("rollback", rollback({ effect: "intent-rb-2" })),
+    { status: 409, body: { ok: false, error: "outcome-unknown", key: `rollback:${INCIDENT}:dpl-0001`, state: "unknown" } });
+  assert.deepEqual(r.state().changes.map((c) => [c.state, c.error]), [["unknown", "outcome-unknown"]]);
+  assert.equal((await r.post("rollback", rollback())).body.error, "outcome-unknown"); // its effect key too
+  assert.equal((await hostChanges(r)).length, 1);
 });
 
 // ---------------------------------------------------------------- deploy events in

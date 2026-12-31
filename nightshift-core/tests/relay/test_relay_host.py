@@ -89,6 +89,14 @@ def test_over_localhost_a_rollback_runs_once_and_status_shows_it(relay):
     assert len(relay.fake("listDeploys", target="site")["ok"]["changes"]) == 1
 
 
+def test_over_localhost_a_recovered_incident_is_never_rolled_back(relay):
+    relay.post("example-watcher", DOWN, secret=SECRETS["WATCHER_SECRET"])
+    relay.post("example-watcher", dict(DOWN, state="up"), secret=SECRETS["WATCHER_SECRET"])
+    body = {"target": "site", "to": "dpl-0001", "incident": INCIDENT, "effect": "intent-rb-1"}
+    assert change(relay, "rollback", body) == (409, {"ok": False, "error": "closed-key"})
+    assert relay.fake("listDeploys", target="site")["ok"]["live"] == "dpl-0002"
+
+
 def test_over_localhost_a_test_alert_never_rolls_back(relay):
     relay.post("example-watcher", dict(DOWN, test=True), secret=SECRETS["WATCHER_SECRET"])
     _, keys = relay.get("keys", token=token("keys"))

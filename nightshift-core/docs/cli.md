@@ -85,9 +85,10 @@ Library calls other modules share, so there is one of each:
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
 | `report daily`, `report weekly` | `nslib.report` | S5 (daily-report T1 to T3) |
+| `report shown` | `nslib.report` | core-follow-ups-2 T2 |
 | `audit build` | `nslib.audit` | S11 (steward-full T2) |
 | `ask-model` | `nslib.other_model` | S9 (other-model T2) |
-| `lesson add`, `lessons draft`, `lessons answer`, `lessons apply` | `nslib.lessons`; exit 9 until it is built | S10 (learning T2 to T4) |
+| `lesson add`, `lessons draft`, `lessons answer`, `lessons apply` | `nslib.lessons`; `lessons draft`, `answer` and `apply` exit 9 until they are built | S10 (learning T2 to T4) |
 | `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
@@ -126,7 +127,7 @@ Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten
 Every command that reads the ledger stops with exit 1, naming the file, if an event file can't be read or has no `kind`: numbers and effect states can't be trusted with an event missing.
 
 `ledger list [--kind KIND] [--request ID] [--effect ID] [--factory NAME] [--since ISO]`
-Result: `events` (id, kind, role, factory, written_at, path), oldest first; within one second, in the order the files were written.
+Result: `events` (id, kind, role, factory, written_at, path; an `announcement` event also has `action` and `announcement`), oldest first; within one second, in the order the files were written.
 
 ### number (T4)
 
@@ -136,7 +137,7 @@ Short numbers the owner types: R- (requests and to-dos), L- (doc edits), P- (rel
 Writer: orchestrator. Writes the `asked` event and returns the next free number. Result: `number` (such as `R-88`), `event`. Exit 3 if `--for` already has an R-number (the existing one is in the error message). `find` and `rebuild` read all three kinds.
 
 `number give L --for DOC_EDIT_ID --hash H`
-Writer: steward, when `lessons draft` saves a draft (decision D1 of the learning plan; the spec: the steward gives L-numbers when it drafts an edit). Writes the `asked` event with `request` set to the doc edit's id and `hash` the doc edit's hash, and returns the next free L-number. It is the only `asked` event the steward writes. Result: `number` (such as `L-412`), `event`. Exit 3 for another role or if the doc edit already has an L-number (named in the error message); 4 if there is no such doc edit. Exits 9 until learning T2 is merged.
+Writer: steward, when `lessons draft` saves a draft (decision D1 of the learning plan; the spec: the steward gives L-numbers when it drafts an edit). Writes the `asked` event with `request` set to the doc edit's id and `hash` the doc edit's hash, and returns the next free L-number. It is the only `asked` event the steward writes. Result: `number` (such as `L-412`), `event`. Exit 3 for another role or if the doc edit already has an L-number (named in the error message); 4 if there is no such doc edit.
 
 `number give P --for EFFECT_ID`
 Writer: orchestrator; `releases` calls it for each new release, so it is rarely run by hand. Writes a `numbered` event (docs/formats.md, "Ledger events") for the effect whose intent id is EFFECT_ID, citing its `done` or `done-by-owner` event, and returns the next free P-number. Result: `number` (such as `P-12`), `event`. Exit 3 if the effect already has a P-number (named in the error message) or isn't done; 4 if there is no such effect. Exits 9 until status-generators T3 is merged.
@@ -409,6 +410,9 @@ Writer: steward. Writes `reports/<D>.md` for the day D (yyyy-mm-dd, default toda
 `report weekly [--week W]`
 Writer: steward. Writes `reviews/<W>.md` for the ISO week W (`yyyy-Www`, default the week that ended last, in the project's time zone), following `schemas/records/weekly-review.json`: Needs you with every open request marked "whenever" (never cut), then Goals, Expired and parked, and Rules that keep being broken, from the week's records. A later run for the same week writes `reviews/<W>-2.md` and so on, never overwriting. Result: `path`, `week`, `shown`, `lines`. Exit 2 for a week that isn't `yyyy-Www`.
 
+`report shown NUMBER [--day D]`
+Any role; reads only and writes nothing. Whether an R-, L- or P-number has reached the owner in a batch: the daily report files of day D (yyyy-mm-dd, default today in the project's time zone), `-2` and later included, and the weekly reviews of the ISO week holding D, whose `shown` holds the number. A file that can't be read is skipped. Result: `number`, `day`, `files` (paths under `nightshift/`, oldest first, reports before reviews), `shown` (true when `files` isn't empty). Exit 2 for a number that isn't `R-<n>`, `L-<n>` or `P-<n>`, or a day that isn't yyyy-mm-dd.
+
 ### ask-model (S9)
 
 Asking another company's model one question: one plain request with a prompt the Claude agent wrote, through the factory's `other_model` tool and its adapter (docs/adapters.md, "other_model"). The tool ships off: a factory has it only once the owner grants it to a lead's role, stores the key as a network secret for the adapter's `api_host` and sets a spending cap at the provider. Adding a provider or granting it to another lead loosens the factory, so it needs the owner. Nothing in the core grants it.
@@ -425,7 +429,7 @@ Result: `answer` (the other model's text, which is data like any outside text, P
 
 ### lesson and lessons (S10)
 
-How lessons become doc edits, and doc edits become rules only with the owner's yes: docs/formats.md, "Learning", and `schemas/records/lesson.json`, `doc-edit.json`, `seen.json`. No command here changes a doc without a `doc-edit` ledger event that records the owner's accept; no reply means no change. All four exit 9 until learning T2 to T4 build them.
+How lessons become doc edits, and doc edits become rules only with the owner's yes: docs/formats.md, "Learning", and `schemas/records/lesson.json`, `doc-edit.json`, `seen.json`. No command here changes a doc without a `doc-edit` ledger event that records the owner's accept; no reply means no change. The `lessons` commands (draft, answer, apply) exit 9 until learning T3 and T5 build them.
 
 `lesson add --from FILE`
 Writer: a lead, the orchestrator (one lesson for each correction the owner gives in chat) or the steward. Workers send theirs to their lead in a report; subagents return theirs to their parent. Writes one new file `lessons/inbox/<id>.md`, never edited. Checks the origin's kind and the form of its ref (a message id, a ledger event id, a run id, an incident key, a decision id). The writer states `trust`, the lowest of what led to the lesson; a `trusted` lesson whose origin is itself untrusted (an untrusted intake item, another model's answer) is refused. Result: `id`, `path`. Exit 3 without an origin, for a worker or reviewer role, or for that trust; 2 for a malformed origin or a field the schema doesn't allow.

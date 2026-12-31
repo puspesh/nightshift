@@ -163,17 +163,17 @@ def test_formats_md_describes_the_records_and_writers():
     assert "`L-` (doc edits) comes with stage 2" not in FORMATS
 
 
-def test_cli_md_gives_the_commands_their_writers_and_exit_9():
+def test_cli_md_gives_the_commands_their_writers_and_exit_9_for_t3_t5():
     row = next(l for l in CLI.splitlines() if l.startswith("| `lesson add`"))
-    assert "exit 9 until it is built" in row
+    assert "`lessons draft`, `answer` and `apply` exit 9 until they are built" in row
     section = CLI.split("### lesson and lessons (S10)")[1].split("\n### ")[0]
     for cmd, writer in [("lesson add --from FILE", "a lead, the orchestrator"), ("lessons draft", "steward"),
                         ("lessons answer L-n", "orchestrator"), ("lessons apply L-n", "the doc's owner")]:
         part = section.split("`" + cmd)[1].split("\n\n")[0]
         assert part.splitlines()[1].startswith("Writer: " + writer), cmd
-    assert "All four exit 9" in section
+    assert "The `lessons` commands (draft, answer, apply) exit 9 until learning T3 and T5 build them" in section
     give_l = CLI.split("`number give L --for DOC_EDIT_ID --hash H`")[1].split("\n\n")[0]
-    assert "Writer: steward" in give_l and "Exits 9 until learning T2" in give_l
+    assert "Writer: steward" in give_l and "Exits 9" not in give_l
     assert "`doc-edit` through `lessons answer`" in CLI
 
 

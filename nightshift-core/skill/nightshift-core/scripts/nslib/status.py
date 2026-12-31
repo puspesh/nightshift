@@ -131,7 +131,8 @@ def build_waiting(ctx, notes, findings) -> dict:
         if until:
             item["expires_at"] = until
         items.append(item)
-    items.sort(key=lambda i: int(i["number"].split("-")[1]))
+    items.extend(_lesson_items(ctx, findings))
+    items.sort(key=lambda i: (i["number"][0] != "R", int(i["number"].split("-")[1])))
 
     plan_prs = []
     for rid in open_ids:
@@ -162,6 +163,35 @@ def build_waiting(ctx, notes, findings) -> dict:
 
     return {"items": items, "plan_prs": plan_prs, "pending_checks": pending,
             "queued": _queued(ctx, reqs, open_ids, asked, items, notes)}
+
+
+def _lesson_items(ctx, findings):
+    """Each open L-number as a ``lesson`` item: its ``asked`` event, no ``doc-edit`` answer in the
+    ledger, and the doc edit still ``open`` (not dropped). The control page folds them into one line."""
+    from . import numbers  # numbers reads the ledger the same way; imported here to keep status light
+    answered = {str(e.get("number")) for e in ledger.events(ctx.root, kind="doc-edit")}
+    out = []
+    for e in ledger.events(ctx.root, kind="asked"):
+        num = str(e.get("number", ""))
+        if not num.startswith("L-") or num in answered:
+            continue
+        path = numbers.doc_edit_path(ctx.root, str(e.get("request")))
+        if path is None:
+            findings.append({"part": "waiting", "what": num, "problem": f"no doc edit {e.get('request')}"})
+            continue
+        try:
+            edit, _ = records.read(path)
+        except records.BadRecord as exc:
+            findings.append({"part": "waiting", "what": records.rel(ctx, path), "problem": str(exc)})
+            continue
+        if edit.get("state") != "open":
+            continue
+        doc = str(edit.get("doc") or "").rpartition("/")[2] or "a doc"
+        out.append({"number": num, "request": e["request"], "kind": "lesson",
+                    "factory": edit.get("factory"), "short": f"Doc edit to {doc}"[:40],
+                    "since": e.get("written_at"), "unblocks": []})
+        answered.add(num)
+    return out
 
 
 def _held_by_freeze(ctx, req) -> bool:
@@ -228,7 +258,8 @@ def _queued(ctx, reqs, open_ids, asked, items, notes):
         per_day = eff.get("asks_per_day")
         if isinstance(per_day, int):
             today_count = sum(1 for e in ledger.events(ctx.root, kind="asked", factory=f)
-                              if e.get("written_at") and _local_date(e["written_at"], ns) == today)
+                              if str(e.get("number", "")).startswith("R-")  # doc edits never count
+                              and e.get("written_at") and _local_date(e["written_at"], ns) == today)
             if today_count >= per_day:
                 cap = "asks_per_day"
         max_wait = eff.get("approvals_waiting_max")

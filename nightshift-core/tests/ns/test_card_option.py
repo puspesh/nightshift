@@ -133,7 +133,7 @@ def test_confirmed_on_record_is_kept_apart_everywhere(steward_project, tmp_path)
     from nslib import steward
     on_record = card_approval(root, S, "dev-lead-20261230T060000Z-rq01", option="Approve")
     read = card_approval(root, S, "dev-lead-20261230T060100Z-rq02", source="message:cmsg_01Owner")
-    own = steward.load_own(findings(tmp_path, confirmed=[read], confirmed_on_record=[on_record]))
+    own = steward.load_own(findings(tmp_path, confirmed=[read], confirmed_on_record=[on_record]), root)
     out = steward.run(S.ctx(root), since="2026-12-29T00:00:00Z", own=own)
     assert out["to_confirm"] == []  # both are settled, neither is carried
     latest = json.loads((root / "steward" / "latest.json").read_text())
@@ -151,10 +151,10 @@ def test_one_left_out_of_both_lists_is_carried_and_flagged(steward_project, tmp_
     root, S = steward_project
     from nslib import steward
     eid = card_approval(root, S, "dev-lead-20261230T060000Z-rq01", option="Approve")
-    first = steward.run(S.ctx(root), since="2026-12-29T00:00:00Z", own=steward.load_own(findings(tmp_path)))
+    first = steward.run(S.ctx(root), since="2026-12-29T00:00:00Z", own=steward.load_own(findings(tmp_path), root))
     assert [t["event"] for t in first["to_confirm"]] == [eid]
     later = S.ctx(root, now="2026-12-31T07:00:00Z")
-    second = steward.run(later, since="2026-12-30T08:00:00Z", own=steward.load_own(findings(tmp_path)))
+    second = steward.run(later, since="2026-12-30T08:00:00Z", own=steward.load_own(findings(tmp_path), root))
     assert any(f["what"] == f"approval {eid} still unconfirmed after a second run" for f in second["flags"])
 
 
@@ -164,7 +164,7 @@ def test_a_card_option_approval_under_confirmed_is_refused(steward_project, tmp_
     eid = card_approval(root, S, "dev-lead-20261230T060000Z-rq01", option="Approve")
     with pytest.raises(UsageError, match="confirmed_on_record"):
         steward.run(S.ctx(root), since="2026-12-29T00:00:00Z",
-                    own=steward.load_own(findings(tmp_path, confirmed=[eid])))
+                    own=steward.load_own(findings(tmp_path, confirmed=[eid]), root))
     assert not (root / "steward" / "latest.json").exists()
 
 
@@ -182,7 +182,7 @@ def test_confirmed_on_record_takes_only_card_option_events(steward_project, tmp_
         eid = S.event(root, "change", factory=None, fields={"change": "orchestrator-20261229T070000Z-init"})
     with pytest.raises(UsageError, match="confirmed_on_record holds only"):
         steward.run(S.ctx(root), since="2026-12-29T00:00:00Z",
-                    own=steward.load_own(findings(tmp_path, confirmed_on_record=[eid])))
+                    own=steward.load_own(findings(tmp_path, confirmed_on_record=[eid]), root))
 
 
 def test_a_card_approval_without_option_may_still_be_confirmed(steward_project, tmp_path):
@@ -190,7 +190,7 @@ def test_a_card_approval_without_option_may_still_be_confirmed(steward_project, 
     from nslib import steward
     eid = card_approval(root, S, "dev-lead-20261230T060000Z-rq01")  # written before T1: read as today
     out = steward.run(S.ctx(root), since="2026-12-29T00:00:00Z",
-                      own=steward.load_own(findings(tmp_path, confirmed=[eid])))
+                      own=steward.load_own(findings(tmp_path, confirmed=[eid]), root))
     assert out["to_confirm"] == []
 
 
@@ -199,9 +199,9 @@ def test_load_own_checks_the_ids_of_both_lists(tmp_path, bad):
     from nslib import steward
     for key in ("confirmed", "confirmed_on_record"):
         with pytest.raises(UsageError):
-            steward.load_own(findings(tmp_path, **{key: [bad]}))
+            steward.load_own(findings(tmp_path, **{key: [bad]}), tmp_path)
     with pytest.raises(UsageError):
-        steward.load_own(findings(tmp_path, confirmed_on_record="orchestrator-20261230T060000Z-ap01"))
+        steward.load_own(findings(tmp_path, confirmed_on_record="orchestrator-20261230T060000Z-ap01"), tmp_path)
 
 
 # ------------------------------------------------------------------ docs, each once

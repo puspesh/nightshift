@@ -160,7 +160,7 @@ A plan whose home is project files (`plan_home.approved_by: card`) has no merge 
 - **End block** (`end`, one factory). Every field is present, as an empty list when there is nothing:
   - `factory`: the factory ended.
   - `condition_met`: for a temporary factory, the result of `factory end-check`: `met`, which `ends_when` form was checked (`date`, `goal_met` or `tasks_done`), the `evidence` (the date, the goal reading, or the open task count) and `checked_at`. `null` for a factory that isn't temporary.
-  - `tasks`: every open task, each with `to`: the factory that receives it through a `provides` link, or `close`.
+  - `tasks`: every open task, each with `to`: the factory that receives it through a `provides` link, or `close`. Applying the end closes each `close` task through the task store's `close` operation, before the folder is archived.
   - `requests`: open requests and their cards, to withdraw (a `withdrawn` event citing the change). Approved to-dos the owner hasn't done yet are listed here too.
   - `effects`: effects still waiting for a check, each with `to`: the receiving factory, whose lead takes the check, or `orchestrator`.
   - `schedules`, `tools`: its schedules to switch off (by id, as `status/schedules.json` has them) and its tool grants to remove (by tool name).
@@ -168,7 +168,7 @@ A plan whose home is project files (`plan_home.approved_by: card`) has no merge 
   - `docs`: its context docs and checkpoint files, each `hand-over` to a named role or `archive`.
   - `announcements`: its active announcements to end. `agents`: its agents to end.
 - **Class.** An end always needs the owner's approval on a card (`class: loosen`), except when the approved definition's `ends_when` is met: then the lead reports it, the orchestrator checks it with `factory end-check`, and the end is a tightening, because it only switches things off. The schema refuses a tightening end whose `condition_met` isn't `met: true`.
-- **Remove block** (`remove`, a project-level change, `factory: null`). `ends`: one end block per factory in nightshift.yaml; `schedules`: every project schedule to switch off, the steward's included; `agents`: the project roles to end, such as the steward; `todos`: the setup to-dos init raised, reversed (`topic` and what to `undo` outside). `/factory remove` always needs the owner's approval: the schema refuses it as a tightening. `nightshift/` and the ledger stay as the record.
+- **Remove block** (`remove`, a project-level change, `factory: null`). `ends`: one end block per factory in nightshift.yaml; `schedules`: every project schedule to switch off, the steward's included; `agents`: the project roles to end, such as the steward; `todos`: the setup to-dos init raised, reversed (`topic` and what to `undo` outside), one per topic, so a step two factories share is undone once. `/factory remove` always needs the owner's approval: the schema refuses it as a tightening. `nightshift/` and the ledger stay as the record.
 - One change holds an `end` or a `remove` block, never both.
 
 ## Approval rules

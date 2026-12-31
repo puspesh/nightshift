@@ -224,12 +224,13 @@ def test_owner_approvals_carry_no_rule_fields(extra):
 
 def test_cli_lists_rule_check_and_rule_suspend():
     cli = (ROOT / "docs" / "cli.md").read_text()
-    assert "| `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |" in cli
+    assert "| `rule check`, `rule suspend`, `rule revoke` | `nslib.rules` | S7 (approval-rules T2, T3) |" in cli
     section = cli.split("### rule (S7)")[1].split("\n### ")[0]
     assert "`rule check --rule AR-n --request ID`" in section
     assert "`rule suspend --rule AR-n --reason R --source S`" in section
-    assert section.count("Writer: orchestrator") == 2
-    assert "exit 9 until approval-rules T2" in section
+    assert "`rule revoke --rule AR-n --source card:<id>|message:<id> --reason R`" in section
+    assert section.count("Writer: orchestrator") == 3
+    assert "exit 9 until approval-rules T2" not in section
 
 
 def test_formats_describes_rules_and_their_events():

@@ -526,6 +526,7 @@ class BeadsStore:
                           "empty, the orchestrator starts it with --new-store (it deletes nothing)")
 
     def _start(self, lead_number: int, lead: dict, new_store: bool = False) -> dict:
+        self._orchestrator_check(None, lead_number)  # before anything is saved: a refused call leaves no file
         self._marker(True)
         self._settled_listing()
         good, flags = snap.generations(self.fs)
@@ -588,12 +589,32 @@ class BeadsStore:
               "parent": restored["generation"] if restored else None,
               "restored_from_lead": restored["lead_number"] if restored else 0, "lead_role": lead.get("role")}
         replayed = {"line": snap.line_of(restored["generation"]), "seq": replayed_seq} if replayed_seq else None
+        self._moved_on(snap.line(lead_number, st["epoch"]), restored["generation"] if restored else None,
+                       {k["generation"] for k in skipped})
         m = self._save(st, snap.name(lead_number, st["epoch"], 1), 1, replayed)
         self._save_state(st)
         self._marker(False)
         return {"restored": restored["generation"] if restored else None, "generation": m["generation"],
                 "replayed": replayed, "skipped": skipped, "conflicts": self.conflicts(m["generation"]),
                 "replay_stopped_at": replay_conflicts[:1]}
+
+    def _moved_on(self, own_line: str, restored: str | None = None, skipped=()):
+        """Every writer guards itself before it saves: list again, and if the newest good generation is on
+        another line (a later epoch of this number, or a higher number), save nothing. The journal entry, if
+        any, stays: a restart replays it or lists it as a conflict under the usual rule. Bad copies (and those a
+        restore skipped) don't count, as they are never used."""
+        good, _ = snap.generations(self.fs)
+        top = None
+        for m in good:
+            if m["generation"] in skipped or snap.check_files(self.fs, m)[1]:
+                continue
+            top = m["generation"]
+            break
+        if top is None:
+            return
+        if snap.line_of(top) != own_line and top != restored:
+            raise Refused(f"the store moved on: restart to restore ({top} is newer than this writer's line "
+                          f"{own_line}; nothing was saved)")
 
     def _ready(self, lead_number: int, lead: dict) -> dict:
         """The local database is this lead's and whole, else restore first (a crash mid-write, a new lead)."""
@@ -604,23 +625,30 @@ class BeadsStore:
         self._orchestrator_check(st, lead_number)
         return st
 
-    def _orchestrator_check(self, st: dict, lead_number: int):
+    def _orchestrator_check(self, st: dict | None, lead_number: int):
         """The orchestrator writes only under a number no other writer can write under: one ``agents raise-lead``
         gave it (never the first number, 1), above the generation its restore started from, and with nothing in
         the store under that number but its own line. Otherwise the lead and the orchestrator could both write
-        under one number, and one's reported write would become a conflict of the other's."""
+        under one number, and one's reported write would become a conflict of the other's. With ``st`` None it
+        runs before a start, so a refused orchestrator call saves nothing: every file under the number counts as
+        another writer's, and the newest good generation must be from a lower number."""
         if records.need_role(self.ctx) != "orchestrator":
             return
         if lead_number < 2:
             raise Refused("the orchestrator writes only under a raised lead number, restored in a new epoch: "
                           "run agents raise-lead first")
-        own = snap.line(lead_number, st["epoch"])
+        own = snap.line(lead_number, st["epoch"]) if st else None
         names = self.fs.list(snap.GEN) + [n[:-5] for n in self.fs.list(snap.JOURNAL) if n.endswith(".json")]
         others = sorted(n for n in names if (snap.parse(n) or {}).get("lead") == lead_number and snap.line_of(n) != own)
         if others:
             raise Refused(f"lead number {lead_number} is in use by another writer ({others[0]}): the orchestrator "
                           "writes only under a number it alone holds; run agents raise-lead again")
-        if not st.get("restored_from_lead", 0) < lead_number:
+        if st is None:
+            good, _ = snap.generations(self.fs)
+            below = not good or good[0]["lead_number"] < lead_number
+        else:
+            below = st.get("restored_from_lead", 0) < lead_number
+        if not below:
             raise Refused("the orchestrator writes only under a raised lead number, restored in a new epoch: "
                           "run agents raise-lead first")
 
@@ -657,6 +685,7 @@ class BeadsStore:
             self._hook("after_lead_check")
             self._bd_apply(current, new)                                   # 6. the database
             self._hook("after_db")
+            self._moved_on(snap.line(lead_number, st["epoch"]))           # before saving: nothing over newer work
             m = self._save(st, entry["entry"], seq, None)                  # 7. a new generation
             self._save_state(st)
             self._marker(False)

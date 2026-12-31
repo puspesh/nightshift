@@ -168,24 +168,30 @@ def test_an_old_lead_that_keeps_writing_is_never_used_once_the_new_one_has_saved
     with pytest.raises(Refused, match="stale lead number"):
         old.update(T1, 1, t1["version"], stage="build")       # step 2 stops it
 
-    # One that slips past both checks (agents.json reached it late) writes a higher seq on its old line.
+    # One that slips past both checks (agents.json reached it late) journals a higher seq on its old line. Its
+    # own guard saves nothing once it sees the new lead's generation; on the double it may not see it yet.
     world.set_lead(1)
     slipped = world.store(hooks={"after_lead_check": lambda s: world.set_lead(2)})
-    late = slipped.update(T1, 1, t1["version"], stage="build")
-    assert late["generation"].startswith("L1-") and bx.snap.parse(late["generation"])["seq"] == 3
+    try:
+        late = slipped.update(T1, 1, t1["version"], stage="build")["generation"]
+        assert world.kind == "double"                          # saved only where the new copy hadn't arrived
+    except Refused as exc:
+        assert "the store moved on" in str(exc)
+        late = next(n[:-5] for n in world.folder("x").list("journal") if n.startswith("L1-") and "-S3-" in n)
+    assert late.startswith("L1-") and bx.snap.parse(late)["seq"] == 3
     world.settle()
 
     reader = world.store(role="steward", container="reader")
     assert reader.get(T1)["generation"] == started["generation"]      # never used
     assert reader.get(T1)["task"]["stage"] == "ready"
     nxt = new.update(T1, 2, new.get(T1)["task"]["version"], comment="the new lead's work")
-    assert [c["entry"] for c in nxt["conflicts"]] == [late["generation"]]   # listed by the next save
-    assert [c["entry"] for c in reader.confirm()["conflicts"]] == [late["generation"]]  # and the steward
+    assert [c["entry"] for c in nxt["conflicts"]] == [late]   # listed by the next save
+    assert [c["entry"] for c in reader.confirm()["conflicts"]] == [late]  # and the steward
     fresh = world.store(container="c3")
     out = fresh.start(2)
     assert out["restored"] == nxt["generation"]
     assert fresh.db_tasks()[T1]["stage"] == "ready"           # never applied
-    assert [c["entry"] for c in out["conflicts"]] == [late["generation"]]  # never lost
+    assert [c["entry"] for c in out["conflicts"]] == [late]  # never lost
 
 
 def test_the_lead_number_is_checked_again_after_the_journal_write(world, bx):
@@ -264,8 +270,30 @@ def test_a_generation_of_a_lower_lead_is_never_used_once_a_higher_one_exists(wor
     world.settle()
     world.set_lead(1)                                          # the old lead writes on under number 1
     late = world.store(hooks={"after_lead_check": lambda st: world.set_lead(2)})
-    w = late.update(T1, 1, t1["version"], stage="review")
+    before = {n for n in world.folder("x").list("gen")}
+    with pytest.raises(Refused, match="the store moved on"):
+        late.update(T1, 1, t1["version"], stage="review")      # its own guard: nothing saved over newer work
     world.settle()
+    assert set(world.folder("x").list("gen")) == before
     ordered, _ = bx.snap.generations(world.folder("x"))
-    assert ordered[0]["generation"] == s["generation"]        # L2-...-S1 above L1-...-S3
-    assert bx.snap.parse(w["generation"])["seq"] > bx.snap.parse(s["generation"])["seq"]
+    assert ordered[0]["generation"] == s["generation"]
+    world.settle()
+    assert [c["task"] for c in new.conflicts()] == [T1]        # the journaled write: a conflict, not lost
+
+
+def test_every_writer_saves_nothing_once_its_own_number_moved_on(world, bx):
+    lead, t1 = seeded(world)
+    second = world.store(container="second-writer")            # made up: another container under the same number
+    other = second.start(1)
+    world.settle()
+    before = set(world.folder("x").list("gen"))
+    with pytest.raises(Refused, match="the store moved on: restart to restore"):
+        lead.update(T1, 1, t1["version"], stage="build")
+    world.settle()
+    assert set(world.folder("x").list("gen")) == before        # nothing saved
+    entry = [n for n in world.folder("x").list("journal") if bx.snap.parse(n[:-5])["seq"] == 3]
+    assert entry                                               # the write stays in the journal
+    again = world.store()                                       # the restart, in the same container
+    out = again.start(1)
+    assert out["restored"] == other["generation"]
+    assert [c["entry"] for c in out["conflicts"]] == [entry[0][:-5]]   # off the restored line: the usual rule

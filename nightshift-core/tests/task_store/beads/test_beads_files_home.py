@@ -187,6 +187,32 @@ def test_the_orchestrator_and_the_lead_never_write_under_one_number_on_an_empty_
     assert out["conflicts"] == [] and reader.confirm()["conflicts"] == []
 
 
+@pytest.mark.parametrize("call", ["create", "start", "new store"])
+def test_a_refused_orchestrator_call_saves_nothing_under_the_leads_number(disk, call):
+    lead = disk.store()
+    lead.create({"id": T1, "title": "Build the first part"}, 1)
+    before = disk.files()
+    orch = disk.store(role="orchestrator", container="orchestrator")
+    with pytest.raises(Refused, match="raised lead number"):
+        if call == "create":
+            orch.create({"id": T2, "title": "Build the second part"}, 1)
+        else:
+            orch.start(1, new_store=call == "new store")
+    assert disk.files() == before                             # no file: nothing outranks the lead's copy
+    disk.set_lead(2)
+    with pytest.raises(Refused, match="in use by another writer"):   # raised, but the lead already holds 2
+        disk.store(container="lead-2").start(2)
+        disk.store(role="orchestrator", container="orchestrator-2").start(2)
+    after_raise = disk.files()
+    with pytest.raises(Refused, match="in use by another writer"):
+        disk.store(role="orchestrator", container="orchestrator-3").create({"id": T2, "title": "Two"}, 2)
+    assert disk.files() == after_raise
+    w = disk.store(container="lead-2").create({"id": T3, "title": "Build the third part"}, 2)
+    reader = disk.store(role="steward", container="reader")
+    assert sorted(t["id"] for t in reader.list()["tasks"]) == [T1, T3]   # every reported write is in the store
+    assert reader.list()["generation"] == w["generation"] and reader.confirm()["conflicts"] == []
+
+
 def test_two_calls_in_one_container_are_serialized_by_the_local_lock(disk):
     disk.store().start(1)
     inside, overlaps, results = [0], [], []

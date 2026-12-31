@@ -195,7 +195,8 @@ def test_an_empty_folder_for_a_factory_with_tasks_needs_the_orchestrators_new_st
         disk.store().start(1)
     with pytest.raises(Refused, match="only the orchestrator"):
         disk.store().start(1, new_store=True)
-    out = disk.store(role="orchestrator", container="orchestrator").start(1, new_store=True)
+    disk.set_lead(2)                                         # the orchestrator starts it under a raised number
+    out = disk.store(role="orchestrator", container="orchestrator").start(2, new_store=True)
     assert out["restored"] is None and (tasks / "acme-plan__v1__T1.md").exists()
 
 

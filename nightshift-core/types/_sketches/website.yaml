@@ -1,5 +1,5 @@
-# Sketch (T16): a website factory, written against the finished core. Same layout
-# as content.yaml: type, registry, principles and one made-up project's factory.
+# Sketch (T16): a website factory, written against the finished core. One file holds
+# the parts types/content/ keeps apart: type, registry, principles and one made-up project's factory.
 # It is not a type to install. It shares a code host with a development factory
 # but works in its own repo, runs partly on its own (rollback is auto), and is
 # woken by alerts and deploy events as well as requests.

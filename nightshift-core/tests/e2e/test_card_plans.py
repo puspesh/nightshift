@@ -129,7 +129,8 @@ def approve(p: Project, role: str, rid: str, hashes: list):
     """The owner's card answer, recorded with the request's hashes (replies.md, step 4)."""
     return p.run(role, "ledger", "append", "approval", "--factory", "dev", "--source", CARD,
                  "--hash", hashes[-1]["hash"],
-                 body=fm({"request": rid, "for": "plan", "approved_by": "owner", "hashes": hashes}))
+                 body=fm({"request": rid, "for": "plan", "approved_by": "owner", "hashes": hashes,
+                          "option": "Approve"}))
 
 
 def from_plan(p: Project, folder: Path):

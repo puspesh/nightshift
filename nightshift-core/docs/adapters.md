@@ -129,7 +129,7 @@ The one small, always-on place that receives outside events, keeps one key per o
 
 ## task_store
 
-Tasks, labels and links. One store per project, with a label per factory.
+Tasks, labels and links. One store per project, with a label per factory, except a store with a local database below, which keeps one store per factory.
 
 | Operation | In | Out | If missing |
 |---|---|---|---|
@@ -145,6 +145,47 @@ Tasks, labels and links. One store per project, with a label per factory.
 Stages are `ready`, `build`, `review`, `waiting`, `done`, with `blocked` as a flag. Only the label's lead writes; an adapter with `single_writer_check` refuses a write whose lead number is stale.
 
 Capabilities: `lives_in` (`project_files` or `repo`), `needs_private_repo`, `sync` (`none` or `push`), `records_actor` (the steward checks the single-writer rule from the store; otherwise from status.json), `single_writer_check`, `reached_via`.
+
+### A store with a local database
+
+An adapter whose database can't live on project files (the shared folder can't fsync a directory) keeps it on the lead's own container disk and makes project files its home: one store per factory, written only by that factory's lead, in `factories/<name>/task-store/`. Its options are `home` and `confirm` (docs/config.md, `services`). Links between factories go through the orchestrator by task id, as `link` says above. The shared folder keeps no history, lets a rename replace a file, can show a file half-written while it is being saved, and shares a file only once it is closed, a few seconds later. So every file is written once under a name no other writer uses, closed before it counts, and checked by hash; the shapes are `$defs` in `schemas/adapters/task-store.schema.json` (`generation_manifest`, `journal_entry`, `confirm_file`).
+
+**Names and order.** A generation is `task-store/gen/L<lead number>-E<epoch>-S<seq>-<nonce>/` holding the packed database backup, `tasks.jsonl` (the read view) and, written last, `manifest.json`. A journal entry is `task-store/journal/L<lead number>-E<epoch>-S<seq>-<nonce>.json`. The epoch is new on every restore (its time and a random part), so a lead restoring in a new container never reuses a seq, even with a late listing. One order holds everywhere, for restore and for readers: lead number, then epoch, then seq. A generation from a lower lead number is never used once one from a higher lead number exists. Epochs are ordered by the generation each restore started from, never by a container's clock: every manifest names its `parent`, so one lead's epochs form one line.
+
+**Coverage.** A manifest lists, for its own (lead number, epoch) line, the highest seq it `covers`, and its `parent`. A generation saved right after a restore also lists `replayed`: the parent's line and the highest seq of it the restore replayed. An entry is covered when the manifest's own line covers it, or any manifest in its chain of parents lists it as covered or replayed. Restore replays only the complete journal entries on the restored generation's own line (its lead number and epoch, never the whole chain) with a seq above what it covers, in order. Every other uncovered entry, from any lead or epoch, is a conflict: listed, never replayed. So a late entry is never applied over newer work.
+
+**Gaps.** Replay goes in seq order and stops at the first missing seq, or the first entry whose `base` doesn't match the task's current version. That entry and every later one on the line are conflicts: never applied, never dropped.
+
+**One write, step by step.**
+
+1. Take the local write lock (a lock file on the container's own disk), so a lead and its subagents write one at a time.
+2. Check the caller's lead number against agents.json.
+3. Build the journal entry with everything replay needs to give the same result: the operation, the task id (a create's id is chosen before the write, from the plan's task id, so a replay makes the same id), the actor, the time, and the `base`: the version of the task the caller read before deciding to write (the generation and seq of the task's last change). A write applies only if the task is still at its base; otherwise it is refused, "changed since you read it", and the caller reads again. A write repeated after a crash whose first try was replayed is refused rather than done twice, while a real second change, read from the newer version, goes through. A create is recognised by its fixed id.
+4. Write the entry under a `.part` name, rename it into place, read it back and check its hash.
+5. Check the lead number again. If the lead was replaced meanwhile, stop: the entry stays in the journal and the caller is told "handed over, not confirmed: read again from the new lead". If the new lead's restore hasn't saved yet it may still replay the entry; once it has saved, the entry is off its line and is listed as a conflict. Either way the base rule makes the caller's repeat safe.
+6. Write to the database.
+7. Save a new generation: each file under a `.part` name renamed into place, `manifest.json` last with each file's size and sha256 and a hash of itself. A manifest that fails its hash is "not there yet", never an error.
+8. Close every file, then confirm (below). A caller never gets an id for a write that wasn't saved and confirmed or waited on.
+9. Every save by the current lead, and the steward's daily check, list every complete journal entry that is off the current line and covered by no generation, as conflicts for the lead and the orchestrator to decide, never applied or dropped silently.
+
+**Confirming a write** (`confirm`, the owner's choice: `second_session` by default). A closed file reaches another container seconds after it is closed, and nothing in the writing container can see when it has gone, so a write lives only in the writer's container until then.
+
+- `second_session` (default): a write counts as done only once a second running session has read its generation back. The confirming session is the orchestrator or the steward, never the writing lead. It reads the new generation from its own container, checks the manifest's hashes and the files', and writes one closed file, `task-store/confirm/<generation>-<role>.json`, with the generation, its role, the time and the result (`ok` or `bad`, with what failed). It confirms on each wake where the orchestrator touches that factory's store, and on every steward run, never by a message per write, since thread messages are limited. The writer waits up to 2 minutes for a confirm file: with an `ok` one it returns success and any new id; with none it returns "saved, not confirmed" with exit 0 and `confirmed: false`, and the next confirming session confirms it. `tasks list` and `tasks get` mark a task whose last change is unconfirmed `confirmed: false` and name the generation; the lead's status file counts its unconfirmed writes; the steward flags, as a health item, a generation still unconfirmed after its run. A generation the confirming session finds `bad` is a conflict for the lead and the orchestrator, never dropped silently. This closes the window for confirmed writes; the cost is that each write waits seconds to minutes and needs the orchestrator or the steward running.
+- `wait_15s`: each write waits 15 seconds after its files are closed before it reports success, or one wait per batch where a command saves once for many tasks (`tasks from-plan`). It narrows the window (15 s is about twice the slowest arrival in one 12-minute test of 159 files) and doesn't close it, at 15 seconds per write.
+
+**Restore.** On every start, in the same container too, the local database is thrown away and rebuilt: take the newest generation by the order above whose manifest and files check out, restore it, check the result (the database head equals the manifest's and the export equals its `tasks.jsonl`), and fall back to the next older good one if not; replay the uncovered entries on its own line, in order, stopping at the first gap or base mismatch; list every other uncovered entry as a conflict; then save a new generation in a new epoch whose parent is the restored one, with `replayed` naming the highest seq replayed. A bad or older copy is skipped and flagged, never restored. Replayed writes get new times in the database's own history; the journal keeps their first times.
+
+**Readers** (the orchestrator, the steward, reviewers, through `list` and `get`, with no database tool) read only `tasks.jsonl` of the newest good generation by the order above, after checking its hash, and every read names the generation it came from.
+
+**Other writers.** The orchestrator at a factory's end (`tasks close --end-change`) and `tasks migrate` write only once the lead has ended or before one starts: the orchestrator raises the lead number (`agents raise-lead`), restores in a new epoch, and writes through the same steps under that number. Two calls in one container (a lead and its subagent) are serialized by the local write lock.
+
+**Home in a repo.** `home: <repo>` keeps the database in that repo instead, pushed after each write; it publishes the tasks to anyone who can read the repo, so the validator refuses it for a repo whose `repo_settings` visibility is `public`, or a name that isn't in `repos`.
+
+Journal entries, generations and confirm files are never pruned here: a later pruning step the owner approves must never remove a journal entry that a kept generation doesn't cover.
+
+### The `beads` adapter
+
+`adapters/task_store/beads/` keeps each factory's store as a Beads database (`bd`, a pinned version from the type file), the first store with a local database above. It always runs `bd init --stealth` in a folder outside every repo (without it, `bd init` writes agent files into the working folder), metrics off, no remotes for the project-files home, and the git email set to the project's `commit_author` noreply address, since each task's `owner` is taken from it. A generation's backup is a packed `bd backup sync`, which restores ids, statuses, labels, dependencies, comments, close reasons and the change history; `tasks.jsonl` is `bd export`, which loses the history, so it is the read view, never the backup. The repo home pushes to `refs/dolt/data` and creates a branch in the repo, which is why a public repo is refused.
 
 ## other_model
 

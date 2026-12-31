@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/records/relay-event.json",
+  "title": "Relay event",
+  "description": "One event the relay accepted and stored: an uptime change, a still-down repeat, or a final production deploy. Only ids, enums and times, never free text (P11): anything else a sender posts is dropped before it is stored. Written by the relay into its own store, never by an agent or ns.py; agents read it through the relay's keys route. Its key record (one per outage, named by outage) is $defs/key.",
+  "x-path": "the relay's store (not in nightshift/)",
+  "x-writer": "the relay",
+  "type": "object",
+  "required": [
+    "id",
+    "kind",
+    "received_at",
+    "test"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "$ref": "#/$defs/ref",
+      "description": "The relay's id for the event."
+    },
+    "kind": {
+      "enum": [
+        "down",
+        "still-down",
+        "up",
+        "deploy"
+      ],
+      "description": "down opens a key, still-down is the one repeat kept every 5 minutes while it is open, up closes it, deploy is a final production deploy."
+    },
+    "received_at": {
+      "$ref": "common.json#/$defs/timestamp"
+    },
+    "test": {
+      "type": "boolean",
+      "description": "true for the weekly test alert, stored like any alert."
+    },
+    "sender": {
+      "$ref": "common.json#/$defs/name",
+      "description": "The sender from the route table, or builtin for the relay's own checks."
+    },
+    "monitor": {
+      "$ref": "common.json#/$defs/name"
+    },
+    "factory": {
+      "$ref": "common.json#/$defs/name",
+      "description": "From the route table, never from the event."
+    },
+    "severity": {
+      "enum": [
+        "urgent",
+        "normal",
+        "low"
+      ],
+      "description": "From the route table, never from the event."
+    },
+    "incident": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ref"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The service's incident id, or the relay's own for a builtin check; null when the service sends none."
+    },
+    "since": {
+      "$ref": "common.json#/$defs/timestamp",
+      "description": "When the target went down (or came back, for up), as the sender or the check saw it."
+    },
+    "deploy": {
+      "$ref": "#/$defs/ref",
+      "description": "The deployment id."
+    },
+    "state": {
+      "enum": [
+        "success",
+        "failure",
+        "error"
+      ],
+      "description": "A deploy's final state. Previews and in-between states are dropped, never stored."
+    },
+    "environment": {
+      "const": "production"
+    },
+    "outage": {
+      "$ref": "#/$defs/ref",
+      "description": "The id of the key the event belongs to: the monitor plus the incident id, else plus the down-since time. A deploy's key is its deploy id."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "down",
+              "still-down",
+              "up"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "sender",
+          "monitor",
+          "factory",
+          "severity",
+          "incident",
+          "since",
+          "outage"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "deploy"
+              ]
+            },
+            {
+              "required": [
+                "state"
+              ]
+            },
+            {
+              "required": [
+                "environment"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "deploy"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "sender",
+          "factory",
+          "deploy",
+          "state",
+          "environment",
+          "outage"
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "monitor"
+              ]
+            },
+            {
+              "required": [
+                "incident"
+              ]
+            },
+            {
+              "required": [
+                "since"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "ref": {
+      "description": "An id as a sender or the relay gives it: letters, digits and . _ : - only, so no free text fits.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "key": {
+      "title": "Relay key",
+      "description": "One outage (or one deploy), kept by the relay. Open until an up event or 24 hours after opened_at, whichever comes first; the next outage of the monitor gets a new key.",
+      "type": "object",
+      "required": [
+        "id",
+        "factory",
+        "severity",
+        "opened_at",
+        "closed_at",
+        "closed_by",
+        "last_still_down_at",
+        "events",
+        "test"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ref",
+          "description": "The key's id: the monitor plus the incident id, else plus the down-since time; a deploy's id."
+        },
+        "monitor": {
+          "$ref": "common.json#/$defs/name",
+          "description": "The monitor; left out for a deploy's key."
+        },
+        "factory": {
+          "$ref": "common.json#/$defs/name"
+        },
+        "severity": {
+          "enum": [
+            "urgent",
+            "normal",
+            "low"
+          ]
+        },
+        "incident": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ref"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opened_at": {
+          "$ref": "common.json#/$defs/timestamp"
+        },
+        "closed_at": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "null while open."
+        },
+        "closed_by": {
+          "enum": [
+            "up",
+            "timeout",
+            null
+          ],
+          "description": "up: the recovered event or two passing checks; timeout: 24 hours passed; null while open."
+        },
+        "last_still_down_at": {
+          "anyOf": [
+            {
+              "$ref": "common.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the last still-down repeat was kept; the next comes 5 minutes later at the earliest."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ref"
+          },
+          "description": "Ids of the events stored under the key, oldest first."
+        },
+        "test": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "ev-20261231T020000Z-0001",
+      "kind": "down",
+      "received_at": "2026-12-31T02:00:05Z",
+      "test": false,
+      "sender": "builtin",
+      "monitor": "example-site-home",
+      "factory": "example-site",
+      "severity": "urgent",
+      "incident": "relay-20261231T020000Z",
+      "since": "2026-12-31T02:00:00Z",
+      "outage": "example-site-home:relay-20261231T020000Z"
+    },
+    {
+      "id": "ev-20261231T030000Z-0002",
+      "kind": "deploy",
+      "received_at": "2026-12-31T03:00:02Z",
+      "test": false,
+      "sender": "example-host",
+      "factory": "example-site",
+      "severity": "normal",
+      "deploy": "dpl-abc123",
+      "state": "success",
+      "environment": "production",
+      "outage": "dpl-abc123"
+    },
+    {
+      "id": "ev-20261231T040000Z-0003",
+      "kind": "down",
+      "received_at": "2026-12-31T04:00:01Z",
+      "test": true,
+      "sender": "builtin",
+      "monitor": "relay-test",
+      "factory": "example-site",
+      "severity": "low",
+      "incident": null,
+      "since": "2026-12-31T04:00:00Z",
+      "outage": "relay-test:2026-12-31T04:00:00Z"
+    }
+  ]
+}

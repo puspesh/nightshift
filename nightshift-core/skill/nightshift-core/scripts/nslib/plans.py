@@ -28,6 +28,7 @@ import importlib.util
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -369,11 +370,153 @@ def card_plan_gate(root, factory: str, path, slug: str, version: int, rows: list
 
 
 # --------------------------------------------------------------------------
+# plan graph
+
+PLACE = re.compile(r"^([a-z0-9][a-z0-9_.-]*):(.+)$")
+GRAPH_NOTE = "<!-- Written by `ns.py plan graph` from the Tasks table. Don't edit it by hand: change the table and run it again. -->"
+
+
+def _entries(cell: str) -> list[str]:
+    return [e.strip() for e in str(cell or "").split(";") if e.strip()]
+
+
+def _touch(entry: str) -> tuple[str | None, str]:
+    """(place, path) for a touches entry: ``<place>:<path>``, or a bare path (place None, any place)."""
+    m = PLACE.match(entry)
+    return (m.group(1), m.group(2)) if m else (None, entry)
+
+
+def _share(a: dict, b: dict) -> bool:
+    from .validate import globs_overlap
+    for x in _entries(a["touches"]):
+        for y in _entries(b["touches"]):
+            (px, tx), (py, ty) = _touch(x), _touch(y)
+            if (px is None or py is None or px == py) and globs_overlap(tx, ty):
+                return True
+    return False
+
+
+def runner(row: dict) -> str:
+    """Who runs a task (roles/lead.md, "Getting workers and reviewers"): size S a lead's subagent,
+    larger a worker thread of its own."""
+    return "subagent" if row["size"] == "S" else "worker"
+
+
+def waves(rows: list[dict]) -> list[list[dict]]:
+    """Tasks in waves: each after the waves of its depends in this plan, and never in a wave with a
+    task that touches the same path. Table order decides between tasks free to go in the same place."""
+    ids = [r["id"] for r in rows]
+    if len(set(ids)) != len(ids) or not all(ids):
+        raise CheckFailed("the task table has a missing or repeated id")
+    by_id = {r["id"]: r for r in rows}
+    deps = {r["id"]: [d for d in _entries(r["depends"]) if d in by_id] for r in rows}
+    wave_of: dict[str, int] = {}
+    placed: list[list[dict]] = []
+    left = list(rows)
+    while left:
+        ready = [r for r in left if all(d in wave_of for d in deps[r["id"]])]
+        if not ready:
+            raise CheckFailed("the task table's depends form a loop: " + ", ".join(r["id"] for r in left))
+        for r in ready:
+            n = max([wave_of[d] + 1 for d in deps[r["id"]]], default=0)
+            while n < len(placed) and any(_share(r, o) for o in placed[n]):
+                n += 1
+            if n == len(placed):
+                placed.append([])
+            placed[n].append(r)
+            wave_of[r["id"]] = n
+        left = [r for r in left if r["id"] not in wave_of]
+    return placed
+
+
+def _join(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+def graph_lines(rows: list[dict]) -> list[str]:
+    """The Graph section's lines: one per wave, then the integration line after a parallel build wave."""
+    by_id = {r["id"] for r in rows}
+    out = []
+    planned = waves(rows)
+    for i, wave in enumerate(planned, 1):
+        tasks = []
+        for r in wave:
+            outside = [d for d in _entries(r["depends"]) if d not in by_id]
+            tasks.append(f"{r['id']} ({r['size']}, {runner(r)}" + (f"; after {', '.join(outside)})" if outside else ")"))
+        head = f"- Wave {i}, in parallel: " if len(wave) > 1 else f"- Wave {i}: "
+        out.append(head + _join(tasks) + ".")
+        built = [r["id"] for r in wave if r["kind"] == "build"]
+        if len(built) > 1:
+            then = f"before wave {i + 1}" if i < len(planned) else "before the plan closes"
+            out.append(f"- Integration after wave {i}: {_join(built)} merged together and reviewed as a whole, {then}.")
+    return out
+
+
+def graph_section(rows: list[dict]) -> str:
+    return "## Graph\n\n" + GRAPH_NOTE + "\n\n" + "\n".join(graph_lines(rows)) + "\n"
+
+
+def _merged(path: Path, base: str) -> bool:
+    """Is the file on the base branch already (a plan approved by merging)?"""
+    folder = path.resolve().parent
+    top = subprocess.run(["git", "-C", str(folder), "rev-parse", "--show-toplevel"],
+                         capture_output=True, text=True)
+    if top.returncode != 0:
+        raise UsageError(f"--base {base}: {path} isn't in a git checkout")
+    rel = path.resolve().relative_to(Path(top.stdout.strip()).resolve()).as_posix()
+    ok = subprocess.run(["git", "-C", top.stdout.strip(), "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
+                        capture_output=True, text=True)
+    if ok.returncode != 0:
+        raise UsageError(f"--base {base} isn't a commit in that checkout")
+    return subprocess.run(["git", "-C", top.stdout.strip(), "cat-file", "-e", f"{base}:{rel}"],
+                          capture_output=True).returncode == 0
+
+
+def write_graph(text: str, section: str) -> str:
+    """The plan text with its Graph section replaced (or added before ## Envelope, else at the end)."""
+    lines = text.split("\n")
+    start = next((i for i, l in enumerate(lines) if l.strip() == "## Graph"), None)
+    if start is None:
+        at = next((i for i, l in enumerate(lines) if l.strip() == "## Envelope"), None)
+        if at is None:
+            return text.rstrip("\n") + "\n\n" + section
+        return "\n".join(lines[:at]) + ("\n" if at else "") + section + "\n" + "\n".join(lines[at:])
+    end = next((i for i in range(start + 1, len(lines)) if re.match(r"^##\s", lines[i])), len(lines))
+    rest = "\n".join(lines[end:])
+    return "\n".join(lines[:start]) + ("\n" if start else "") + section + ("\n" + rest if rest else "")
+
+
+def graph(ctx, plan: str, write: bool = False, base: str | None = None) -> dict:
+    path = Path(plan)
+    if not path.is_file():
+        raise NotFound(f"no such plan file: {plan}")
+    text = path.read_text(encoding="utf-8")
+    rows = read_task_table(text)
+    if rows is None:
+        raise CheckFailed(f"{plan} has no task table under ## Tasks (docs/plan-tasks.md)")
+    section = graph_section(rows)
+    out = {"plan": str(path), "waves": [[r["id"] for r in w] for w in waves(rows)],
+           "runs": {r["id"]: runner(r) for r in rows}, "graph": section, "written": False}
+    if write:
+        if re.match(r"^v[0-9]+$", path.resolve().parent.name):
+            raise Refused(f"{plan} is a frozen copy (v<N>/): it is never written again")
+        if base and _merged(path, base):
+            raise Refused(f"{plan} is merged on {base}: a merged plan is approved and never edited")
+        new = write_graph(text, section)
+        if new != text:
+            tmp = path.with_name(f".{path.name}.tmp")
+            tmp.write_text(new, encoding="utf-8")
+            os.replace(tmp, path)
+            out["written"] = True
+    return out
+
+
+# --------------------------------------------------------------------------
 # CLI
 
 def cli(argv, ctx) -> dict:
     if not argv:
-        raise UsageError("plan needs a subcommand: freeze, check")
+        raise UsageError("plan needs a subcommand: freeze, check, graph")
     sub, rest = argv[0], argv[1:]
     if sub == "freeze":
         p = records._parser("plan freeze")
@@ -390,4 +533,11 @@ def cli(argv, ctx) -> dict:
         p.add_argument("--request", required=True)
         a = records._parse(p, rest)
         return check(ctx, a.factory, a.slug, a.version, a.request)
+    if sub == "graph":
+        p = records._parser("plan graph")
+        p.add_argument("--plan", required=True)
+        p.add_argument("--write", action="store_true")
+        p.add_argument("--base")
+        a = records._parse(p, rest)
+        return graph(ctx, a.plan, a.write, a.base)
     raise UsageError(f"unknown subcommand: plan {sub}")

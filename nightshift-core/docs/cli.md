@@ -127,7 +127,7 @@ Writes one new event file under `ledger/<yyyy-mm>/`, never edited or overwritten
 Every command that reads the ledger stops with exit 1, naming the file, if an event file can't be read or has no `kind`: numbers and effect states can't be trusted with an event missing.
 
 `ledger list [--kind KIND] [--request ID] [--effect ID] [--factory NAME] [--since ISO]`
-Result: `events` (id, kind, role, factory, written_at, path), oldest first; within one second, in the order the files were written.
+Result: `events` (id, kind, role, factory, written_at, path; an `announcement` event also has `action` and `announcement`), oldest first; within one second, in the order the files were written.
 
 ### number (T4)
 

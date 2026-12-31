@@ -1,0 +1,11 @@
+# Shape example only; the real files adapter manifest is calendar T2's.
+adapter: files
+role: calendar
+version: "0.1"
+summary: One record file per entry under factories/<factory>/calendars/<calendar folder>/.
+operations: [list, get, add, update, cancel]
+capabilities:
+  lives_in: project_files
+  shared: false
+  timezones: true
+  reached_via: files

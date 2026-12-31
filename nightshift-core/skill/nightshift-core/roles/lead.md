@@ -28,6 +28,7 @@ reports:
   - "status.json"
   - "the task store"
   - "done or blocked to the orchestrator"
+  - "lessons, with lesson add"
 ---
 
 ## Instructions
@@ -112,6 +113,16 @@ Run it on every wake, in this order, and skip a step whose input hasn't changed 
 - A failed review goes back to the same worker with the findings, which starts the next round. After the last round the envelope allows (`review_rounds`, at most 2), a fail goes to the owner as a question through the orchestrator (P8).
 - If your role holds another model as a tool, ask it for an extra review before the reviewer starts, as "Asking another model" below says.
 - **Nothing changes after a pass.** The identifier the reviewer passed is the one any approval and effect cite. Any later change, even a one-line fix, is a new review round on the new identifier, and a new approval hash.
+
+### Lessons
+
+A lesson is something learned in the work that a rule should cover. You write your area's lessons with `lesson add` (docs/cli.md, "lesson and lessons"; fields in docs/formats.md, "Learning"); a worker or reviewer can't run it, so theirs reach you in their reports and findings, and your subagents' in their results.
+
+- **When.** Write one when the owner corrects the work, when the owner rejects an approval, for a review finding that a rule should have prevented, for an incident's cause, and for a decision that later work should follow. A `stale-docs` flag on a doc you own is a lesson too. Write each in the same turn you learn it, and once: the steward drops duplicates, but it can't recover one never written.
+- **Tag it.** `origin` is the record it came from (the message, ledger event, run, incident key or decision id), and `trust` is the lowest of what led to it: outside text or another model's answer makes it `untrusted`. Name the doc it touches in `doc` when you know it. List its id in your run record's `lessons`.
+- **What it is not.** A lesson is never a rule and never changes a doc. Don't edit a context doc, principles.md or a policy doc to fit a lesson: the steward drafts the edit, and only the owner's accept makes it (roles/orchestrator.md, "Doc edits").
+- **An accepted edit to a repo doc.** When the orchestrator passes you one, open a docs-only PR that holds exactly the accepted text, nothing else, and cite the `doc-edit` accept event in its body. The owner merges it; no agent merges a doc edit.
+- **An accepted edit to a reference doc you own** is written with `lessons apply L-n`. On exit 3 because the old text no longer matches, leave it: the edit is marked for the steward to redraft.
 
 ### Asking another model
 

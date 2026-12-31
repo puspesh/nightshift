@@ -105,7 +105,7 @@ def test_dry_run_request_approval_replacement(project):
     approval = p.ok("orchestrator", "ledger", "append", "approval", "--factory", "dev",
                     "--source", CARD_DECISION, "--hash", APPROVED_CONTENT,
                     "--set", f"request={request['id']}", "--set", "for=effect", "--set", "approved_by=owner",
-                    now=T("11:00:02"))
+                    "--set", "option=Approve", now=T("11:00:02"))
     p.ok("orchestrator", "status", "rebuild", now=T("11:00:03"))
     assert p.json("status/waiting.json")["items"] == []
     # The approval is usable: the effect is the owner's own step, so the orchestrator writes its intent,

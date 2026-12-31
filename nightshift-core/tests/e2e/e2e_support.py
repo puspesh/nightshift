@@ -144,6 +144,8 @@ class Project:
         """The owner approved; the orchestrator read the author by id and writes the event."""
         args = ["ledger", "append", "approval", "--source", source, "--hash", hash_,
                 "--set", f"request={request_id}", "--set", f"for={for_}", "--set", "approved_by=owner"]
+        if source.startswith("card:"):
+            args += ["--set", "option=Approve"]  # the tapped option's label, as the orchestrator records it
         if factory:
             args += ["--factory", factory]
         return self.ok("orchestrator", *args)["id"]

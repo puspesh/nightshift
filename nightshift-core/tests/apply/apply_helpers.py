@@ -91,7 +91,7 @@ def approve(root, cid, change_hash, factory=None):
     rid = ok(root, "orchestrator", "record", "write", "request", "--from", req)["id"]
     ok(root, "orchestrator", "number", "give", "R", "--for", rid, "--hash", change_hash)
     args = ["ledger", "append", "approval", "--source", "card:cmsg_01ExampleCard", "--hash", change_hash,
-            "--set", f"request={rid}", "--set", "for=change", "--set", "approved_by=owner"]
+            "--set", f"request={rid}", "--set", "for=change", "--set", "approved_by=owner", "--set", "option=Approve"]
     if factory:
         args += ["--factory", factory]
     return ok(root, "orchestrator", *args)["id"], rid

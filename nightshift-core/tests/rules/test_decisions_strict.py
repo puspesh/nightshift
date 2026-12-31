@@ -40,7 +40,7 @@ def test_a_none_line_that_goes_on_is_unreadable(line):
 
 def test_a_decision_title_then_a_second_heading_is_unreadable():
     found = problems("# D1: price goes up\n\n# Decisions\n\nNone.\n")
-    assert len(found) == 1 and "second # heading" in found[0]
+    assert any("second # heading" in f for f in found)
 
 
 def test_two_headings_before_the_first_decision_are_unreadable():
@@ -53,6 +53,19 @@ def test_a_second_heading_after_the_decisions_is_unreadable():
     assert len(found) == 1 and "second # heading" in found[0]
     found = problems("# Decisions\n\n" + D1 + "\n# D2: price\n\n- size: minor\n- status: settled\n- decided_by: acme-lead\n")
     assert any("second # heading" in f for f in found)
+
+
+@pytest.mark.parametrize("title", ["D1: price goes up 20%", "Price goes up 20%", "Decisions: price goes up 20%",
+                                   "Decisions and the price", "decisions"])
+def test_a_title_that_isnt_decisions_is_unreadable(title):
+    """The design's own example: a "# D1: ..." title above "None." hid a decision as 0 decisions."""
+    found = problems(f"# {title}\n\nNone.\n")
+    assert len(found) == 1 and "isn't 'Decisions'" in found[0]
+
+
+@pytest.mark.parametrize("title", ["Decisions", "Decisions: core-follow-ups-4", "Decisions: launch-week"])
+def test_the_decisions_title_passes(title):
+    assert problems(f"# {title}\n\nNone.\n") == []
 
 
 def test_one_title_and_decisions_still_pass():
@@ -70,6 +83,7 @@ def plan(tmp_path, decisions):
     "# Decisions\n\nNone, except the price goes up 20%\n",
     "# Decisions\n\nNone open, but the price goes up\n",
     "# D1: price goes up\n\n# Decisions\n\nNone.\n",
+    "# D1: price goes up 20%\n\nNone.\n",
     "# Decisions\n\n# Price goes up 20%\n\nNone.\n",
 ])
 def test_no_product_decision_fails_closed(tmp_path, monkeypatch, text):
@@ -88,4 +102,5 @@ def test_no_product_decision_passes_on_an_exact_none(tmp_path, monkeypatch, line
 def test_formats_states_the_two_limits_once():
     text = (CORE / "docs" / "formats.md").read_text(encoding="utf-8")
     assert text.count("A second `#` heading anywhere fails") == 1
+    assert text.count("`# Decisions` or `# Decisions: <plan slug>`") == 1
     assert text.count("a line that starts with \"None\" and goes on") == 1

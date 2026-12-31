@@ -1,6 +1,6 @@
 ---
 plan: approval-rules
-version: 2
+version: 3
 factory: nightshift-dev
 area: core
 lead: dev-lead
@@ -71,6 +71,10 @@ A plan that holds a product decision always goes to the owner, whatever rule exi
 
 `tasks from-plan` (S4 D2) accepts an approval under a rule as it accepts the owner's: same hashes check, plus the rule's status at the approval's time.
 
+### Writing the rule's events (T3)
+
+`rule` events are written only by `change apply` (actions `added` and `changed`) and by `rule suspend` and the orchestrator's revoke (actions `suspended` and `revoked`). `ledger append` refuses kind `rule` (D3). So `change apply`, when an approved change adds or changes a file under `rules/`, writes one `rule` event per rule: `rule: AR-n`, action `added` for a new file or `changed` for an existing one, hash the rule file's new hash, and source the change's approval event. A change that touches no rule writes none. Applying the same change twice writes no second event. Without this step no rule can ever become active, so T6's end-to-end test (a rule added through an approved change) depends on it.
+
 ### Sample
 
 The rule's approvals are counted in ledger order; the Nth, 2Nth and so on is marked `sampled: true` on the approval event. For each sampled approval the orchestrator raises a request to the owner ("approved under AR-n, for your review"), which needs no answer to proceed; an owner who overturns it starts the bad-outcome path below. When S5 exists, the daily report shows them instead.
@@ -85,6 +89,9 @@ A new steward check `rules`: an approval under a rule that was suspended, revoke
 
 ### Order with other running work
 
+T3 also waits for core-follow-ups-4 T5, which reads decisions.md strictly. The first rule must not be switched on before that fix, and T3 is the task that makes switching one on possible.
+
+
 Shared files: ns.py (S2 T4, S3 T3), schemas/records/ledger-event.json (S2 T1), adapters/task_store/files/from_plan.py (S4 T2), steward.py and roles/steward.md (S1, merged), roles/orchestrator.md and replies.md (S2 T4, S3 T4), docs/cli.md and docs/formats.md (most plans). Each task here on one of those files starts after the other plans' running tasks on that file are merged, and branches from the base after them; one task per file at a time.
 
 ## Effects
@@ -93,7 +100,7 @@ Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The p
 
 ## Acceptance checks
 
-Frozen for version 2 (P7). Version 2 changes only what the decisions D2 changed; tasks not changed carry over from version 1.
+Frozen for version 3 (P7). Version 2 changed only what decision D2 changed. Version 3 adds the `change apply` step to T3 and records D3. Tasks not changed carry over.
 
 1. `schemas/records/rule.json` and its template have a filled example that validates; the ledger kind `rule` (actions `added`, `changed`, `suspended`, `revoked`) and the approval fields `conditions` and `sampled` are defined; a change under rules/ is classed as the owner's. Tested.
 2. `rule check` passes a plan that meets every condition and fails, naming it, each condition kind in turn (one test per kind), the reviewer condition (no fresh reviewer, or one on the lead's or the plan reviewer's model), and each fixed exclusion even when the rule's `when` omits it, including a plan whose decisions.md holds a major, open or owner's decision; the reviewer condition reads only `review` events: a `review` written by a role that isn't a reviewer of that factory is refused by the ledger, a review for another factory, plan or hash doesn't count, and a pass followed by a fail from the same role is a fail; exit 3 for a suspended, revoked or expired rule, another factory, or a request not for a plan. Tested.

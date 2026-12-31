@@ -324,3 +324,59 @@ def test_a_manifest_only_uptime_adapter_counts_as_installed(alert_project, uptim
     # The builtin adapter has no adapter.py (its checks run in the relay): no "isn't in this skill version" to-do.
     uptime_adapter(notifies_owner=False)
     assert "adapter-builtin" not in topics(alert_project)
+
+
+# ---- redirects ----------------------------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _server(handler_cls):
+    import http.server
+    import threading
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        yield srv, f"http://127.0.0.1:{srv.server_address[1]}"
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def test_a_redirect_is_never_followed_and_the_token_stays_with_the_relay(root):
+    """A relay address that answers 302 to another address: ns.py refuses (exit 3), naming the status but
+    not the address or the token, and nothing reaches the second address."""
+    import http.server
+    seen = []
+
+    class Second(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append({"path": self.path, "authorization": self.headers.get("Authorization")})
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ok": true, "version": "0.0.0", "keys": []}')
+
+        def log_message(self, *a):
+            pass
+
+    with _server(Second) as (_, second_url):
+        class First(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", second_url + self.path)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        with _server(First) as (_, first_url):
+            nightshift_yaml(root, first_url)
+            for route in ("health", "keys"):
+                code, out, text = run(root, "orchestrator", "relay", route)
+                assert code == 3, out
+                assert "302" in out["error"]["message"] and "redirect" in out["error"]["message"]
+                assert second_url not in text and TOKENS[route] not in text
+                assert tools_json(root)["relay"]["state"] == "unknown"
+                assert second_url not in (root / "status" / "tools.json").read_text()
+    assert seen == []  # the token never reached the second address

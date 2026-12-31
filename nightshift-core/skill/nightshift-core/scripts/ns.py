@@ -58,6 +58,8 @@ TABLE = {
     "plan freeze": "nslib.plans",
     "plan check": "nslib.plans",
     "factory end-check": "nslib.endcheck",
+    "rule check": "nslib.rules",
+    "rule suspend": "nslib.rules",
     "ask-model": "nslib.other_model",
     "flow": "stage2",
     "releases": "stage2",
@@ -127,7 +129,41 @@ def run_adapter(role, command, argv, ctx):
     module = adapters.load(folder)
     ctx.adapter = man
     ctx.adapter_dir = folder
-    return module.cli(argv, ctx)
+    gate = from_plan_gate(argv, ctx) if (command, sub) == ("tasks", "from-plan") else None
+    out = module.cli(argv, ctx)
+    if gate is not None and isinstance(out, dict):
+        out.update(gate)
+    return out
+
+
+def from_plan_gate(argv, ctx):
+    """The card plan approval gate (card-plans D2), run in the core before any task store adapter's
+    ``tasks from-plan``, so no adapter can skip it. It fails closed: without a readable ``--factory``,
+    ``--plan``, ``--slug`` and ``--version`` it stops the command itself (exit 2, or 4 for a missing
+    plan file) and the adapter is never called. Refuses (exit 3) a card plan that needs the owner's
+    approval and has no matching approval event; a card plan with no task table under ``## Tasks``
+    always needs that approval, since its sizes can't be read. Returns the gate's result fields
+    (``approval_needed``, ``approval``) for the adapter's result, or None for a plan approved by merge."""
+    import argparse
+    from nslib import NotFound, plans
+    p = argparse.ArgumentParser(prog="tasks from-plan", add_help=False, exit_on_error=False)
+    for opt in ("--factory", "--plan", "--slug", "--version"):
+        p.add_argument(opt)
+    try:
+        a, _ = p.parse_known_args(argv[1:])
+    except argparse.ArgumentError as exc:
+        raise UsageError(f"tasks from-plan: {exc}") from None
+    missing = [o for o in ("factory", "plan", "slug", "version") if not getattr(a, o)]
+    if missing:
+        raise UsageError(f"tasks from-plan needs {', '.join('--' + m for m in missing)}")
+    try:
+        version = int(a.version)
+    except ValueError:
+        raise UsageError(f"--version must be a whole number, not {a.version!r}") from None
+    if not Path(a.plan).is_file():
+        raise NotFound(f"no such plan file: {a.plan}")
+    rows = plans.read_task_table(Path(a.plan).read_text(encoding="utf-8"))
+    return plans.card_plan_gate(ctx.root, a.factory, a.plan, a.slug, version, rows)
 
 
 # --------------------------------------------------------------------------

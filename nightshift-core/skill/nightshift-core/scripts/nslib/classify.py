@@ -310,7 +310,9 @@ def classify(root, change_id: str) -> dict:
                 what = "the type's principle pack" if "/".join(parts[3:]) == tdef.get("principle_pack") else rel
                 d.looser(rel, f"an edit to principles.md or a policy-kind doc ({what})"
                          if what != rel else f"unlisted: {rel}")
-            elif rel == "principles.md" or parts[0] in ("rules", "context"):
+            elif parts[0] == "rules":
+                d.looser(rel, "an approval rule: any change under rules/ is the owner's (approval-rules)")
+            elif rel == "principles.md" or parts[0] in ("context",):
                 d.looser(rel, "an edit to principles.md or a policy-kind doc")
             else:
                 d.looser(rel, f"unlisted: {rel}")

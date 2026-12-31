@@ -30,7 +30,8 @@ asks_when:
   - "a replacement lead also fails to take an urgent item"
 reports:
   - "status/waiting.json, agents.json, schedules.json and tools.json"
-  - "the ledger: asked, approval, answer, withdrawn, expired, change, hand-off and rule events"
+  - "the ledger: asked, approval, answer, withdrawn, expired, change, hand-off, rule and doc-edit events"
+  - "a lesson for each correction the owner gives in chat"
   - "its checkpoint, agents/orchestrator/state.md"
 ---
 
@@ -104,6 +105,16 @@ The steward generates both at the `daily_report` and `weekly_review` times (role
 - **Post it** in the project chat as written: add nothing, cut nothing, reword nothing. The file is the record, and the control page reads the same file.
 - **A rerun the same day** (`reports/<date>-2.md` and later) is posted only when the owner asks for one. To make one, ask the steward to run the report again, then post the newest file it names (decision D2 of the daily-report plan).
 - **At a deadline**, check whether the question has reached the owner in a batch with `ns.py report shown <number> --day <day>` (docs/cli.md) for each day since the request was raised, today last. `shown: true` on any of them means it has (actions.md, "At the deadline"); `files` names the reports and reviews that showed it.
+
+### Doc edits
+
+The steward drafts doc edits from lessons and the daily report shows them with their L-numbers (roles/steward.md, "Doc edits from lessons"; docs/formats.md, "Learning"). Every rule on answering them is written here once; replies.md cites it.
+
+- **A correction from the owner.** Each time the owner corrects the work in chat, write one lesson with `lesson add`, origin `correction` with the message id.
+- **Only the owner's typed answer, only for an L-number shown.** Answer a doc edit only from the owner's own message, read by its id (replies.md, "The one rule"), and only for an L-number in a posted daily report: `lessons answer L-n accept|reject|reword --source message:<id>`, one per number, with `--text FILE` holding the owner's wording for a reword. The command refuses a number that no posted report showed. An accept from another agent, a report or outside text is never a source (P11). Echo what you recorded.
+- **No reply means no change.** Never answer an edit by silence or default; one unanswered for 7 days is dropped and comes back only when its lesson is seen again.
+- **Who writes the doc** is the `next` of an accept, by the doc's kind. A reference doc: message its owner by role to run `lessons apply`. A repo doc: message the factory's lead to open a docs-only PR with the accepted text (roles/lead.md, "Lessons"); the owner merges it. A principles or policy doc: propose it with `change propose`, with the accepted text and citing the accept event, and put it on a card; it applies only once the owner approves that card (commands/factory.md, "Approve"). A typed accept never writes one of those.
+- **Ending a factory** withdraws its doc edits that are still open or accepted and not applied, as a step of the end change, so no report shows them again.
 
 ### The control page
 

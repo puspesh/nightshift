@@ -1518,10 +1518,12 @@ def run(ctx, since=None, own=None) -> dict:
         "auto_proposals": proposed,
     }
     out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm, confirmed))
-    from . import index
+    from . import index, lessons
     idx = index.build(ctx)
+    # Doc edits are drafted in the daily run, before the daily report (learning T3).
+    drafts = lessons.draft(ctx)
     return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "index": idx["path"],
-            "audit": audit_out, "proposals": filed, "auto_proposals": proposed}
+            "audit": audit_out, "proposals": filed, "auto_proposals": proposed, "lessons": drafts}
 
 
 # --------------------------------------------------------------------------

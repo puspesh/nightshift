@@ -1,0 +1,46 @@
+name: rollback_previous
+version: 1
+summary: "Roll a target back to the deploy before the live one, when the live deploy broke it."
+through:
+  role: host
+executor:
+  who: [lead, owner]  # the lead under the factory's auto action, or the owner by hand when the host can't roll back
+  operation: rollback
+pre_check:
+  - id: live-fails-check
+    text: "The target's live deploy fails its check."
+  - id: within-rollback-window
+    text: "The failure began within the rollback window after the newest deploy (the effect's rollback_window, 30 minutes unless the factory tightens it)."
+  - id: previous-passed
+    text: "The deploy rolled back to passed its check while it was live."
+  - id: within-rollback-depth
+    text: "The deploy rolled back to is within the host's rollback_depth."
+  - id: plan-says-safe
+    text: "The one plan behind the newest deploy says \"safe to roll back: yes\"; a hand merge, a one-row plan or several merges in one deploy give no."
+  - id: one-change-at-a-time
+    text: "No other rollback or promote is running on the target when the host takes one change at a time."
+key: [target, from_deploy, to_deploy]
+search: list_deploys  # the host lists each change with the key it was made under
+verified_when:
+  - id: live-is-previous
+    text: "The host's status names to_deploy as the target's live deploy."
+  - id: target-passes
+    text: "The target's check passes on to_deploy."
+verifiable: true
+undo:
+  text: "Promote the deploy it rolled back from, or a fixed one, once it passes its checks."
+  effect: promote
+checker: reviewer  # another agent reads the host's status; never the lead that rolled back
+release_kind: rollback
+may_duplicate: false
+never_auto: false
+after:
+  - id: freeze-when-held
+    text: "When the host holds deploys after a rollback (hold_after_rollback), merges and deploys on the target are frozen from this effect's done event until a promote is done; the lead asks the orchestrator, as now, to announce the freeze to every factory on the target."
+  - id: promote-to-do
+    text: "The lead raises one to-do: merge the fix or a revert, then promote it."
+  - id: name-other-merges
+    text: "The lead names the other factories' merges in the rolled-back deploy in its run record and its ask; each of their leads marks its own run records reverted."
+  - id: save-short-logs
+    text: "When the host keeps logs under a day, the lead saves them into the incident file at once."
+notes: "May be auto: a factory's actions may list it, and it acts only when the pre-check says yes. A freeze never holds it, so an incident rollback is never blocked."

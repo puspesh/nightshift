@@ -1,0 +1,24 @@
+# The fake host: for tests only. An in-memory host (fake_host.js) with deploys, a live pointer, a
+# check per deploy and logs with a retention; it does nothing outside. A definition that names it
+# gets a host that deploys, rolls back and promotes nothing real (plan host v1, T1).
+adapter: fake
+role: host
+version: "0.1"
+summary: "For tests only: an in-memory host that does nothing outside. Each capability below is the default of a setting a test can flip in fake_host.js."
+operations: [deploy_status, list_deploys, preview, rollback, promote, read_logs]
+capabilities:
+  rollback_depth: 1
+  hold_after_rollback: false
+  one_change_at_a_time: true
+  deploy_events: self
+  log_retention: 1h
+  deploys_commit_authors: any
+  skips_docs_only: false
+  preview_sign_in: none
+  token_scope: project
+  reached_via: relay
+  terms: "For tests only: nothing is deployed, rolled back or promoted anywhere."
+setup: []
+limits:
+  - "For tests only: it keeps everything in memory and forgets it when the test ends."
+  - "Switches in fake_host.js stand in for a real host's behaviour: a failing check, a refused rollback, a hold after rollback, a change that is still running, and a host that is down."

@@ -22,6 +22,21 @@ The seven parts, in order, and what each reads:
 6. Next: schedules that are on (``status/schedules.json``) and ready tasks.
 7. Health: each factory's status age, the steward's last run, and one Also line.
 
+Then, after Health, Doc edits (learning T4): the steward's drafted doc edits
+(``lessons/<yyyy-mm>/<id>.md``) still ``open`` with no ``doc-edit`` answer in
+the ledger, at most 5 (``EDITS_MAX``): edits shown before first, oldest
+``first_shown`` first; new drafts fill the free places, a place behind a
+rejected edit first, then most sightings in ``lessons/seen.json``, then oldest.
+A factory whose ``lessons`` rule is ``weekly`` shows its edits only on the
+weekday of ``weekly_review`` (Monday when it isn't set). Like Needs you, the
+part is outside the 15-line limit and never cut, and its L-numbers are
+``shown``; ``lesson`` items in waiting.json are not repeated under Needs you.
+The report mirrors two things into the doc edit, touching no other field:
+``first_shown`` (the report's ``written_at``, the first time it is shown) and
+``state: dropped`` once the report's day is 7 days (``DROP_DAYS``) or more
+after the day it was first shown, unanswered. The ``shown`` lists of the
+reports stay the record of what was shown.
+
 Apart from Needs you, at most 15 lines: Goals first drops to off-track goals,
 then Done, Goals, Next and At risk are shortened in that order, each cut
 counted ("and 6 more"). A source that can't be read shows "unknown" and never
@@ -55,6 +70,11 @@ week in the project's time zone, Monday 00:00 to the next Monday 00:00:
 7. Cleanups: the steward's ``cleanups`` requests of the week and whether each
    is done (closed) or open.
 
+Then Doc edits dropped (learning T4): the doc edits whose 7 days ran out in the
+week (first shown day plus 7), dropped unanswered; each comes back when its
+lesson is seen again. The review drops any that are due first, as the daily
+report does, so the list doesn't depend on which of the two ran first.
+
 A week with nothing in any part is one line. No line limit: the spec sets one
 for the daily report only.
 """
@@ -64,6 +84,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import os
+import secrets as _secrets
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
@@ -85,6 +107,11 @@ EMPTY_WEEK = "Nothing waits for you and nothing to review this week"
 WEEK_RE = re.compile(r"^(?P<y>[0-9]{4})-W(?P<w>0[1-9]|[1-4][0-9]|5[0-3])$")
 REVIEW_RE = re.compile(r"^(?P<week>[0-9]{4}-W[0-9]{2})(?:-(?P<n>[1-9][0-9]*))?\.md$")
 REPEAT_DAYS = 3
+EDITS = "Doc edits"  # after Health; outside the line limit, never cut
+EDITS_MAX = 5
+DROP_DAYS = 7
+DROPPED = "Doc edits dropped"  # after Cleanups in the weekly review
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 # What would clear a stage that holds the most work. Stage names are flow.json's.
 CLEAR = {
     "in": "triage the new items",
@@ -297,6 +324,8 @@ def needs_you(root: Path):
             continue
         if it.get("kind") == "fyi":
             notices.append(it.get("short") or it["number"])
+            continue
+        if it.get("kind") == "lesson":  # doc edits have their own part, after Health
             continue
         if _urgency(root, it.get("request")) == "whenever":
             whenever += 1
@@ -581,6 +610,160 @@ def cut_to_limit(parts: dict, off_track: int) -> dict:
 
 
 # --------------------------------------------------------------------------
+# Doc edits (learning T4)
+# --------------------------------------------------------------------------
+
+def _doc_edits(root: Path) -> list:
+    """[(path, fields)] of every doc edit under lessons/<yyyy-mm>/, oldest file first; unreadable ones skipped."""
+    out = []
+    for p in sorted((root / "lessons").glob("*/*.md")):
+        if p.parent.name == "inbox" or p.name.startswith("."):
+            continue
+        try:
+            fields, _ = records.read(p)
+        except NsError:
+            continue
+        if isinstance(fields.get("number"), str) and fields["number"].startswith("L-"):
+            out.append((p, fields))
+    return out
+
+
+def _answers(root: Path) -> dict:
+    """L-number -> its latest doc-edit ledger event (the owner's answer, the authority); Unknown if unreadable."""
+    try:
+        return {str(e.get("number")): e for e in ledger.events(root, kind="doc-edit")}
+    except NsError as exc:
+        raise Unknown(str(exc)) from None
+
+
+def _day(value, tz):
+    t = _time(value)
+    return t.astimezone(tz).date() if t is not None else None
+
+
+def _due(edit: dict, day: date, tz) -> bool:
+    """Shown, and the report's day is DROP_DAYS or more after the day it was first shown."""
+    first = _day(edit.get("first_shown"), tz)
+    return first is not None and (day - first).days >= DROP_DAYS
+
+
+def _mirror(path: Path, changes: dict) -> None:
+    """Set the given mirror fields of a doc edit (first_shown, state), leaving every other field as it is.
+
+    Written beside the file and renamed into place, so a reader never sees half a file.
+    """
+    fields, body = records.read(path)
+    fields.update(changes)
+    tmp = path.with_name(f".{path.name}.{_secrets.token_hex(4)}.tmp")
+    tmp.write_text(records.join_front_matter(fields, body), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def drop_due(root: Path, day: date, tz) -> list:
+    """Drop every open, unanswered doc edit whose 7 days ran out by ``day``. Returns their L-numbers."""
+    try:
+        answers = _answers(root)
+    except Unknown:
+        return []
+    out = []
+    for p, e in _doc_edits(root):
+        if e.get("state") == "open" and e["number"] not in answers and _due(e, day, tz):
+            _mirror(p, {"state": "dropped"})
+            out.append(e["number"])
+    return out
+
+
+def _review_weekday(ns: dict) -> int:
+    """The weekday (Monday 0) of weekly_review; Monday when it isn't set or can't be read."""
+    head = str(ns.get("weekly_review") or "")[:3]
+    return WEEKDAYS.index(head) if head in WEEKDAYS else 0
+
+
+def _weekly_lessons(root: Path, factory, cache: dict) -> bool:
+    """Whether the factory's effective lessons rule is weekly. A factory that can't be read counts as daily."""
+    if not factory:
+        return False
+    if factory not in cache:
+        from . import effective  # here, not at the top: only doc edits need a factory's rules
+        try:
+            rules, _ = effective.effective(root, factory)
+            cache[factory] = isinstance(rules, dict) and rules.get("lessons") == "weekly"
+        except Exception:  # an unreadable factory: config validate reports it; the report still comes out
+            cache[factory] = False
+    return cache[factory]
+
+
+def _one_line(text) -> str:
+    return " ".join(str(text).split())
+
+
+def doc_edits(root: Path, ns: dict, day: date, tz):
+    """(lines, numbers, paths of edits shown for the first time): the Doc edits part, at most EDITS_MAX."""
+    try:
+        answers = _answers(root)
+    except Unknown as exc:
+        return [f"- the ledger can't be read ({exc}): which doc edits wait for you is unknown"], [], []
+    edits = _doc_edits(root)
+    by_number = {e["number"]: e for _, e in edits}
+    rejected = {(e.get("doc"), e.get("place")) for _, e in edits if e.get("state") == "rejected"}
+    for num, ev in answers.items():
+        if ev.get("action") == "rejected" and num in by_number:
+            rejected.add((by_number[num].get("doc"), by_number[num].get("place")))
+    try:
+        seen = {(x.get("doc"), x.get("place")): _num(x.get("sightings")) or 0
+                for x in (_json(root / "lessons" / "seen.json") or {}).get("places") or [] if isinstance(x, dict)}
+    except Unknown:
+        seen = {}
+    review_day = day.weekday() == _review_weekday(ns)
+    cache: dict = {}
+    shown_before, new = [], []
+    for p, e in edits:
+        if e.get("state") != "open" or e["number"] in answers or _due(e, day, tz):
+            continue
+        if not review_day and _weekly_lessons(root, e.get("factory"), cache):
+            continue  # a weekly factory's edits come on the weekly review's day
+        (shown_before if e.get("first_shown") else new).append((p, e))
+
+    def number(e):
+        return int(e["number"].split("-")[1]) if e["number"].split("-")[1].isdigit() else 0
+
+    shown_before.sort(key=lambda x: (str(_time(x[1]["first_shown"]) or ""), number(x[1])))
+    new.sort(key=lambda x: ((x[1].get("doc"), x[1].get("place")) not in rejected,
+                            -seen.get((x[1].get("doc"), x[1].get("place")), 0),
+                            str(_time(x[1].get("written_at")) or ""), number(x[1])))
+    picked = (shown_before + new)[:EDITS_MAX]
+    lines, numbers, first = [], [], []
+    for p, e in picked:
+        factory = f" ({e['factory']})" if e.get("factory") else ""
+        lines.append(f"- {e['number']} {e.get('action')} {e.get('place')} in {e.get('doc')}{factory}: "
+                     f"{_one_line(e.get('why') or '')}")
+        if e.get("old") is not None:
+            lines.append(f"  - now: {_one_line(e['old'])}")
+        if e.get("new") is not None:
+            lines.append(f"  - new: {_one_line(e['new'])}")
+        numbers.append(e["number"])
+        if not e.get("first_shown"):
+            first.append(p)
+    return lines, numbers, first
+
+
+def week_dropped(root: Path, monday: date, sunday: date, tz):
+    """(lines, numbers): doc edits dropped unanswered whose 7 days ran out in the week."""
+    lines, numbers = [], []
+    for _, e in _doc_edits(root):
+        first = _day(e.get("first_shown"), tz)
+        if e.get("state") != "dropped" or first is None:
+            continue
+        if not monday <= first + timedelta(days=DROP_DAYS) <= sunday:
+            continue
+        factory = f" ({e['factory']})" if e.get("factory") else ""
+        lines.append(f"- {e['number']} {e.get('action')} {e.get('place')} in {e.get('doc')}{factory}: "
+                     f"unanswered since {first.isoformat()}; it comes back when its lesson is seen again")
+        numbers.append(e["number"])
+    return lines, numbers
+
+
+# --------------------------------------------------------------------------
 # The command
 # --------------------------------------------------------------------------
 
@@ -628,10 +811,16 @@ def build(ctx, day: str) -> tuple[dict, str]:
         NEXT: next_up(root, statuses),
         HEALTH: health(ages, run, also, tz),
     }
-    quiet = (not need and not parts[DONE] and not parts[RISK] and not parts[BOTTLENECK] and not off_track
+    try:
+        edit_day = date.fromisoformat(day)
+    except ValueError:
+        edit_day = now.astimezone(tz).date()
+    edit_lines, edit_numbers, first = doc_edits(root, ns, edit_day, tz)
+    shown = shown + [n for n in edit_numbers if n not in shown]
+    quiet = (not need and not edit_lines and not parts[DONE] and not parts[RISK] and not parts[BOTTLENECK] and not off_track
              and len(parts[HEALTH]) == 1 and run["result"] == "ok" and UNKNOWN not in ages.values())
     fields = {"date": day, "since": since, "shown": shown, "status_ages": ages,
-              "steward_run": run, "lines": 1}
+              "steward_run": run, "lines": 1, "edits": edit_numbers, "_first": first}
     if quiet:
         return fields, f"# Daily report, {day}\n\n{EMPTY_DAY}\n"
     cut = cut_to_limit(parts, off_track)
@@ -643,6 +832,8 @@ def build(ctx, day: str) -> tuple[dict, str]:
         if not lines and name != PARTS[0]:
             continue
         out += [f"## {name}", ""] + (lines or ["- Nothing needs you"]) + [""]
+    if edit_lines:
+        out += [f"## {EDITS}", "", 'Reply "accept L-n", "reject L-n" or "L-n: your wording".', ""] + edit_lines + [""]
     return fields, "\n".join(out)
 
 
@@ -655,16 +846,21 @@ def daily(ctx, day: str | None = None) -> dict:
         except (OSError, NsError):
             ns = {}
         day = ctx.now.astimezone(_zone(ns if isinstance(ns, dict) else {})).date().isoformat()
+    tz = _zone(_config(root))
+    dropped = drop_due(root, date.fromisoformat(day), tz)
     fields, body = build(ctx, day)
     cut = fields.pop("_cut", {})
+    first = fields.pop("_first", [])
     data = records.stamp(fields, ctx)
     missing = records.missing_fields("daily-report", data)
     if missing:
         raise CheckFailed(f"daily report misses required fields: {', '.join(missing)}")
     text = records.join_front_matter(data, body)
     path = _write_new(ctx, "reports", day, len(report_files(root, day)), text)
+    for p in first:  # only once the report is written: first_shown is when a report first showed it
+        _mirror(p, {"first_shown": data["written_at"]})
     return {"path": records.rel(ctx, path), "date": day, "shown": data["shown"], "lines": data["lines"],
-            "cut": cut}
+            "cut": cut, "edits": data["edits"], "dropped": dropped}
 
 
 # --------------------------------------------------------------------------
@@ -922,12 +1118,15 @@ def build_week(ctx, week: str) -> tuple[dict, str]:
         WEEK_PARTS[5]: week_auto(root, start, end),
         WEEK_PARTS[6]: week_cleanups(root, start, end),
     }
-    fields = {"week": week, "from": monday.isoformat(), "to": sunday.isoformat(), "shown": shown, "lines": 1}
+    dropped_lines, dropped = week_dropped(root, monday, sunday, tz)
+    parts[DROPPED] = dropped_lines
+    fields = {"week": week, "from": monday.isoformat(), "to": sunday.isoformat(), "shown": shown, "lines": 1,
+              "dropped": dropped}
     if not any(parts.values()):
         return fields, f"# Weekly review, {week}\n\n{EMPTY_WEEK}\n"
     fields["lines"] = max(1, sum(len(v) for k, v in parts.items() if k != WEEK_PARTS[0]))
     out = [f"# Weekly review, {week} ({monday.isoformat()} to {sunday.isoformat()})", ""]
-    for name in WEEK_PARTS:
+    for name in (*WEEK_PARTS, DROPPED):
         lines = parts[name]
         if not lines and name != WEEK_PARTS[0]:
             continue
@@ -941,6 +1140,8 @@ def weekly(ctx, week: str | None = None) -> dict:
     if week is None:
         y, w, _ = (ctx.now.astimezone(_zone(_config(root))).date() - timedelta(days=7)).isocalendar()
         week = f"{y}-W{w:02d}"
+    tz = _zone(_config(root))
+    drop_due(root, ctx.now.astimezone(tz).date(), tz)  # as the daily report does, whichever runs first
     fields, body = build_week(ctx, week)
     data = records.stamp(fields, ctx)
     missing = records.missing_fields("weekly-review", data)
@@ -948,7 +1149,8 @@ def weekly(ctx, week: str | None = None) -> dict:
         raise CheckFailed(f"weekly review misses required fields: {', '.join(missing)}")
     text = records.join_front_matter(data, body)
     path = _write_new(ctx, "reviews", week, len(review_files(root, week)), text)
-    return {"path": records.rel(ctx, path), "week": week, "shown": data["shown"], "lines": data["lines"]}
+    return {"path": records.rel(ctx, path), "week": week, "shown": data["shown"], "lines": data["lines"],
+            "dropped": data["dropped"]}
 
 
 class _Parser(argparse.ArgumentParser):

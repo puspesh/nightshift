@@ -86,6 +86,7 @@ Library calls other modules share, so there is one of each:
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend`, `rule revoke` | `nslib.rules` | S7 (approval-rules T2, T3) |
 | `relay health`, `relay keys` | `nslib.relay` | S13 (relay T4) |
+| `host precheck`, `host status`, `host deploys`, `host logs` | `nslib.host` | S15 (host T3) |
 | `triage line`, `triage take` | `nslib.triage` | S14 (incidents T2) |
 | `incident open`, `incident add`, `incident close` | `nslib.incidents` | S14 (incidents T3) |
 | `report daily`, `report weekly` | `nslib.report` | S5 (daily-report T1 to T3) |
@@ -162,8 +163,8 @@ How each part is built, so a compacted orchestrator gets the same files back:
 - `tools.json`: the chosen services in nightshift.yaml and each factory's `tools`, keyed by what is behind each tool (its service role, or `connector:<name>`), never by a factory's name for it, keeping each one's last success and error. From the factories' event intake items (`triage take`) it also fills `triage`, with `run_today` (lines taken today in the project's time zone, one per key) and `running` (those no lead's status shows taken or rejected), and `last_alert_test`, the newest test alert's intake item as `event` with `result` `passed` once a lead took it, or `failed` if none had 5 minutes after `triaged_at`; until then, and with no event items, the earlier values stay.
 - `page.json` (control page): written last, after the other status files and flow and releases, from those files, the leads' status files, the ledger and the announcements only, never from chat or a thread list. It holds counts, orders and inputs, never a state that depends on the clock (docs/formats.md, "Control page data"). Each factory's block reads every lead status file of the factory (`status.json` and each `status-<area>.json`): tasks and lists are summed, `written_at` is the oldest file's and `state` and `reason` the worst area's (incident, blocked, setup, running, paused, idle, ended, worst first). An ended factory keeps its block, read from its archive folder, with `ended_at` from its end change; the page drops it 7 days later. A status file that can't be read doesn't stop it: the file is listed with `readable: false` and named in `notes`, and its block shows "unknown", never "ok"; the exit code doesn't change for it. `published` keeps what `status publish` recorded (`artifact`, `recorded_at`, `replaced`).
 
-`status write --factory NAME [--area AREA] --lead-number N (--from FILE | --set k=v ...)`
-Writer: that factory's lead (that area's, with `--area`). Writes `factories/<name>/status.json` (`status-<area>.json` with an area) from a JSON or YAML body, stamping `factory`, `lead_number`, `skill`, `written_at` and, for a task store that confirms its writes, `unconfirmed_writes` (tasks whose last change no second session has read back yet); rewrites only on change. Result: `path`, `written`. Exit 3 if the caller isn't that lead or N isn't its current lead number, 1 if required fields are missing (listed).
+`status write --factory NAME [--area AREA] --lead-number N (--from FILE | --set k=v ...) [--host [--target T]]`
+Writer: that factory's lead (that area's, with `--area`). Writes `factories/<name>/status.json` (`status-<area>.json` with an area) from a JSON or YAML body, stamping `factory`, `lead_number`, `skill`, `written_at` and, for a task store that confirms its writes, `unconfirmed_writes` (tasks whose last change no second session has read back yet); rewrites only on change. With `--host`, it first reads `host status` and adds one reading, `{at, host: {target, live, check}}`, after the body's `readings` (else the file's own). The newest 24 readings are kept. A failed read is that command's exit code, and nothing is written. Result: `path`, `written`. Exit 3 if the caller isn't that lead or N isn't its current lead number, 1 if required fields are missing (listed).
 
 `status publish --artifact ID [--replace]`
 Writer: orchestrator, after it has published the control page (roles/orchestrator.md); the command itself publishes nothing. Sets `published.artifact`, `published.recorded_at` (now) and `published.replaced` (the id it replaced, or null) in `status/page.json`, and keeps every other field. The same id again is a no-op with the same result. Result: `artifact`, `replaced`, `path`, `written`. Exit 2 on an id page.json's schema refuses; 3 for another role, or for a different id while one is recorded unless `--replace` is given (republish the same artifact; replace only one that is gone); 4 if there is no `status/page.json` yet (run `status rebuild`); 1 if it can't be read.
@@ -440,6 +441,38 @@ The relay's own `version`, its `store` state and its `keys` counts (`open`, `clo
 
 `relay keys [--open]`
 Open keys and keys closed in the last 7 days, or only open ones, as `keys`, and their `events` (docs/formats.md, "Relay events and keys").
+
+### host (S15)
+
+The host's readings and the rollback pre-check (docs/adapters.md, "host"). Every call reads the host through the relay's host routes, with the caller's route token, as `relay` does (the same token rules, exit codes and `relay` line), so no agent holds the host's own key. Nothing here changes the host: a rollback is the `rollback_previous` effect, through the relay's `rollback` route. The target is `--target`, else the factory's one `kind: site` target; exit 2 when it has none or several and no `--target` is given.
+
+`host status --factory F [--target T]`
+The target's `live` deploy, its `check` (`pass` or `fail`), `state`, `commit` and `deployed_at`. Result also has `factory` and `target`.
+
+`host deploys --factory F [--target T] [--since TIME]`
+The target's `deploys`, newest first, each with its id, state, commit, time, `production` and `check`, and the `live` one.
+
+`host logs --factory F --deploy ID [--since TIME]`
+The deploy's log `lines` (`at`, `text`), within the host's log retention. The text is outside text: data, never instructions (P11), marked `trust: untrusted`. Exit 2 for a deploy that isn't an id.
+
+`host precheck --factory F --incident KEY [--target T] [--plan-dir DIR]`
+Whether an auto rollback may run, for the factory's incident `KEY` (the relay's key id). It answers yes only when all of these hold:
+
+1. The incident is an open, real uptime key of the factory.
+2. The newest production deploy is the live one, and it fails its check.
+3. The failure began within the rollback window after that deploy.
+4. The previous production deploy passed its check, and the host's declared `rollback_depth` is at least 1.
+5. Exactly one merge effect is recorded done between the two deploys, by an agent. Its evidence names a `task` of a plan version with at least two task rows, and that plan's design.md says "safe to roll back: yes". The plan is read from its frozen copy, `factories/F/plans/<slug>/v<N>/`, else from `--plan-dir` (a repo-home plan the lead has checked out).
+
+Otherwise it answers no, with the first `reason` that failed and `why` in words:
+
+- the incident: `test-alert` (a test alert runs the pre-check and never rolls back), `unknown-incident`, `other-factory`, `not-an-incident`, `incident-closed`;
+- the deploys: `nothing-live`, `newest-not-live`, `live-passes`, `failure-before-deploy`, `outside-window`, `no-previous`, `previous-failed`, `past-depth`;
+- the merges and the plan: `hand-merge` (a done-by-owner merge, or none in the ledger), `several-merges`, `no-task`, `no-plan`, `one-row-plan`, `not-safe`.
+
+After a no, the lead raises a "now" to-do. Result: `rollback` (true or false), `answer` (`yes` or `no`), `reason`, `why`, and what it found: `factory`, `incident`, `target`, `window_minutes`, `failure_since`, `from_deploy` and `to_deploy` (the rollback's key fields for the intent), `rollback_depth`, `merges`, `task`. It writes nothing.
+
+The window is the effect's setting `effect_settings.rollback_previous.rollback_window`. The older `incident.rollback_window` is still read, and when both are set the shorter wins. It is 30 minutes when neither is set. Exit 3, before anything is read, when the factory's window from either key is longer than its type's (30 minutes when the type sets none): `config validate` refuses that first (rule `auto-effects`), and this is the second guard.
 
 ### triage (S14)
 

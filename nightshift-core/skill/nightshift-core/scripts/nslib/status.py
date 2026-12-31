@@ -698,6 +698,21 @@ def unconfirmed_writes(ctx, factory) -> int | None:
         return None
 
 
+READINGS_MAX = 24
+
+
+def with_host_reading(ctx, factory, area, readings, target=None) -> list:
+    """The readings with one more: the host target's live deploy and its check, read through the relay's
+    status route (nslib/host.py). Added after the given readings, else after the file's own; newest 24 kept."""
+    from . import host
+    if readings is None:
+        name = f"status-{area}.json" if area else "status.json"
+        readings = (records.read_json(Path(ctx.root) / "factories" / factory / name, {}) or {}).get("readings")
+    if not isinstance(readings, list):
+        readings = []
+    return (readings + [host.reading(ctx, factory, target)])[-READINGS_MAX:]
+
+
 def write_factory_status(ctx, factory, lead_number, fields, area=None):
     """A lead writes its own factory's (or area's) status file."""
     records.need_role(ctx)
@@ -751,8 +766,12 @@ def cli(argv, ctx) -> dict:
         p.add_argument("--lead-number", type=int, required=True)
         p.add_argument("--from", dest="from_path")
         p.add_argument("--set", action="append", default=[])
+        p.add_argument("--host", action="store_true")
+        p.add_argument("--target")
         a = records._parse(p, rest)
         fields = _load_status_body(a.from_path, a.set)
+        if a.host:
+            fields["readings"] = with_host_reading(ctx, a.factory, a.area, fields.get("readings"), a.target)
         return write_factory_status(ctx, a.factory, a.lead_number, fields, a.area)
     raise UsageError(f"unknown subcommand: status {sub}")
 

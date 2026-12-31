@@ -30,7 +30,7 @@ import re
 from pathlib import Path
 from urllib.parse import urldefrag, urljoin
 
-from . import CheckFailed, NeedsOwner, NotFound, UsageError, ledger, records
+from . import CheckFailed, NeedsOwner, NotFound, NsError, UsageError, ledger, records
 from . import effective as eff
 from .hashing import digest, digest_file, digest_tree
 from .secrets import scan as scan_secrets
@@ -539,6 +539,22 @@ def rule_actions(p: Project):
                 p.add("auto-effects", _f(name, f"actions.{action}"), "auto, but it can't be checked")
 
 
+def rule_rollback_window(p: Project):
+    """A factory may only shorten its type's rollback window, from either key (host plan, D: the window
+    moves to the effect). Reported under auto-effects: the window bounds the one auto rollback."""
+    from . import host
+    for name, f in p.factories.items():
+        try:
+            type_min, _ = host.window_of(f["type"])
+            cap = type_min if type_min is not None else host.DEFAULT_WINDOW_MIN
+            for key, value in host._set_values(f["effective"]):
+                if host.minutes(value, key) > cap:
+                    p.add("auto-effects", _f(name, key),
+                          f"rollback window {value} is longer than the type's ({cap} minutes): a factory may only shorten it")
+        except NsError:
+            continue  # a malformed duration is the schema rule's finding
+
+
 def rule_registry(p: Project):
     """A type registry only tightens core entries, and never redefines a core name."""
     for name, f in p.factories.items():
@@ -1033,7 +1049,7 @@ def rule_end(p: Project):
 
 RULES = [rule_schema, rule_names, rule_repos, rule_task_store_home, rule_plan_home, rule_roles, rule_area_overlap,
          rule_calendars, rule_relay, rule_provides, rule_primary,
-         rule_principles, rule_models, rule_other_model, rule_actions, rule_registry,
+         rule_principles, rule_models, rule_other_model, rule_actions, rule_rollback_window, rule_registry,
          rule_schedules, rule_lock, rule_secrets, rule_end]
 RULE_IDS = ["schema", "names", "repos", "plan-home", "roles", "area-overlap", "provides", "primary", "principles", "models",
             "other-model", "actions", "auto-effects", "registry", "schedules", "lock", "secrets"]

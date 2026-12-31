@@ -582,14 +582,34 @@
       "uniqueItems": true,
       "x-merge": "replace"
     },
+    "effect_settings": {
+      "description": "Settings of one effect from the registry, by its name: what that effect reads when it runs, kept out of the shared definition. Only rollback_previous has settings so far.",
+      "type": "object",
+      "additionalProperties": false,
+      "x-merge": "merge",
+      "properties": {
+        "rollback_previous": {
+          "type": "object",
+          "additionalProperties": false,
+          "x-merge": "merge",
+          "properties": {
+            "rollback_window": {
+              "description": "An auto rollback runs only if the failure began within this time after the newest deploy. Default 30m. A factory may only shorten its type's window; incident.rollback_window is still read, and the shorter of the two wins.",
+              "$ref": "common.schema.json#/$defs/duration",
+              "x-merge": "down"
+            }
+          }
+        }
+      }
+    },
     "incident": {
-      "description": "Stage 2: incident handling for factories with an alert trigger. rollback_window is one effect's setting; stage 2 moves it into per-effect settings.",
+      "description": "Stage 2: incident handling for factories with an alert trigger. rollback_window here is still read, for definitions written before effect_settings.rollback_previous.rollback_window; when both are set the shorter wins.",
       "type": "object",
       "additionalProperties": false,
       "x-merge": "merge",
       "properties": {
         "rollback_window": {
-          "description": "An auto rollback runs only if the failure began within this time after the newest deploy. Default 30m.",
+          "description": "The older place for effect_settings.rollback_previous.rollback_window, still read; the shorter of the two wins. Default 30m.",
           "$ref": "common.schema.json#/$defs/duration",
           "x-merge": "down"
         },

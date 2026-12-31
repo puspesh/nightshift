@@ -78,6 +78,9 @@
     "provides": {
       "$ref": "definition.schema.json#/$defs/provides"
     },
+    "effect_settings": {
+      "$ref": "definition.schema.json#/$defs/effect_settings"
+    },
     "incident": {
       "$ref": "definition.schema.json#/$defs/incident"
     }

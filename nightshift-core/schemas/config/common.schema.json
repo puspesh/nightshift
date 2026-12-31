@@ -69,6 +69,23 @@
           "description": "How the orchestrator or the steward confirms it is done, in words.",
           "type": "string",
           "minLength": 1
+        },
+        "check": {
+          "description": "Optional: a check a script can run, so `setup todos` can see the step done (nslib/setup_todos.py). Exactly one of path_exists (a path under nightshift/ exists) or config_set (a key of nightshift.yaml, or <file>:<key> for another YAML file under nightshift/, has a value). Without one, the step is the owner's alone.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "path_exists": {
+              "type": "string",
+              "minLength": 1
+            },
+            "config_set": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       }
     },

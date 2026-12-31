@@ -1278,12 +1278,17 @@ def _body(checks, flags, to_confirm, confirmed=()) -> str:
     return "\n".join(lines) + "\n"
 
 
-def load_own(path) -> dict:
-    """The steward's own findings for ``steward run --from``: flags, checks, confirmed."""
+def load_own(path, root) -> dict:
+    """The steward's own findings for ``steward run --from``: flags, checks, confirmed (approval ids only)."""
     if not path:
         return {}
     fields, _ = records.load_input(path, None)
     out = {"flags": [], "checks": [], "confirmed": list(fields.get("confirmed") or [])}
+    for eid in out["confirmed"]:
+        records.check_id(eid, "confirmed")
+    wrong = [e for e, k in ledger.kinds_of(root, out["confirmed"]).items() if k != "approval"]
+    if wrong:
+        raise UsageError(f"confirmed lists only approval events; not one: {', '.join(wrong)}")
     for f in fields.get("flags") or []:
         if not isinstance(f, dict) or not f.get("check") or not f.get("what"):
             raise UsageError("each flag in --from needs check and what")
@@ -1378,7 +1383,7 @@ def cli(argv, ctx) -> dict:
         records.parse_time(a.since)
     if sub == "run":
         # A run that wrote its report succeeded: its flags are already requests to the orchestrator.
-        return run(ctx, a.since, load_own(a.from_))
+        return run(ctx, a.since, load_own(a.from_, ctx.root))
     only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
     checks, flags, extra = run_checks(ctx, only, a.since or last_run_at(ctx))
     result = {"checks": checks, "flags": flags, "to_confirm": extra.get("to_confirm", [])}

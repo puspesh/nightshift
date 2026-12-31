@@ -7,8 +7,11 @@ written_at: null  # required; stamped by ns.py
 role: null  # stamped by ns.py from --role
 run: null
 run_at: null  # required
+since: null  # where the checks started: the last run's run_at or --since; null on the first run
 checks: []  # required; each {check, result, detail}
 flags: []  # required; each {check, what, factory, request}
+to_confirm: []  # approval events whose source the steward still has to read: each {event, source, path}
+confirmed: []  # approval event ids the steward read and confirmed; only approval events
 proposals: []  # required; work proposals filed this run: what, factory, intake, source, trust
 counts_per_action: {}  # required; verified runs in a row, keyed <factory>:<action>
 auto_proposals: []  # optional; auto proposals written this run: factory, action, runs, since, request

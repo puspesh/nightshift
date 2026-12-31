@@ -131,6 +131,15 @@ def append(ctx, kind, *, factory, source, hash, fields=None, body=""):
     raise Refused(f"no free id for {ctx.role} in the ledger")
 
 
+def kinds_of(root, ids) -> dict:
+    """id -> the kind of the ledger event with that id, or None when there is no such event."""
+    out = {}
+    for eid in ids:
+        found = sorted(Path(root, "ledger").glob(f"*/{eid}.md")) if isinstance(eid, str) and eid else []
+        out[eid] = records.read(found[0])[0].get("kind") if found else None
+    return out
+
+
 def events(root, *, kind=None, factory=None, effect=None, request=None, since=None):
     """All events, oldest first: front matter plus ``path`` (relative to root).
 
@@ -255,5 +264,8 @@ def cli(argv, ctx) -> dict:
         evs = events(ctx.root, kind=a.kind, factory=a.factory, effect=a.effect,
                      request=a.request, since=a.since)
         keep = ("id", "kind", "role", "factory", "written_at", "path")
-        return {"events": [{k: e.get(k) for k in keep} for e in evs]}
+        shown = ("action", "announcement")  # an announcement event also shows what it did and to which one
+        return {"events": [{**{k: e.get(k) for k in keep},
+                            **({k: e.get(k) for k in shown} if e.get("kind") == "announcement" else {})}
+                           for e in evs]}
     raise UsageError(f"unknown subcommand: ledger {sub}")

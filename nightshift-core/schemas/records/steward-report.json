@@ -18,6 +18,17 @@
     "run_at": {
       "$ref": "common.json#/$defs/timestamp"
     },
+    "since": {
+      "anyOf": [
+        {
+          "$ref": "common.json#/$defs/timestamp"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Where this run's checks started: the last run's run_at, or --since; null on the first run."
+    },
     "checks": {
       "type": "array",
       "items": {
@@ -66,6 +77,40 @@
           "check",
           "what"
         ]
+      }
+    },
+    "to_confirm": {
+      "type": "array",
+      "description": "Approval events whose card or message source the script can't read, left for the steward to confirm by reading it (roles/steward.md, step 1); one not confirmed is carried to the next run.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "event",
+          "source",
+          "path"
+        ],
+        "properties": {
+          "event": {
+            "$ref": "common.json#/$defs/id"
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "confirmed": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Approval event ids whose source the steward read and found to approve what the event says (roles/steward.md, step 1). Only approval events; steward run --from refuses any other id.",
+      "items": {
+        "$ref": "common.json#/$defs/id"
       }
     },
     "proposals": {
@@ -181,6 +226,7 @@
       "written_at": "2026-12-31T07:02:00+08:00",
       "id": "steward-20261231T070000Z-s9d8",
       "run_at": "2026-12-31T07:00:00+08:00",
+      "since": "2026-12-30T07:00:00+08:00",
       "checks": [
         {
           "check": "merges_vs_ledger",
@@ -210,6 +256,16 @@
           "factory": "development",
           "request": "steward-20261231T070131Z-k8m2"
         }
+      ],
+      "to_confirm": [
+        {
+          "event": "orchestrator-20261230T101500Z-c4d5",
+          "source": "card:example-card-1",
+          "path": "ledger/2026-12/orchestrator-20261230T101500Z-c4d5.md"
+        }
+      ],
+      "confirmed": [
+        "orchestrator-20261230T093000Z-a1b2"
       ],
       "proposals": [
         {

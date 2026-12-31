@@ -1,8 +1,12 @@
-"""Lays the T16 sketches (types/_sketches/*.yaml) out as one made-up project.
+"""Lays the T16 genericity project out: one made-up project with three factories.
 
-The project has three factories: development (the real type), content and
-website (the sketches). Everything is made up; no outside service is called.
+development and content are the real types (types/development/, types/content/),
+each with a made-up factory file; website is still a sketch (types/_sketches/
+website.yaml). The content factory was a sketch too until the real type replaced
+it (content-type T3). Everything is made up; no outside service is called.
 """
+import copy
+import re
 import shutil
 from pathlib import Path
 
@@ -13,6 +17,7 @@ from nslib.hashing import digest_tree
 CORE = Path(__file__).resolve().parents[2]
 SKETCHES = CORE / "types" / "_sketches"
 DEV_TYPE = CORE / "types" / "development"
+CONTENT_TYPE = CORE / "types" / "content"
 
 NIGHTSHIFT = """\
 skill: nightshift-core 0.1
@@ -28,6 +33,7 @@ repo_settings:
 services:
   code_host: github
   task_store: files
+  calendar: files
   host: examplehost
   uptime: examplewatch
 commit_author:
@@ -54,11 +60,41 @@ areas:
 provides: [release]
 """
 
+# The made-up project's content factory, as the sketch had it. Another factory as a
+# source is named by its name in this project, so it is set here and not in the type.
+CONTENT_FACTORY = {
+    "factory": "content",
+    "goals": [{"id": "G1", "what": "Posts go out on schedule",
+               "measure": "verified publish_post effects per week, from the ledger",
+               "target": ">= 2 a week", "review": "weekly"}],
+    "envelope": {"threads_at_once": 1},
+    "asks_per_day": 2,
+    "intake": [{"kind": "post-request", "from": ["owner", "orchestrator", "factory:dev"],
+                "needs": ["what", "audience", "publish-by"], "primary": True}],
+    "targets": [{"name": "profile", "kind": "profile", "url": "https://social.example/acme"}],
+}
+
 PROJECT_PRINCIPLES = "\n".join(f"| P{n} | rule {n} | why | who |" for n in range(1, 13)) + "\n"
 
 
+def _yaml(path: Path):
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def principle_ids(text: str) -> list:
+    return re.findall(r"^\| ([A-Z]+\d+) \|", text, flags=re.M)
+
+
 def sketch(name: str) -> dict:
-    return yaml.safe_load((SKETCHES / f"{name}.yaml").read_text(encoding="utf-8"))
+    """The four parts a genericity test reads: type, registry, principles (ids) and factory.
+
+    For content they come from the real type plus CONTENT_FACTORY; for website, from its sketch file."""
+    if name == "content":
+        t = _yaml(CONTENT_TYPE / "type.yaml")
+        return {"type": t, "registry": _yaml(CONTENT_TYPE / t["registry"]),
+                "principles": principle_ids((CONTENT_TYPE / t["principle_pack"]).read_text(encoding="utf-8")),
+                "factory": copy.deepcopy(CONTENT_FACTORY)}
+    return _yaml(SKETCHES / f"{name}.yaml")
 
 
 def dump(data) -> str:
@@ -104,7 +140,10 @@ def build_project(root: Path) -> Path:
     shutil.copytree(DEV_TYPE, dev / "type")
     write(dev / "factory.yaml", DEV_FACTORY)
     lock(dev, "development")
-    pin_sketch(root, "content")
+    content = root / "factories" / "content"
+    shutil.copytree(CONTENT_TYPE, content / "type")
+    write(content / "factory.yaml", dump(CONTENT_FACTORY))
+    lock(content, "content")
     pin_sketch(root, "website")
     return root
 

@@ -35,3 +35,15 @@
 - decided_at: 2026-12-30T19:02:00Z
 - supersedes: none
 - source: none
+
+## D4: three readings T1's contracts left open
+
+- size: minor
+- status: settled
+- options: leave them in the lead's log and the briefs; record them here, where the owner approves them
+- choice: record them here. They were given in the T4 and T6 briefs and are built (PRs 158 and 164). The plan's version stays 3: no task row changes, and every task is already merged, so a new version would only re-create done tasks. approval-rules goes to version 3 because its T3 row changes.
+- why: 1) `counts_per_action` keys are `<factory>:<action>`, because a streak is counted per factory, and no auto proposal is made for an action that is `never_auto`, unverifiable or has no undo. 2) In the settings merge, `auto_after.runs` uses `replace` (any change is the owner's), and `days` and `proposals_per_week` use `down`, read through the existing config reader. 3) The weekly part "Rules that keep being broken" keeps only rule events `suspended` or `revoked`; findings repeated on 3 or more days go to "What keeps going wrong", so each finding is listed once.
+- decided_by: dev-lead
+- decided_at: 2026-12-31T03:00:00Z
+- supersedes: none
+- source: none

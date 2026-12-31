@@ -1,6 +1,6 @@
 ---
 plan: approval-rules
-version: 2
+version: 3
 factory: nightshift-dev
 area: core
 lead: dev-lead
@@ -59,7 +59,7 @@ Condition kinds, each machine-checked against the frozen plan (`v<N>/`) and the 
 
 Fixed exclusions, checked for every rule whatever its `when` says (spec: "A rule never covers ..."): the request is `for: plan` only; the plan holds no product decision (its frozen decisions.md has no decision that is `major`, `open`, or decided by the owner, and none of its open decisions in design.md; P5: product decisions are the owner's); the plan names no change to goals, policy, guardrails, roles or limits (its design.md has no such section and its touches don't include nightshift.yaml, principles.md, rules/, factory.yaml or policy-kind context docs); its input is trusted; it is inside the envelope. A rule whose `when` omits one of these still gets it checked.
 
-A rule is policy: it is added, changed or revoked only by a change the owner approves (the change path already lists `rules/`; `classify.py` puts any change under rules/ in the owner's class). Its exact text is on the card.
+A rule is policy: it is added or changed only by a change the owner approves, and revoked at once on the owner's own word (`rule revoke`, a tightening) (the change path already lists `rules/`; `classify.py` puts any change under rules/ in the owner's class). Its exact text is on the card.
 
 ### rule check
 
@@ -70,6 +70,13 @@ A rule is policy: it is added, changed or revoked only by a change the owner app
 A plan that holds a product decision always goes to the owner, whatever rule exists. When a plan request matches an active rule, the orchestrator runs `plan check` (S4) and `rule check`; on exit 0 of both it writes the approval: `approved_by: AR-n`, `conditions` (each condition's kind, result and evidence, from rule check), and the usual `request`, `for: plan`, `hashes`. The ledger validator refuses `approved_by: AR-n` unless the writer is the orchestrator, `for` is `plan`, the rule is active and unexpired at the event's time, and `conditions` lists every condition of the rule, its reviewer condition and every fixed exclusion, each passed. Otherwise the plan goes to the owner as today.
 
 `tasks from-plan` (S4 D2) accepts an approval under a rule as it accepts the owner's: same hashes check, plus the rule's status at the approval's time.
+
+### Writing the rule's events (T3)
+
+`rule` events are written only by `change apply` (actions `added` and `changed`), `rule suspend` (`suspended`) and `rule revoke` (`revoked`). `ledger append` refuses kind `rule` (D3). Each event has the fields docs/formats.md already gives it (the `rule` row of the ledger table, merged with T2), and T3 follows them as written:
+
+- **`change apply`.** When an approved change adds or changes a file under `rules/`, it writes one `rule` event per rule file: `rule: AR-n`, `action: added` for a new file or `changed` for an existing one, `change` (the change's id, which `rule check` reads to find the applied change and to refuse a change cited twice), hash the rule file as written, and source the change's ledger event. A change that touches no rule writes none, and applying the same change twice writes no second event. Without this step no rule is ever in force.
+- **`rule revoke --rule AR-n --source card:<id>|message:<id> --reason R`** (the orchestrator only; exit 3 for any other role or another source kind). The owner's own word to revoke applies at once, as a tightening (docs/formats.md, "Approval rules"): it sets the rule's `status: revoked` and writes the event, action `revoked`, the owner's card or message as its source, `reason`, factory null. A rule already revoked exits 3. A revoked rule comes back only through a new change the owner approves. docs/cli.md gets the command next to `rule suspend`. This covers the revoke half of acceptance check 4, which no task held.
 
 ### Sample
 
@@ -85,6 +92,9 @@ A new steward check `rules`: an approval under a rule that was suspended, revoke
 
 ### Order with other running work
 
+T3 also waits for core-follow-ups-4 T5, which reads decisions.md strictly. The first rule must not be switched on before that fix, and T3 is the task that makes switching one on possible.
+
+
 Shared files: ns.py (S2 T4, S3 T3), schemas/records/ledger-event.json (S2 T1), adapters/task_store/files/from_plan.py (S4 T2), steward.py and roles/steward.md (S1, merged), roles/orchestrator.md and replies.md (S2 T4, S3 T4), docs/cli.md and docs/formats.md (most plans). Each task here on one of those files starts after the other plans' running tasks on that file are merged, and branches from the base after them; one task per file at a time.
 
 ## Effects
@@ -93,7 +103,7 @@ Each task's code PR is `merge_code_pr`, approval in this hands-on factory. The p
 
 ## Acceptance checks
 
-Frozen for version 2 (P7). Version 2 changes only what the decisions D2 changed; tasks not changed carry over from version 1.
+Frozen for version 3 (P7). Version 2 changed only what decision D2 changed. Version 3 adds the `change apply` step and `rule revoke` to T3 and records D3. Tasks not changed carry over.
 
 1. `schemas/records/rule.json` and its template have a filled example that validates; the ledger kind `rule` (actions `added`, `changed`, `suspended`, `revoked`) and the approval fields `conditions` and `sampled` are defined; a change under rules/ is classed as the owner's. Tested.
 2. `rule check` passes a plan that meets every condition and fails, naming it, each condition kind in turn (one test per kind), the reviewer condition (no fresh reviewer, or one on the lead's or the plan reviewer's model), and each fixed exclusion even when the rule's `when` omits it, including a plan whose decisions.md holds a major, open or owner's decision; the reviewer condition reads only `review` events: a `review` written by a role that isn't a reviewer of that factory is refused by the ledger, a review for another factory, plan or hash doesn't count, and a pass followed by a fail from the same role is a fail; exit 3 for a suspended, revoked or expired rule, another factory, or a request not for a plan. Tested.

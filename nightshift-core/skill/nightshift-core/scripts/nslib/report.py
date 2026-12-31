@@ -6,21 +6,29 @@ messages the orchestrator with the path, and the orchestrator posts the file
 in the project chat as written. docs/formats.md, "Daily report and weekly
 review", and schemas/records/daily-report.json give the format.
 
-The seven parts, in order, and what each reads:
+The eight parts, in order, and what each reads. Every line is in plain words
+(core-follow-ups-5, item 6): no record or ledger ids, task ids, effect types or
+cron text (``plain``); R-, L- and P-numbers stay, each with its words.
 
-1. Needs you: ``status/waiting.json`` items, with each one's urgency from its
-   request file. Never cut. "whenever" items wait for the weekly review and
-   notices (``fyi``) go on the Also line; both are counted there.
+1. Needs you: ``status/waiting.json`` items, with each one's urgency, what it
+   asks and what each answer does from its request file. Never cut. "whenever"
+   items wait for the weekly review and notices (``fyi``) go on the Also line;
+   both are counted there.
 2. Done since the last report: ``done`` and ``done-by-owner`` effects and plan
    approvals from the ledger since ``since``; tasks the leads' status files show
-   done since then.
-3. At risk or blocked: blocked tasks, blocked or incident factories, red stages
+   done since then. Grouped by plan under its title with a count; each line is
+   the effect's ``short``, else its task's title, else its PR, with its PR link.
+   A merge names its plan by its evidence's ``task``, or as a plan's own PR.
+3. In progress: tasks in build or review from the leads' status files and the
+   task store, grouped by plan, each with its PR link (``pr`` in the status).
+4. At risk or blocked: blocked tasks, blocked or incident factories, red stages
    in ``status/flow.json``, and the steward's ``commits`` flags (a merge with no
    matching approval), each with its reason and owner.
-4. Bottleneck: flow.json's ``bottleneck`` and what would clear it.
-5. Goals: the leads' goal readings, off-track first.
-6. Next: schedules that are on (``status/schedules.json``) and ready tasks.
-7. Health: each factory's status age, the steward's last run, and one Also line.
+5. Bottleneck: flow.json's ``bottleneck`` and what would clear it.
+6. Goals: the leads' goal readings, off-track first.
+7. Next: schedules that are on (``status/schedules.json``), in words in the
+   project's time zone, then plans waiting or approved and the ready tasks.
+8. Health: each factory's status age, the steward's last run, and one Also line.
 
 Then, after Health, Doc edits (learning T4): the steward's drafted doc edits
 (``lessons/<yyyy-mm>/<id>.md``) still ``open`` with no ``doc-edit`` answer in
@@ -29,7 +37,7 @@ the ledger, at most 5 (``EDITS_MAX``): edits shown before first, oldest
 rejected edit first, then most sightings in ``lessons/seen.json``, then oldest.
 A factory whose ``lessons`` rule is ``weekly`` shows its edits only on the
 weekday of ``weekly_review`` (Monday when it isn't set). Like Needs you, the
-part is outside the 15-line limit and never cut, and its L-numbers are
+part is outside the 25-line limit and never cut, and its L-numbers are
 ``shown``; ``lesson`` items in waiting.json are not repeated under Needs you.
 The report mirrors two things into the doc edit, touching no other field:
 ``first_shown`` (the report's ``written_at``, the first time it is shown) and
@@ -37,9 +45,9 @@ The report mirrors two things into the doc edit, touching no other field:
 after the day it was first shown, unanswered. The ``shown`` lists of the
 reports stay the record of what was shown.
 
-Apart from Needs you, at most 15 lines: Goals first drops to off-track goals,
-then Done, Goals, Next and At risk are shortened in that order, each cut
-counted ("and 6 more"). A source that can't be read shows "unknown" and never
+Apart from Needs you, at most 25 lines: Goals first drops to off-track goals,
+then Done, In progress, Goals, Next and At risk are shortened in that order,
+each cut counted ("and 6 more in the control page"). A source that can't be read shows "unknown" and never
 stops the report. A day with nothing to report is one line.
 
 A later run the same day writes ``reports/<date>-2.md`` (then -3, ...), never
@@ -91,12 +99,21 @@ from pathlib import Path
 
 from . import CheckFailed, NsError, Refused, UsageError, ids, ledger, records
 
-LIMIT = 15
+LIMIT = 25
 EMPTY_DAY = "Nothing needs you; all factories green"
-PARTS = ("Needs you", "Done since the last report", "At risk or blocked", "Bottleneck", "Goals", "Next", "Health")
-DONE, RISK, BOTTLENECK, GOALS, NEXT, HEALTH = PARTS[1:]
-# Goals first drops to off-track goals (in _cut); then each of these is shortened in turn.
-SHORTEN = (DONE, GOALS, NEXT, RISK)
+PARTS = ("Needs you", "Done since the last report", "In progress", "At risk or blocked", "Bottleneck", "Goals",
+         "Next", "Health")
+DONE, PROGRESS, RISK, BOTTLENECK, GOALS, NEXT, HEALTH = PARTS[1:]
+# Goals first drops to off-track goals (in cut_to_limit); then each of these is shortened in turn.
+SHORTEN = (DONE, PROGRESS, GOALS, NEXT, RISK)
+MORE = "in the control page"  # where the lines a part loses are: "- and 6 more in the control page"
+# Raw ids the owner never reads in the body: ledger and record ids, task ids, cron text.
+RECORD_ID = re.compile(r"\b[a-z][a-z0-9]*(?:-[a-z0-9]+)*-[0-9]{8}T[0-9]{6}Z-[a-z0-9]{4}\b")
+TASK_ID = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)*/v[0-9]+/(T[0-9]+(?:\.[0-9]+)*)\b")
+BARE_PR = re.compile(r"^\[PR \d+\]\([^)]*\) merged")  # a merge line with no words of its own
+PR_IN_KEY = re.compile(r"(?:^|;)pr=([0-9]+)(?:;|$)")
+PR_IN_URL = re.compile(r"/(?:pull|pulls|merge_requests)/([0-9]+)(?:[/?#]|$)")
+CRON = re.compile(r"^\s*(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s*$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 REPORT_RE = re.compile(r"^(?P<day>\d{4}-\d{2}-\d{2})(?:-(?P<n>[1-9][0-9]*))?\.md$")
 UNKNOWN = "unknown"
@@ -213,11 +230,128 @@ def _leads(root: Path) -> dict:
 
 
 def _urgency(root: Path, request) -> str | None:
+    return _request(root, request).get("urgency")
+
+
+def _request(root: Path, request) -> dict:
+    """The request file's fields, {} when there is none or it can't be read."""
+    if not isinstance(request, str) or not request or "/" in request or request.startswith("."):
+        return {}
     try:
         fields, _ = records.read(root / "requests" / f"{request}.md")
     except NsError:
-        return None
-    return fields.get("urgency")
+        return {}
+    return fields if isinstance(fields, dict) else {}
+
+
+def _about(item: dict, req: dict) -> str:
+    """What a decision is about: its short, then what it asks, in plain words."""
+    short = str(item.get("short") or req.get("short") or "").strip()
+    what = " ".join(str(req.get("what") or req.get("question") or "").split()).rstrip(".")
+    bare = re.sub(r"[^a-z0-9 ]", "", short.lower()).strip()
+    if short and what and bare and not re.sub(r"[^a-z0-9 ]", "", what.lower()).startswith(bare):
+        return f"{short}: {what}"
+    return what or short or "a question for you"
+
+
+def _answer_words(req: dict) -> str:
+    """What each answer does, from the request's options: "Approve: the plan is merged. Not yet:
+    nothing is built. ", or "Answers: yes or no. " when the options carry no notes; "" without options."""
+    opts = [o for o in req.get("options") or [] if isinstance(o, dict) and o.get("option")]
+    notes = [" ".join(str(o.get("note") or "").split()).rstrip(".") for o in opts]
+    if not opts:
+        return ""
+    if not any(notes):
+        names = [str(o["option"]) for o in opts]
+        return "Answers: " + (", ".join(names[:-1]) + " or " + names[-1] if len(names) > 1 else names[0]) + ". "
+    return "".join(f"{o['option']}: {n}. " if n else f"{o['option']}. " for o, n in zip(opts, notes))
+
+
+def plain(line: str) -> str:
+    """A body line with no raw ids: record and ledger ids become "a record", task ids their T-number,
+    and an effect type's underscores become spaces. R-, L- and P-numbers stay."""
+    line = RECORD_ID.sub("a record", line)
+    line = TASK_ID.sub(lambda m: m.group(1), line)
+    return re.sub(r"\b([a-z]+)_([a-z_]+)\b", lambda m: m.group(0).replace("_", " "), line)
+
+
+def _humanize(slug: str) -> str:
+    words = str(slug or "").replace("_", "-").split("-")
+    text = " ".join(w for w in words if w)
+    return text[:1].upper() + text[1:] if text else "A plan"
+
+
+def _plans_seen(root: Path) -> tuple[dict, dict]:
+    """({plan slug: readable title}, {PR number: plan slug}) from the plan approval requests.
+
+    A plan's approval request has topic ``plan-<slug>``; its ``short`` ("Core follow-ups 5 plan")
+    is the title, and a ``pr:<n>`` in its evidence is the plan's PR."""
+    titles, prs = {}, {}
+    base = root / "requests"
+    for p in sorted(base.glob("*.md")) if base.is_dir() else []:
+        try:
+            fields, _ = records.read(p)
+        except NsError:
+            continue
+        topic = str(fields.get("topic") or "")
+        if fields.get("for") != "plan" or not topic.startswith("plan-"):
+            continue
+        slug = topic[len("plan-"):]
+        short = str(fields.get("short") or "").strip()
+        if short:
+            titles[slug] = re.sub(r"\s+plan$", "", short, flags=re.I) or short
+        for ev in fields.get("evidence") or []:
+            m = re.match(r"^pr:([0-9]+)$", str(ev))
+            if m:
+                prs[int(m[1])] = slug
+    return titles, prs
+
+
+def _store_tasks(ctx, factory: str) -> dict:
+    """{task id: task} from the factory's task store; {} when it can't be read."""
+    from . import steward
+    try:
+        _, call = steward.adapter(ctx, "task_store", factory)
+        tasks = call(["list", "--factory", factory]).get("tasks") or []
+    except Exception:  # a store that can't be read never stops the report
+        return {}
+    return {t["id"]: t for t in tasks if isinstance(t, dict) and t.get("id")}
+
+
+def _slug(task_id) -> str | None:
+    m = re.match(r"^([a-z0-9]+(?:-[a-z0-9]+)*)/v[0-9]+/T", str(task_id or ""))
+    return m[1] if m else None
+
+
+def _pr_link(url, number=None) -> str:
+    """'[PR 12](url)', or '[link](url)' when no number can be read; '' without a web address."""
+    url = str(url or "")
+    if not re.match(r"^https?://\S+$", url):
+        return f"PR {number}" if number else ""
+    if number is None:
+        m = PR_IN_URL.search(url)
+        number = int(m[1]) if m else None
+    return f"[PR {number}]({url})" if number else f"[link]({url})"
+
+
+def _with_link(words: str, url, number) -> str:
+    """The words with their PR linked: an 'PR n' already in them becomes the link, else it is added."""
+    link = _pr_link(url, number)
+    if not link:
+        return words
+    if number and re.search(rf"\bPR {number}\b", words) and link.startswith("["):
+        return re.sub(rf"\bPR {number}\b", lambda _m: link, words, count=1)
+    if number and re.search(rf"\bPR {number}\b", words):
+        return words
+    return f"{words} ({link})"
+
+
+def _task_title(task: dict | None, task_id) -> str:
+    title = " ".join(str((task or {}).get("title") or "").split())
+    if title:
+        return title
+    m = TASK_ID.search(str(task_id or ""))
+    return f"task {m[1]}" if m else "a task"
 
 
 # --------------------------------------------------------------------------
@@ -338,43 +472,156 @@ def needs_you(root: Path):
     lines, shown = [], []
     for it in items:
         n = it["number"]
-        how = "answer on its card" if it.get("card") else f"reply with {n}"
+        how = "Answer on its card." if it.get("card") else f"Reply with {n}."
         held = " (after the freeze)" if it.get("held_by_freeze") else ""
         factory = f" ({it['factory']})" if it.get("factory") else ""
-        lines.append(f"- {n} {it.get('short') or it.get('kind')}{factory}{held}: {how}")
+        req = _request(root, it.get("request"))
+        about = _about(it, req)
+        answers = _answer_words(req)
+        lines.append(plain(f"- {n} {about}{factory}{held}. {answers}{how}"))
         if n not in shown:
             shown.append(n)
     also = {"notices": notices, "whenever": whenever, "queued": len(waiting.get("queued") or [])}
     return lines, shown, also
 
 
-def done(root: Path, since: str, statuses: dict):
+def _effect_words(root: Path, e: dict, store: dict, cache: dict) -> str:
+    """What an effect changed, in plain words: its short, else its task's title, else its PR, else
+    its registry entry's summary; never the effect type."""
+    ev = e.get("evidence") if isinstance(e.get("evidence"), dict) else {}
+    words = " ".join(str(ev.get("short") or e.get("short") or "").split())
+    if words:
+        return words
+    task = ev.get("task")
+    if task and task in store:
+        return _task_title(store[task], task)
+    pr = _pr_number(e)
+    if pr:
+        return f"PR {pr} merged"
+    f = e.get("factory")
+    if (f, e.get("effect_type")) not in cache:
+        from . import effective
+        try:
+            entry = ((effective.effective(root, f)[0] or {}).get("effects") or {}).get(e.get("effect_type")) or {}
+        except NsError:
+            entry = {}
+        cache[(f, e.get("effect_type"))] = str(entry.get("summary") or "").strip().rstrip(".")
+    return cache[(f, e.get("effect_type"))] or "a change was made"
+
+
+def _pr_number(e: dict):
+    m = PR_IN_KEY.search(str(e.get("effect_key") or ""))
+    if m:
+        return int(m[1])
+    ev = e.get("evidence") if isinstance(e.get("evidence"), dict) else {}
+    m = PR_IN_URL.search(str(ev.get("url") or ""))
+    return int(m[1]) if m else None
+
+
+def _grouped(groups: dict, other: list, titles: dict, verb: str, other_name: str) -> list:
+    """Lines grouped under each plan's title with a count, then the rest under ``other_name``."""
     lines = []
-    try:
-        events = ledger.events(root, kind=("done", "done-by-owner", "approval"), since=since)
-    except NsError as exc:
-        return [f"- the ledger can't be read ({exc}): what was done is unknown"]
-    for e in events:
-        what = e.get("short") or e.get("effect_type") or e.get("id")
-        where = f" ({e['factory']})" if e.get("factory") else ""
-        if e["kind"] == "approval":
-            if e.get("for") == "plan":
-                lines.append(f"- plan approved: {what}{where}")
-        elif e["kind"] == "done-by-owner":
-            lines.append(f"- {what}{where}, done by you")
-        else:
-            lines.append(f"- {what}{where}")
-    since_t = _time(since)
-    for factory, files in statuses.items():
-        for s in files:
-            for t in s.get("tasks") or []:
-                at = _time(t.get("stage_since"))
-                if t.get("stage") == "done" and at is not None and since_t is not None and at >= since_t:
-                    lines.append(f"- task {t.get('id')} done ({factory})")
+    for slug, items in groups.items():
+        lines.append(f"- {titles.get(slug) or _humanize(slug)}: {len(items)} {verb}")
+        lines += [f"  - {x}" for x in items]
+    if other:
+        lines.append(f"- {other_name}: {len(other)} {verb}")
+        lines += [f"  - {x}" for x in other]
     return lines
 
 
-def at_risk(root: Path, statuses: dict, flow, steward: dict, leads: dict, now: datetime):
+def done(root: Path, since: str, statuses: dict, ctx=None, stores: dict | None = None, plans_seen=None):
+    """Done since ``since``, grouped by plan under its title with a count, each line in plain words
+    with its PR link: done and done-by-owner effects, plan approvals, and tasks the leads' status
+    files show done. A merge names its plan through its evidence's ``task``, or as a plan's own PR."""
+    stores = stores if stores is not None else {}
+    titles, plan_prs = plans_seen if plans_seen is not None else _plans_seen(root)
+    try:
+        events = ledger.events(root, kind=("done", "done-by-owner", "approval"), since=since)
+    except NsError as exc:
+        return [f"- the ledger can't be read ({exc.__class__.__name__}): what was done is unknown"]
+    groups: dict = {}
+    other: list = []
+    cache: dict = {}
+    linked_tasks, merged_plans = set(), set()
+    approvals = []
+    many = len(statuses) > 1
+    for e in events:
+        where = f" ({e['factory']})" if many and e.get("factory") else ""
+        if e["kind"] == "approval":
+            if e.get("for") == "plan":
+                approvals.append((e, where))
+            continue
+        store = stores.get(e.get("factory")) or {}
+        ev = e.get("evidence") if isinstance(e.get("evidence"), dict) else {}
+        words = _effect_words(root, e, store, cache)
+        if e["kind"] == "done-by-owner":
+            words += ", done by you"
+        pr = _pr_number(e)
+        line = plain(_with_link(words, ev.get("url"), pr) + where)
+        slug = _slug(ev.get("task")) or (plan_prs.get(pr) if pr else None)
+        if ev.get("task"):
+            linked_tasks.add(ev["task"])
+        if slug and pr and plan_prs.get(pr) == slug:
+            merged_plans.add(slug)
+        (groups.setdefault(slug, []) if slug else other).append(line)
+    for e, where in approvals:
+        req = _request(root, e.get("request"))
+        topic = str(req.get("topic") or "")
+        slug = topic[len("plan-"):] if topic.startswith("plan-") else None
+        if slug and slug in merged_plans:
+            continue  # its plan PR's merge is listed: one line is enough
+        what = str(e.get("short") or req.get("short") or "").strip()
+        line = plain(f"Plan approved{': ' + what if what and not slug else ''}{where}")
+        (groups.setdefault(slug, []) if slug else other).append(line)
+    since_t = _time(since)
+    for factory, files in statuses.items():
+        store = stores.get(factory) or {}
+        for s in files:
+            for t in s.get("tasks") or []:
+                at = _time(t.get("stage_since"))
+                if (t.get("stage") == "done" and at is not None and since_t is not None and at >= since_t
+                        and t.get("id") not in linked_tasks):
+                    where = f" ({factory})" if many else ""
+                    line = plain(f"{_task_title(store.get(t.get('id')), t.get('id'))}, task closed{where}")
+                    slug = _slug(t.get("id"))
+                    (groups.setdefault(slug, []) if slug else other).append(line)
+    # Newest first, and a line that says what changed before one that only names its PR.
+    for items in list(groups.values()) + [other]:
+        items.reverse()
+        items.sort(key=lambda x: bool(BARE_PR.search(x)))
+    return _grouped(groups, other, titles, "done", "Other changes")
+
+
+def in_progress(statuses: dict, stores: dict, titles: dict):
+    """Tasks in build or review, from the leads' status files and the task store, grouped by plan,
+    each by its title with its PR link when its status entry names one (``pr``)."""
+    STAGES = {"build": "in build", "review": "in review"}
+    groups: dict = {}
+    other: list = []
+    many = len(set(statuses) | set(stores)) > 1
+    for factory in list(dict.fromkeys(list(statuses) + list(stores))):
+        store = stores.get(factory) or {}
+        seen = {}
+        for s in statuses.get(factory) or []:
+            for t in s.get("tasks") or []:
+                if isinstance(t, dict) and t.get("id"):
+                    seen[t["id"]] = t  # the lead's status is newer than the store when they differ
+        for tid, t in store.items():
+            seen.setdefault(tid, t)
+        for tid, t in seen.items():
+            stage = t.get("stage")
+            if stage not in STAGES:
+                continue
+            link = _pr_link(t.get("pr")) if t.get("pr") else ""
+            where = f" ({factory})" if many else ""
+            line = plain(f"{_task_title(store.get(tid) or t, tid)}, {STAGES[stage]}{', ' + link if link else ''}{where}")
+            slug = _slug(tid)
+            (groups.setdefault(slug, []) if slug else other).append(line)
+    return _grouped(groups, other, titles, "in progress", "Other tasks")
+
+
+def at_risk(root: Path, statuses: dict, flow, steward: dict, leads: dict, now: datetime, stores: dict | None = None):
     def owner(factory):
         return ", ".join(leads.get(factory) or []) or "no lead"
 
@@ -383,7 +630,7 @@ def at_risk(root: Path, statuses: dict, flow, steward: dict, leads: dict, now: d
         if isinstance(fl, dict) and fl.get("check") == "commits":
             f = fl.get("factory")
             ev = f" ({fl['evidence']})" if fl.get("evidence") else ""
-            lines.append(f"- {fl.get('what')}{ev}; owner {owner(f) if f else 'orchestrator'}")
+            lines.append(plain(f"- {fl.get('what')}{ev}; owner {owner(f) if f else 'orchestrator'}"))
     for factory, files in statuses.items():
         for s in files:
             if s.get("state") in ("blocked", "incident"):
@@ -391,7 +638,8 @@ def at_risk(root: Path, statuses: dict, flow, steward: dict, leads: dict, now: d
             for t in s.get("tasks") or []:
                 if t.get("blocked"):
                     why = ", ".join(map(str, t.get("waits_on") or [])) or "no reason given"
-                    lines.append(f"- {t.get('id')} blocked: {why}; owner {owner(factory)}")
+                    title = _task_title((stores or {}).get(factory, {}).get(t.get("id")), t.get("id"))
+                    lines.append(plain(f"- {title} blocked: {why}; owner {owner(factory)}"))
     for factory, data in sorted(((flow or {}).get("factories") or {}).items()):
         for stage, st in ((data or {}).get("stages") or {}).items():
             if isinstance(st, dict) and st.get("state") == "red":
@@ -463,22 +711,131 @@ def goals(root: Path, statuses: dict):
     return [t for _, t in rows], sum(1 for k, _ in rows if k < 2)
 
 
-def next_up(root: Path, statuses: dict):
+DAY_NAMES = ("Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays")
+
+
+def _clock(t: time) -> str:
+    h = t.hour % 12 or 12
+    return f"{h}:{t.minute:02d} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def _days_words(days: set) -> str:
+    """Weekday numbers (0 Monday) in words: every day, weekdays, weekends, or the days' names."""
+    days = set(days)
+    if days == set(range(7)):
+        return "every day"
+    if days == set(range(5)):
+        return "weekdays"
+    if days == {5, 6}:
+        return "weekends"
+    return ", ".join(DAY_NAMES[d] for d in sorted(days))
+
+
+def _cron_days(field: str) -> set | None:
+    """Cron's day-of-week field (0 or 7 Sunday) as weekday numbers, 0 Monday; None if it can't be read."""
+    out = set()
+    for part in field.split(","):
+        if part == "*":
+            return set(range(7))
+        m = re.match(r"^([0-7])(?:-([0-7]))?$", part)
+        if not m:
+            return None
+        a, b = int(m[1]), int(m[2] if m[2] is not None else m[1])
+        if b < a:
+            return None
+        out |= {(d - 1) % 7 for d in range(a, b + 1)}
+    return out
+
+
+def schedule_words(when, zone, tz, today: date):
+    """(sort key, words) for a schedule's ``when`` in the owner's time zone ``tz``: "weekdays at 3:00 PM".
+
+    ``when`` is ``HH:MM`` (every day), ``Ddd HH:MM`` (one weekday) or five-field cron text, in the
+    schedule's own ``zone``. None when it can't be read: the cron text is never shown."""
+    from zoneinfo import ZoneInfo
+    text = str(when or "").strip()
+    days, hh, mm = None, None, None
+    m = re.match(r"^(?:(Mon|Tue|Wed|Thu|Fri|Sat|Sun) )?([0-2]?[0-9]):([0-5][0-9])$", text)
+    c = CRON.match(text)
+    if m:
+        days = {WEEKDAYS.index(m[1])} if m[1] else set(range(7))
+        hh, mm = int(m[2]), int(m[3])
+    elif c and c[3] == "*" and c[4] == "*" and c[1].isdigit() and c[2].isdigit():
+        days = _cron_days(c[5])
+        hh, mm = int(c[2]), int(c[1])
+    if days is None or hh is None or hh > 23 or mm > 59:
+        return None
+    try:
+        src = ZoneInfo(str(zone)) if zone else tz
+    except Exception:
+        src = tz
+    # Each run's local time; the day can move when the zones differ.
+    first = min(days)
+    anchor = today - timedelta(days=today.weekday()) + timedelta(days=first)
+    at = datetime.combine(anchor, time(hh, mm), tzinfo=src).astimezone(tz)
+    shift = (at.date() - anchor).days
+    days = {(d + shift) % 7 for d in days}
+    return (at.hour, at.minute), f"{_days_words(days)} at {_clock(at.time())}"
+
+
+def _schedule_what(s: dict, ns: dict, leads: set) -> str:
+    role = str(s.get("role") or "")
+    who = role.replace("-", " ").replace("_", " ") or "an agent"
+    if role == "steward":
+        when = str(s.get("when") or "")
+        if when == str(ns.get("daily_report") or ""):
+            return "the steward writes the daily report"
+        if when == str(ns.get("weekly_review") or ""):
+            return "the steward writes the weekly review"
+        if when == str(ns.get("steward") or ""):
+            return "the steward checks the records"
+        return "the steward runs"
+    if role in leads:
+        return f"the {who} checks in"
+    return f"the {who} runs"
+
+
+def next_up(root: Path, statuses: dict, ns: dict | None = None, tz=timezone.utc, today: date | None = None,
+            stores: dict | None = None, titles: dict | None = None, leads: dict | None = None):
+    """Schedules that are on, in plain words in the owner's time zone; then the work coming up:
+    plans waiting on the owner or about to start, and the next tasks to start, per plan."""
+    ns, stores, titles = ns or {}, stores or {}, titles or {}
+    today = today or datetime.now(tz).date()
+    lead_roles = {r for rs in (leads or {}).values() for r in rs if r}
     lines = []
     try:
         schedules = _json(root / "status" / "schedules.json") or {}
     except Unknown:
         lines.append(f"- schedules {UNKNOWN}: status/schedules.json can't be read")
         schedules = {}
-    for s in sorted((x for x in schedules.get("schedules") or [] if isinstance(x, dict) and x.get("on")),
-                    key=lambda x: str(x.get("when") or "")):
+    rows = []
+    for s in (x for x in schedules.get("schedules") or [] if isinstance(x, dict) and x.get("on")):
+        words = schedule_words(s.get("when"), s.get("time_zone"), tz, today)
         where = f" ({s['factory']})" if s.get("factory") else ""
-        lines.append(f"- {s.get('when')} {s.get('role')}{where}")
+        what = _schedule_what(s, ns, lead_roles)
+        if words is None:
+            rows.append(((99, 0), f"- {what[:1].upper() + what[1:]} on a schedule that can't be read{where}"))
+        else:
+            rows.append((words[0], f"- {words[1][:1].upper() + words[1][1:]}, {what}{where}"))
+    lines += [t for _, t in sorted(rows, key=lambda r: r[0])]
+    many = len(statuses) > 1
     for factory, files in statuses.items():
+        where = f" ({factory})" if many else ""
+        store = stores.get(factory) or {}
+        ready: dict = {}
         for st in files:
+            for pl in st.get("plans") or []:
+                if isinstance(pl, dict) and pl.get("status") in ("waiting", "approved"):
+                    title = titles.get(pl.get("slug")) or _humanize(pl.get("slug"))
+                    state = "waits for your approval" if pl["status"] == "waiting" else "approved, building starts next"
+                    lines.append(plain(f"- {title} plan {state}{where}"))
             for t in st.get("tasks") or []:
-                if t.get("stage") == "ready":
-                    lines.append(f"- task {t.get('id')} ready ({factory})")
+                if isinstance(t, dict) and t.get("stage") == "ready":
+                    ready.setdefault(_slug(t.get("id")), []).append(_task_title(store.get(t.get("id")), t.get("id")))
+        for slug, names in ready.items():
+            title = titles.get(slug) or _humanize(slug) if slug else "Other tasks"
+            shown = "; ".join(names[:3]) + (f"; and {len(names) - 3} more" if len(names) > 3 else "")
+            lines.append(plain(f"- Next to start in {title}{where}: {shown}"))
     return lines
 
 
@@ -557,6 +914,8 @@ def health(ages: dict, run: dict, also: dict, tz):
                 "failed": f"last run FAILED (last finished run at {when})"}[run["result"]]
     lines = [f"- Status age: {status}. Steward: {stew}"]
     bits = []
+    if also.get("standing"):
+        bits.append("the steward " + "; ".join(also["standing"]) + " (shown once; nothing for you to do)")
     if also.get("notices"):
         bits.append("notices: " + "; ".join(also["notices"]))
     if also.get("queued"):
@@ -573,39 +932,99 @@ def health(ages: dict, run: dict, also: dict, tz):
 
 
 # --------------------------------------------------------------------------
-# The 15-line limit
+# The 25-line limit
 # --------------------------------------------------------------------------
 
 def _count(parts: dict) -> int:
     return sum(len(v) for k, v in parts.items() if k != PARTS[0])
 
 
-def _shorten(lines: list, keep: int) -> list:
-    cut = len(lines) - keep
-    return lines[:keep] + [f"- and {cut} more"]
+MORE_RE = re.compile(r"^- and (\d+) (?:more(?: in the control page)?|on track)$")
+
+
+def _items(lines: list) -> int:
+    """Items in a part's lines: in a grouped part (plan headers with indented lines) the indented
+    lines, else every line; a count line ("and 6 more") counts what it stands for."""
+    nested = any(x.startswith("  - ") for x in lines)
+    n = 0
+    for x in lines:
+        m = MORE_RE.match(x)
+        if m:
+            n += int(m[1])
+        elif not nested or x.startswith("  - "):
+            n += 1
+    return n
+
+
+def _groups(lines: list) -> list | None:
+    """[(heading, its lines)] of a grouped part with no count line yet; None for any other part."""
+    if not lines or not lines[0].startswith("- ") or not any(x.startswith("  - ") for x in lines):
+        return None
+    out = []
+    for x in lines:
+        if x.startswith("  - "):
+            out[-1][1].append(x)
+        elif MORE_RE.match(x):
+            return None
+        else:
+            out.append((x, []))
+    return out
+
+
+def _shorten(lines: list, over: int) -> tuple[list, int]:
+    """(lines, items cut): the part's first lines, ending with "and N more in the control page",
+    ``over`` lines shorter. A plan header is never left without one of its lines under it."""
+    keep = max(0, len(lines) - over - 1)
+    groups = _groups(lines)
+    if groups and len(groups) < keep:
+        # Every plan keeps its heading and count; its lines share the places left, in turn.
+        slots, shown = keep - len(groups), [0] * len(groups)
+        while slots > 0 and any(shown[i] < len(g[1]) for i, g in enumerate(groups)):
+            for i, g in enumerate(groups):
+                if slots > 0 and shown[i] < len(g[1]):
+                    shown[i] += 1
+                    slots -= 1
+        kept = [x for i, (head, items) in enumerate(groups) for x in [head] + items[:shown[i]]]
+        cut = _items(lines) - _items(kept)
+        return kept + [f"- and {cut} more {MORE}"], cut
+    kept = [x for x in lines[:keep] if not MORE_RE.match(x)]
+    while kept and not kept[-1].startswith("  - ") and any(x.startswith("  - ") for x in lines):
+        kept.pop()  # a header whose lines were all cut
+    cut = _items(lines) - _items(kept)
+    return kept + [f"- and {cut} more {MORE}"], cut
 
 
 def cut_to_limit(parts: dict, off_track: int) -> dict:
-    """Cut parts in place to at most LIMIT lines outside Needs you; return lines cut per part."""
+    """Cut parts in place to at most LIMIT lines outside Needs you; return items cut per part.
+
+    Goals first drops to off-track goals; then Done, In progress, Goals, Next and At risk are
+    shortened in turn, each keeping its first lines and ending with "and N more in the control page"."""
     cut: dict = {}
     if _count(parts) > LIMIT and len(parts[GOALS]) > off_track:
         on = len(parts[GOALS]) - off_track
         parts[GOALS] = parts[GOALS][:off_track] + [f"- and {on} on track"]
         cut[GOALS] = on
+    # Done and In progress share what the other parts leave: each keeps at least half of it, more when
+    # the other needs less, so neither is cut to nothing while the other runs long.
+    over = _count(parts) - LIMIT
+    if over > 0:
+        room = LIMIT - _count({k: v for k, v in parts.items() if k not in (DONE, PROGRESS)})
+        d, g = len(parts[DONE]), len(parts[PROGRESS])
+        half = max(2, room // 2)
+        want = {DONE: max(half, room - min(g, half)), PROGRESS: max(half, room - min(d, half))}
+        for name in (DONE, PROGRESS):
+            extra = len(parts[name]) - want[name]
+            if extra > 0 and len(parts[name]) >= 2:
+                parts[name], n = _shorten(parts[name], extra)
+                cut[name] = cut.get(name, 0) + n
     for name in SHORTEN:
         over = _count(parts) - LIMIT
-        lines = parts[name]
         if over <= 0:
             break
-        if len(lines) < 2:
+        if len(parts[name]) < 2:
             continue
-        # Lines already ending in a count fold into the new count.
-        counted = sum(int(m[1]) for m in (re.match(r"^- and (\d+) (?:more|on track)$", x) for x in lines) if m)
-        items = [x for x in lines if not re.match(r"^- and \d+ (?:more|on track)$", x)]
-        keep = max(0, len(lines) - over - 1)
-        keep = min(keep, len(items))
-        parts[name] = items[:keep] + [f"- and {len(items) - keep + counted} more"]
-        cut[name] = cut.get(name, 0) + len(items) - keep
+        parts[name], n = _shorten(parts[name], over)
+        cut[name] = cut.get(name, 0) + n
     return cut
 
 
@@ -797,18 +1216,24 @@ def build(ctx, day: str) -> tuple[dict, str]:
         steward_latest = {}
     leads = _leads(root)
     run = steward_run(root, ns, now, tz)
+    standing = [plain(str(x.get("what"))) for x in steward_latest.get("standing") or []
+                if isinstance(x, dict) and x.get("new") and x.get("what")]
 
     need, shown, also = needs_you(root)
     also["paused"] = _paused_filings(root, statuses, since)
     also["skipped"] = _skipped_runs(root, factories, since)
+    also["standing"] = standing
     goal_lines, off_track = goals(root, statuses)
+    stores = {f: _store_tasks(ctx, f) for f in factories}
+    seen = _plans_seen(root)
     parts = {
         PARTS[0]: need,
-        DONE: done(root, since, statuses),
-        RISK: at_risk(root, statuses, flow if isinstance(flow, dict) else None, steward_latest, leads, now),
+        DONE: done(root, since, statuses, ctx, stores, seen),
+        PROGRESS: in_progress(statuses, stores, seen[0]),
+        RISK: at_risk(root, statuses, flow if isinstance(flow, dict) else None, steward_latest, leads, now, stores),
         BOTTLENECK: bottleneck(flow if isinstance(flow, dict) else None, flow_unknown),
         GOALS: goal_lines,
-        NEXT: next_up(root, statuses),
+        NEXT: next_up(root, statuses, ns, tz, now.astimezone(tz).date(), stores, seen[0], leads),
         HEALTH: health(ages, run, also, tz),
     }
     try:

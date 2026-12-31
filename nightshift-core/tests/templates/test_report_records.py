@@ -14,7 +14,7 @@ referencing = pytest.importorskip("referencing")
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = ROOT / "schemas" / "records"
-DAILY_PARTS = ["Needs you", "Done since the last report", "At risk or blocked", "Bottleneck", "Goals", "Next",
+DAILY_PARTS = ["Needs you", "Done since the last report", "In progress", "At risk or blocked", "Bottleneck", "Goals", "Next",
                "Health"]
 WEEKLY_PARTS = ["Needs you", "Goals", "Expired and parked", "Rules that keep being broken", "What keeps going wrong",
                 "Actions proposed for auto", "Cleanups"]
@@ -80,7 +80,7 @@ def test_shown_holds_only_r_and_l_numbers(daily, bad):
 def test_the_15_line_limit_and_one_line_day(daily):
     v, s = daily
     rec = example(s)
-    rec["lines"] = 16
+    rec["lines"] = 26  # 25 lines since core-follow-ups-5 (D2)
     assert refused(v, rec)
     rec["lines"] = 0
     assert refused(v, rec)
@@ -141,7 +141,7 @@ def test_formats_describes_both_once_in_order():
     assert positions == sorted(positions)
     for p in WEEKLY_PARTS:
         assert f"**{p}**" in sec.split("**Weekly review**")[1]
-    assert "15 lines" in sec and "Never cut" in sec and "`shown`" in sec
+    assert "25 lines" in sec and "Never cut" in sec and "`shown`" in sec
     assert text.count("## Daily report and weekly review") == 1
     assert "`daily-report.json`" in text and "`weekly-review.json`" in text
 

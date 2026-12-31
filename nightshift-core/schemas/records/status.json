@@ -131,6 +131,11 @@
             "items": {
               "type": "string"
             }
+          },
+          "pr": {
+            "type": "string",
+            "pattern": "^https?://\\S+$",
+            "description": "The web address of the task's open PR, set by the lead when it opens; the daily report's In progress links it."
           }
         },
         "required": [

@@ -1017,14 +1017,20 @@ def check_plans_store(ctx, ns, since):
     A plan explains a task when the lead's status lists it, a frozen copy of it is in project files,
     or a run record names it (a run started by an intake item names the plan it made). A plan's
     tasks are read from its frozen work-plan.md with the parser ``tasks from-plan`` uses; a plan
-    whose table isn't in project files (a code plan in its repo) is compared one way only."""
+    whose table isn't in project files (a code plan in its repo) is compared one way only.
+
+    A lead's status may list only the versions it runs: a closed task of an older version of a
+    listed plan is explained, since the newer version carried or superseded it. An open one is
+    still a flag. Flags are grouped per plan version, one flag naming its tasks."""
     from . import flow, plans
     root = Path(ctx.root)
     flags, notes, n = [], [], 0
     for f in _factories(ctx, ns):
         try:
             _, call = adapter(ctx, "task_store", f)
-            stored = {t.get("id") for t in call(["list", "--factory", f]).get("tasks") or []}
+            listed = [t for t in call(["list", "--factory", f]).get("tasks") or [] if isinstance(t, dict)]
+            stored = {t.get("id") for t in listed}
+            closed = {t.get("id") for t in listed if t.get("stage") == "done"}
         except NotEnabled as exc:
             notes.append(f"{f}: {exc}")
             continue
@@ -1049,19 +1055,41 @@ def check_plans_store(ctx, ns, since):
                 notes.append(f"{f}: plan {slug}/v{version}'s table isn't in project files, so its tasks weren't counted")
                 continue
             fp, _ = plans._from_plan(ctx, f)
+            missing = []
             for row in fp.read_table(table.read_text(encoding="utf-8")):
                 n += 1
                 tid = f"{slug}/v{version}/{row['id']}"
                 if tid not in stored:
-                    flags.append(_flag("plans-store", f"task {tid} of plan {slug}/v{version} is missing from {f}'s task store",
-                                       f"factories/{f}/plans/{slug}/v{version}/work-plan.md row {row['id']}", f))
+                    missing.append(str(row["id"]))
+            if len(missing) == 1:
+                flags.append(_flag("plans-store", f"task {slug}/v{version}/{missing[0]} of plan {slug}/v{version} is "
+                                   f"missing from {f}'s task store",
+                                   f"factories/{f}/plans/{slug}/v{version}/work-plan.md row {missing[0]}", f))
+            elif missing:
+                flags.append(_flag("plans-store", f"{len(missing)} tasks of plan {slug}/v{version} are missing from "
+                                   f"{f}'s task store: {', '.join(missing)}",
+                                   f"factories/{f}/plans/{slug}/v{version}/work-plan.md rows {', '.join(missing)}", f))
+        newest: dict = {}
+        for slug, version in known:
+            newest[slug] = max(newest.get(slug, 0), version)
+        unexplained: dict = {}
         for tid in sorted(t for t in stored if t):
             n += 1
             m = PLAN_ID.match(tid)
-            if not m or (m.group(1), int(m.group(2))) not in known:
-                flags.append(_flag("plans-store", f"task {tid} in {f}'s task store has no plan or intake item behind it",
-                                   f"task store list for {f}; no status plan, frozen plan or run record names "
-                                   f"{m.group(0).rstrip('/') if m else tid}", f))
+            if m and (m.group(1), int(m.group(2))) in known:
+                continue
+            if m and tid in closed and newest.get(m.group(1), 0) > int(m.group(2)):
+                continue  # an older version's closed task: the newer version carried or superseded it
+            key = f"{m.group(1)}/v{m.group(2)}" if m else tid
+            unexplained.setdefault(key, []).append(tid)
+        for key, tids in sorted(unexplained.items()):
+            later = f"; v{newest[key.split('/')[0]]} is listed, but these are still open" \
+                if "/" in key and newest.get(key.split("/")[0], 0) > int(key.split("/v")[1]) else ""
+            what = (f"task {tids[0]} in {f}'s task store has no plan or intake item behind it" if len(tids) == 1 else
+                    f"{len(tids)} tasks of {key} in {f}'s task store have no plan or intake item behind them: "
+                    f"{', '.join(t.rsplit('/', 1)[-1] for t in tids)}")
+            flags.append(_flag("plans-store", what,
+                               f"task store list for {f}; no status plan, frozen plan or run record names {key}{later}", f))
     detail = f"{n} task(s) compared" + (f"; {'; '.join(notes)}" if notes else "")
     if not n and notes and not flags:
         return {"result": "skipped", "detail": detail}, [], {}
@@ -1908,6 +1936,28 @@ def gather(ctx, since, own, only=None) -> dict:
             "followed": followed, "settled": settled, "confirmed": confirmed, "on_record": on_record}
 
 
+STANDING_KEYS = ("check", "what", "factory", "evidence")
+
+
+def split_standing(ctx, flags: list) -> tuple[list, list]:
+    """(flags, standing): a standing flag is one the owner can't act on, such as a code host that
+    can't search a factory's base branch (``standing: True``). It files no request. It is listed in the
+    report's ``standing``, with ``new: true`` on the run where it first appears or changes (another
+    factory, another reason), so the daily report shows it once, on its Health line; while it stays
+    the same it is kept in the steward's report only and the daily report stays quiet."""
+    prev = (records.read_json(Path(ctx.root) / "steward" / "latest.json", None) or {}).get("standing") or []
+    seen = {tuple(x.get(k) for k in STANDING_KEYS) for x in prev if isinstance(x, dict)}
+    raise_, standing = [], []
+    for fl in flags:
+        if not fl.get("standing"):
+            raise_.append(fl)
+            continue
+        kept = {k: fl[k] for k in STANDING_KEYS if k in fl}
+        kept["new"] = tuple(kept.get(k) for k in STANDING_KEYS) not in seen
+        standing.append(kept)
+    return raise_, standing
+
+
 def run(ctx, since=None, own=None) -> dict:
     _need_steward(ctx)
     own = own or {}
@@ -1920,6 +1970,7 @@ def run(ctx, since=None, own=None) -> dict:
     audit_out = audit.build(ctx)
     counts, proposed = auto_proposals(ctx)
     filed, more = work_proposals(ctx)
+    more, standing = split_standing(ctx, more)
     cap = requests_per_run(nightshift(ctx))
     # What steward check counts: the requests for these flags alone, before the proposals' own flags,
     # which come after them, so they take only places the checks left free.
@@ -1944,6 +1995,7 @@ def run(ctx, since=None, own=None) -> dict:
         "proposals": filed,
         "counts_per_action": counts,
         "auto_proposals": proposed,
+        "standing": standing,
     }
     out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm, confirmed, on_record,
                                                                    followed, settled))
@@ -1954,7 +2006,8 @@ def run(ctx, since=None, own=None) -> dict:
     return {"report": out["path"], "requests": requested, "requests_without_proposals": checks_only, "flags": fields["flags"], "to_confirm": to_confirm,
             "followed": followed,
             "settled": settled, "index": idx["path"],
-            "audit": audit_out, "proposals": filed, "auto_proposals": proposed, "lessons": drafts}
+            "audit": audit_out, "proposals": filed, "auto_proposals": proposed, "lessons": drafts,
+            "standing": standing}
 
 
 # --------------------------------------------------------------------------

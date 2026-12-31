@@ -43,6 +43,17 @@ def effect_kinds() -> list:
 SOURCE_KINDS = ("card", "message", "pr", "ledger", "schedule", "file", "relay", "url")
 
 
+def _check_option(kind, source, fields):
+    """A card-sourced approval or answer carries ``option``, the tapped option's label word for word
+    (the steward checks it against the card); a message or pr source carries none."""
+    card = source is not None and parse_source(source)["kind"] == "card"
+    option = fields.get("option")
+    if card and not (isinstance(option, str) and option.strip()):
+        raise UsageError(f"an {kind} with a card source needs --set option=<the tapped option's label>")
+    if not card and "option" in fields:
+        raise UsageError(f"option is only for a card source: this {kind} cites {source!r}")
+
+
 def parse_source(value):
     """A source as docs/formats.md defines it, from a dict or ``<kind>:<value>``.
 
@@ -247,6 +258,8 @@ def cli(argv, ctx) -> dict:
         if a.kind in OWNER_SOURCES and source is not None:
             if parse_source(source)["kind"] not in OWNER_SOURCES[a.kind]:
                 raise Refused(f"an {a.kind} cites a {', '.join(OWNER_SOURCES[a.kind])}, where the owner gave it")
+        if a.kind in OWNER_SOURCES:
+            _check_option(a.kind, source, fields)
         h = a.hash or fields.pop("hash", None) or _default_hash(ctx, a.kind, fields)
         factory = a.factory if a.factory is not None else fields.pop("factory", None)
         if a.kind == "review":

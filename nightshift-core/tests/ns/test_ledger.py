@@ -33,7 +33,7 @@ def test_approval_by_orchestrator(run, ns_root):
     code, out = run("--role", "orchestrator", "ledger", "append", "approval", "--factory", "development",
                     "--source", "card:dec_example1", "--hash", "c" * 64,
                     "--set", "request=dev-lead-20261230T100211Z-a7k2", "--set", "for=effect",
-                    "--set", "approved_by=owner")
+                    "--set", "approved_by=owner", "--set", "option=Approve")
     assert code == 0, out
     assert out["path"] == f"ledger/2026-12/{out['id']}.md"
     fields, _ = read(ns_root / out["path"])
@@ -93,7 +93,7 @@ def test_approval_needs_a_real_request_and_an_owner_source(run, ns_root):
     code, out = run(*args, "--source", "file:x.md", "--set", "request=dev-lead-20261230T100211Z-a7k2")
     assert code == 3
     code, out = run(*args, "--source", "card:d1", "--set", "request=dev-lead-20261230T100211Z-a7k2",
-                    "--set", "for=sometimes")
+                    "--set", "option=Approve", "--set", "for=sometimes")
     assert code == 2 and "for=" in out["error"]["message"]
     code, out = run(*args, "--source", "pr:4@abc1234", "--set", "request=dev-lead-20261230T100211Z-a7k2")
     assert code == 0, out

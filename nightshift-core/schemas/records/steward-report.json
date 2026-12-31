@@ -81,7 +81,7 @@
     },
     "to_confirm": {
       "type": "array",
-      "description": "Approval events whose card or message source the script can't read, left for the steward to confirm by reading it (roles/steward.md, step 1); one not confirmed is carried to the next run.",
+      "description": "Approval events whose card or message source the script can't read, left for the steward to confirm by reading it (roles/steward.md, step 1); with `option` when the event records one; one not confirmed is carried to the next run.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -101,6 +101,11 @@
           "path": {
             "type": "string",
             "minLength": 1
+          },
+          "option": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The tapped option the event records, when the source is a card."
           }
         }
       }
@@ -109,6 +114,14 @@
       "type": "array",
       "uniqueItems": true,
       "description": "Approval event ids whose source the steward read and found to approve what the event says (roles/steward.md, step 1). Only approval events; steward run --from refuses any other id.",
+      "items": {
+        "$ref": "common.json#/$defs/id"
+      }
+    },
+    "confirmed_on_record": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Card-sourced approval or answer events that carry `option`, which the steward passed on that recorded option: the card exists, is the owner's card for that request and lists the option, but the tap itself is the orchestrator's word (roles/steward.md, step 1). steward run --from refuses any other id here, and refuses such an event under confirmed.",
       "items": {
         "$ref": "common.json#/$defs/id"
       }

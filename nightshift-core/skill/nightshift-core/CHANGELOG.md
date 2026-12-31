@@ -17,6 +17,17 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 - Two effect types of its own, `publish_post` and `send_email`, both done by the owner (`executor.who: [owner]`), so no agent posts or sends. `send_email` can never be made auto. Its principle pack adds C1 to C5: only the approved package goes out, the owner publishes and sends, every claim has a source, voice and audience come from the context docs, and every planned item is on the calendar. Three role files add to the core's generic roles: `content-lead`, `writer` and `post-checker`.
 - The genericity sketch of a content factory (`types/_sketches/content.yaml`) is gone: its checks in tests/sketches now run against the real type. An end-to-end test runs a content factory's week from the release zip: an intake item, a card plan, calendar entries, a draft, the owner's publish recorded with `effect done-by-owner`, and the post-checker's check. It also checks that a writer can't write the calendar and that no agent can publish.
 
+### Card taps, settled approval flags, check results, odd size cells and strict decisions files (plan core-follow-ups-4 v1)
+
+- Approval and answer events with a card source record the tapped option word for word (`option`). `ledger append` exits 2 when a card source has no option, or when another source has one. The steward checks the recorded option against the card: the card is the owner's card for that request, lists the option, and the option approves. It lists these events under `confirmed_on_record`, apart from `confirmed`, because the tap itself is the orchestrator's word (decision D1).
+- A steward flag can name the approval or answer events it covers (`events`; any other id exits 2). Named events leave `to_confirm` and are `followed` through the flag's request, so they are never flagged again as still unconfirmed:
+  - the owner's answer lists them under `settled` in one report, and then they are dropped;
+  - a withdrawal that joins another request moves them to that request;
+  - an expiry or any other withdrawal puts them back in `to_confirm` with a flag.
+  Silence never settles one (decision D2). roles/steward.md lists the four check results: `pass`, `flag`, `skipped` and `error`.
+- `beyond_envelope` asks the owner about any plan task whose size cell isn't exactly S, M or L, with or without `largest_plan`, so a task store that doesn't check sizes can't create such a task unapproved (decision D3).
+- decisions.md is read strictly: one `# Decisions` title. A "none" line passes only as exactly `None`, `None open` or `None yet`, with or without a full stop. Anything else outside a decision makes the file unreadable, and `no_product_decision` fails closed on it (decision D4).
+
 ## 0.2.0
 
 Stage 2 items finished since 0.1.0, packaged from one commit of the nightshift-core branch. Parts of later plans already merged are listed too; commands they don't build yet still exit 9.

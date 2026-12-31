@@ -81,6 +81,7 @@ Library calls other modules share, so there is one of each:
 | `steward`, `index` | `nslib.steward`, `nslib.index` | T13 |
 | `announce` | `nslib.announce` | S1 (announcements T2) |
 | `plan freeze`, `plan check` | `nslib.plans` | S4 (card-plans T1) |
+| `plan graph` | `nslib.plans` | core-follow-ups T5 |
 | `flow`, `releases` | `nslib.flow` (through `nslib.status`'s `flow_cli`), `nslib.releases` | S2 (status-generators T2 to T4) |
 | `factory end-check` | `nslib.endcheck` | S3 (factory-end T3) |
 | `rule check`, `rule suspend` | `nslib.rules`; exit 9 until it is built | S7 (approval-rules T2) |
@@ -89,7 +90,6 @@ Library calls other modules share, so there is one of each:
 | `audit build` | `nslib.audit` | S11 (steward-full T2) |
 | `ask-model` | `nslib.other_model` | S9 (other-model T2) |
 | `lesson add`, `lessons draft`, `lessons answer`, `lessons apply` | `nslib.lessons`; `lessons answer` and `apply` exit 9 until they are built | S10 (learning T2 to T4) |
-| `plan graph` | none in core: exit 9 | stage 2 |
 
 ## Commands
 
@@ -368,6 +368,9 @@ Writer: a lead of factory F in `status/agents.json`, with its current lead numbe
 `plan check --factory F --slug S --version N --request ID`
 Anyone (the orchestrator runs it before it writes the approval for a plan card). Hashes `v<N>/design.md` and `v<N>/work-plan.md` again and compares them with the request's `hashes` entries `design` and `work-plan`. Result: `matches` (true), `plan`, `request`, `hashes`. Exit 1 when a file changed or the request has no hash for it: `matches` false, `changed` (each `file`, `problem`, and `asked` and `now` hashes), `hashes` (the current ones, for asking again); the approval is void and nothing is written. A change to decisions.md never fails it. Exit 3 if the request isn't `for: plan`, or names another factory or plan version. Exit 4 if there is no such request or no `v<N>/`.
 
+`plan graph --plan PATH [--write] [--base REF]`
+Anyone. Reads the task table of the work plan at PATH (any plan, in a repo or in project files) with `read_task_table`, the reader `tasks from-plan` uses, and builds the Graph section from it, so nothing in the Graph is added by hand. Waves: each task goes in the first wave after the waves of its `depends` in this plan, and never in a wave with a task that touches the same path in the same place (a bare path is in any place); table order decides the rest. Each task shows its size and who runs it: `subagent` for size S (the lead's own subagent), `worker` for M and L (a worker thread of its own, such as a coder); a depends outside the plan (`<factory>:<name>`, `decision:<id>`) shows as "after" it. After a wave with two or more `build` tasks, an integration line: they are merged together and reviewed as a whole before the next wave. Result: `plan`, `waves` (task ids per wave), `runs` (task id to `subagent` or `worker`), `graph` (the section's text), `written`. `--write` replaces the `## Graph` section in the file (or adds it before `## Envelope`, else at the end); `written` is false when it was already current. Exit 3 for `--write` on a frozen copy (a file in a `v<N>/` folder), or, with `--base REF`, on a plan whose file is already on REF (merged, so approved); the lead passes its plan's base branch. Exit 4 if PATH doesn't exist; 1 if it has no task table, or a repeated id or a depends loop; 2 if `--base` isn't a commit of the checkout PATH is in.
+
 ### flow and releases (S2)
 
 `status rebuild` runs both, before `page.json`. Formats: docs/formats.md, "Work stages and releases", and `schemas/records/flow.json` and `releases.json`.
@@ -445,4 +448,5 @@ Writer: the doc's owner, for a `reference` doc in project files. Exit 3 unless a
 
 ### Stage 2 (exit 9 in the core)
 
-`plan graph`. It is listed so nobody builds it under another name.
+No command is listed here any more: `plan graph` is built (see "plan"). A command that is still being built exits 9 as its own section says.
+

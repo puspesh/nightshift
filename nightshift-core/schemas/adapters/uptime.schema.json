@@ -48,7 +48,7 @@
       "additionalProperties": false,
       "properties": {
         "incident_id": {
-          "description": "Alerts carry an incident id used as the incident key.",
+          "description": "Alerts carry an incident id used as the incident key (for the builtin adapter, the relay's own).",
           "type": "boolean"
         },
         "recovered_event": {
@@ -66,6 +66,13 @@
             "relay",
             "cli",
             "api"
+          ]
+        },
+        "checks_by": {
+          "description": "Who runs the checks: relay (the builtin adapter: the relay requests each target on its timer, so no outside webhook is needed) or service (an outside service posts its events to the relay, mapped to the fixed fields by the adapter's inbound.js).",
+          "enum": [
+            "relay",
+            "service"
           ]
         }
       }

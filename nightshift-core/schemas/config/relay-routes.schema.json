@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.nightshift.invalid/schemas/config/relay-routes.schema.json",
+  "title": "The relay's route table",
+  "description": "What the relay is deployed with (docs/adapters.md, \"relay\"): the token name for each agent route, the senders it accepts events from, and the monitors it maps to a factory and a fixed severity. Secrets are referenced by name (${NAME}), never written here: each is read from the platform's secret store. The owner keeps this table and redeploys the relay when it changes.",
+  "type": "object",
+  "required": [
+    "routes",
+    "monitors"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "routes": {
+      "description": "Each agent route the relay serves, with the name of the secret its callers present. health, keys and uptime are built; status, deploys, logs, rollback and promote are reserved for the host routes and answer \"not built\" until then.",
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "health",
+          "keys",
+          "uptime",
+          "status",
+          "deploys",
+          "logs",
+          "rollback",
+          "promote"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/route"
+      },
+      "required": [
+        "health",
+        "keys",
+        "uptime"
+      ]
+    },
+    "senders": {
+      "description": "Outside services that post events to the relay, each with the name of its shared secret, compared in constant time. The builtin uptime adapter needs none: its checks run inside the relay.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/sender"
+      }
+    },
+    "monitors": {
+      "description": "One row per watched target. A factory whose type takes alerts has its rows here; /factory new, end and remove raise the owner's to-do to add or remove them.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/monitor"
+      }
+    }
+  },
+  "$defs": {
+    "secret_name": {
+      "description": "A reference to a secret in the platform's secret store, written ${NAME}, never its value.",
+      "type": "string",
+      "pattern": "^\\$\\{[A-Z][A-Z0-9_]{2,63}\\}$"
+    },
+    "route": {
+      "type": "object",
+      "required": [
+        "token"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "token": {
+          "$ref": "#/$defs/secret_name"
+        }
+      }
+    },
+    "sender": {
+      "type": "object",
+      "required": [
+        "name",
+        "kind",
+        "secret"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "kind": {
+          "enum": [
+            "uptime",
+            "deploy"
+          ]
+        },
+        "secret": {
+          "$ref": "#/$defs/secret_name"
+        }
+      }
+    },
+    "monitor": {
+      "type": "object",
+      "required": [
+        "monitor",
+        "factory",
+        "severity",
+        "target"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "monitor": {
+          "description": "The monitor's id: the builtin check's name, or the id an outside service sends.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "factory": {
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "severity": {
+          "description": "Fixed per monitor, never taken from the event.",
+          "enum": [
+            "urgent",
+            "normal",
+            "low"
+          ]
+        },
+        "target": {
+          "description": "The address checked.",
+          "type": "string",
+          "pattern": "^https://[^\\s]+$"
+        },
+        "sender": {
+          "description": "The sender whose events are about this monitor. Leave it out for a builtin check.",
+          "$ref": "common.schema.json#/$defs/name"
+        },
+        "check": {
+          "description": "For a builtin check: the answer that counts as up. A slower or other answer is a failure; two failures in a row open a key and two passes close it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "expect_status",
+            "timeout_ms"
+          ],
+          "properties": {
+            "expect_status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 30000
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -13,12 +13,16 @@
 // store:    { get(key) -> { value, version } or null, cas(key, version or null, value) -> true or false }
 // clock:    () -> milliseconds since the epoch
 // config:   { table: the route table (schemas/config/relay-routes.schema.json),
-//             secret(name) -> the value of ${NAME} from the platform's secret store }
+//             secret(name) -> the value of ${NAME} from the platform's secret store,
+//             probe(url, timeoutMs) -> { status, ms }, the builtin checks' one outside request }
 //
-// An ES module, so both kinds of runtime load it as it is.
+// An ES module, so both kinds of runtime load it as it is. Its one import is relay/checks.js,
+// the builtin uptime checks, which sit beside it and are deployed with it.
 //
 // Only ids, enums, times and booleans are stored or returned, never free text (P11). Anything
 // else a sender posts is dropped; a field that isn't an id or a time refuses the event.
+
+import { applyResults, builtinMonitors, probeAll } from "./checks.js";
 
 const VERSION = "0.1.0";
 const STATE_KEY = "relay-state";
@@ -35,7 +39,7 @@ const SECRET_REF = /^\$\{([A-Z][A-Z0-9_]{2,63})\}$/;
 const CAS_TRIES = 8;
 
 function emptyState() {
-  return { seq: 0, keys: [], events: [] };
+  return { seq: 0, keys: [], events: [], checks: {} };
 }
 
 function iso(ms) {
@@ -124,7 +128,7 @@ function uptimeEvent(state, fields, sender, row, nowMs) {
     const now = iso(nowMs);
     const key = {
       id, monitor: fields.monitor, factory: row.factory, severity: row.severity, incident: fields.incident,
-      opened_at: now, closed_at: now, closed_by: "up", last_still_down_at: null, events: [], test: true,
+      opened_at: now, closed_at: now, closed_by: "test", last_still_down_at: null, events: [], test: true,
     };
     state.keys.push(key);
     store(state, key, { id: nextId(state, nowMs), kind: fields.state, ...base, outage: id });
@@ -242,7 +246,33 @@ function agentRoute(request, state, nowMs, config, route) {
     const ids = new Set(keys.map((k) => k.id));
     return reply(200, { ok: true, keys, events: state.events.filter((e) => ids.has(e.outage)) });
   }
-  return reply(200, { ok: true, checks: [] }); // uptime: T3's builtin checks fill this
+  return reply(200, { ok: true, checks: uptimeStates(state, config, request.path) });
+}
+
+// Each monitor's check state: a builtin monitor's from its checks, a sender's from its keys.
+// ?monitor=NAME gives that one only (the adapter's check_state).
+function uptimeStates(state, config, path) {
+  const m = /(^|[?&])monitor=([a-z0-9-]+)(&|$)/.exec(String(path).split("?")[1] || "");
+  const builtin = new Set(builtinMonitors(config.table).map((row) => row.monitor));
+  const deploySenders = new Set(((config.table || {}).senders || []).filter((x) => x.kind === "deploy").map((x) => x.name));
+  const out = [];
+  for (const row of ((config.table || {}).monitors || [])) {
+    if (m && row.monitor !== m[2]) continue;
+    if (deploySenders.has(row.sender)) continue; // a deploy sender's row maps deploys, not a check
+    const open = openKey(state, row.monitor);
+    let entry;
+    if (builtin.has(row.monitor)) {
+      const c = (state.checks || {})[row.monitor] || { state: "unknown", since: null, checked_at: null };
+      entry = { monitor: row.monitor, by: "relay", state: c.state, since: c.since, checked_at: c.checked_at };
+    } else {
+      const ups = state.events.filter((e) => e.monitor === row.monitor && e.kind === "up" && !e.test);
+      const since = open ? state.events.find((e) => e.outage === open.id).since : (ups.length ? ups[ups.length - 1].since : null);
+      entry = { monitor: row.monitor, by: "service", state: open ? "down" : (ups.length ? "up" : "unknown"), since,
+        checked_at: null };
+    }
+    out.push({ ...entry, key: open ? open.id : null });
+  }
+  return out;
 }
 
 // One request against the state. Returns the response and the new state (a copy; the input is untouched).
@@ -285,13 +315,20 @@ async function handle(request, store, clock, config) {
   return out || reply(503, { ok: false, error: "busy" });
 }
 
-// The timer: "5m" closes keys past 24 hours and drops old ones; "weekly" also stores one test
-// alert per factory in the route table, marked test: true, like any alert.
+// The timer: "5m" runs the builtin checks, closes keys past 24 hours and drops old ones; "weekly"
+// also stores one test alert per factory in the route table, marked test: true, like any alert.
 async function tick(schedule, store, clock, config) {
+  // The builtin checks' requests run before the state is read, so a slow target never holds a write.
+  const results = schedule === "5m" && typeof config.probe === "function" && builtinMonitors(config.table).length
+    ? await probeAll(config.table, config.probe, clock) : [];
   const nowMs = clock();
   const out = await commit(store, (state) => {
     const next = JSON.parse(JSON.stringify(state));
     expire(next, nowMs);
+    const rows = new Map(((config.table || {}).monitors || []).map((row) => [row.monitor, row]));
+    for (const fields of applyResults(next, results)) {
+      uptimeEvent(next, fields, "builtin", rows.get(fields.monitor), nowMs);
+    }
     if (schedule === "weekly") {
       const seen = new Set();
       for (const row of ((config.table || {}).monitors || [])) {

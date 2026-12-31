@@ -240,9 +240,10 @@
           "enum": [
             "up",
             "timeout",
+            "test",
             null
           ],
-          "description": "up: the recovered event or two passing checks; timeout: 24 hours passed; null while open."
+          "description": "up: the recovered event or two passing checks; timeout: 24 hours passed; test: a test alert's own key, closed when it is stored; null while open."
         },
         "last_still_down_at": {
           "anyOf": [

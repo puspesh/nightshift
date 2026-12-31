@@ -78,7 +78,13 @@ def test_core_and_its_tests_name_no_platform():
 
 def test_the_core_has_no_dependencies_and_no_platform_calls():
     src = (RELAY / "core.js").read_text()
-    assert not re.search(r"\bimport\b[^;]*\bfrom\b|\brequire\(", src)  # imports nothing
+    imports = re.findall(r"\bimport\b[^;]*?\bfrom\s+[\"']([^\"']+)[\"']", src)
+    assert imports == ["./checks.js"], imports  # its one import: the builtin checks beside it
+    assert not re.search(r"\brequire\(|\bimport\(", src)
+    checks = (RELAY / "checks.js").read_text()
+    # checks.js imports nothing, so it reaches the network only through config.probe
+    assert not re.search(r"\bimport\b|\brequire\(", checks.replace("imports nothing", ""))
+    assert not re.search(r"\bfetch\(|\bprocess\.|\bBuffer\b|\bDate\.now\(", checks)
     assert not re.search(r"\bfetch\(|\bprocess\.|\bBuffer\b|\bDate\.now\(", src)  # no platform or ambient calls
 
 

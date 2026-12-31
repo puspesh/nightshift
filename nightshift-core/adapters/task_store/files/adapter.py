@@ -23,7 +23,10 @@ in status/agents.json, holding lead number N. Project files keep no
 history and the last write wins, so this rule is what keeps one writer
 per file. When a factory has several leads (one per area), each lead
 needs an ``area`` in agents.json and writes only tasks of that area.
-Done tasks are never changed.
+Done tasks are never changed. One exception to the single writer: when
+an approved end or remove closes a factory, its lead is ending, so the
+orchestrator closes each task the change's end block marks ``close``
+(``tasks close --end-change ID``), and nothing else.
 
 Stage ``done`` means the task is closed, not that its work was finished:
 ``closed_reason`` says which. Only ``closed_reason: done`` is finished
@@ -276,6 +279,29 @@ class FileStore:
         self._rewrite(factory, fields, body, lead_number, [f"closed: {reason}"])
         return {"id": task_id, "stage": "done", "closed_reason": reason}
 
+    def close_for_end(self, task_id, factory, end_change: str, reason=None) -> dict:
+        """The orchestrator closes a task an end or remove change marks close; safe to repeat."""
+        from nslib import effective as eff
+        if records.role_kind(self.root, records.need_role(self.ctx)) != "orchestrator":
+            raise Refused("only the orchestrator closes a task for an end change")
+        change, _, _, _ = eff.read_change(self.root, records.check_id(end_change, "end change"))
+        ends = [change["end"]] if change.get("end") else list((change.get("remove") or {}).get("ends") or [])
+        if not any(e.get("factory") == factory and {"task": task_id, "to": "close"} in (e.get("tasks") or [])
+                   for e in ends):
+            raise Refused(f"change {end_change} doesn't close task {task_id} of {factory}")
+        from nslib import ledger
+        if not any(e.get("change") == end_change for e in ledger.events(self.root, kind="change")):
+            raise Refused(f"change {end_change} isn't being applied: no ledger change event")
+        factory, fields, body = self.read(task_id, factory)
+        if fields.get("stage") == "done":
+            return {"id": task_id, "stage": "done", "closed_reason": fields.get("closed_reason"), "changed": False}
+        reason = reason or f"factory {factory} ended (change {end_change})"
+        fields["stage"] = "done"
+        fields["stage_since"] = records.now_iso(self.ctx)
+        fields["closed_reason"] = reason
+        self._rewrite(factory, fields, body, fields.get("lead_number") or 0, [f"closed: {reason}"])
+        return {"id": task_id, "stage": "done", "closed_reason": reason, "changed": True}
+
     def label(self, task_id, factory, lead_number, add=None, remove=None) -> dict:
         factory, fields, body = self._open_for_write(task_id, factory, lead_number)
         name = add or remove
@@ -428,7 +454,12 @@ def cli(argv, ctx) -> dict:
             _writes(p)
             p.add_argument("id")
             p.add_argument("--reason")
+            p.add_argument("--end-change")
         a = _parse("tasks close", rest, b)
+        if a.end_change:
+            if not a.factory:
+                raise UsageError("tasks close --end-change needs --factory")
+            return store.close_for_end(a.id, a.factory, a.end_change, a.reason)
         return store.close(a.id, a.factory, a.lead_number, a.reason)
 
     if sub == "label":

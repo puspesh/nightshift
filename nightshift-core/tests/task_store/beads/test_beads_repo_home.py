@@ -147,5 +147,15 @@ def test_the_home_picks_the_store(disk, bx, bare):
     ctx = records.make_ctx(disk.root, role="dev-lead")
     assert type(R.store_for(ctx, "acme-dev", local=disk.tmp / "l1")) is R.A.BeadsStore
     home(disk, bx)
-    assert type(R.store_for(ctx, "acme-dev", local=disk.tmp / "l2")) is R.RepoHomeStore
-    assert R.remote_url({"address": "acme/acme-app"}) == "https://github.com/acme/acme-app.git"
+    assert type(R.store_for(ctx, "acme-dev", local=disk.tmp / "l2", remote=str(bare))) is R.RepoHomeStore
+    assert R.remote_url({"address": str(bare)}) == str(bare)
+
+
+def test_a_repo_home_with_only_the_code_hosts_own_address_is_refused_not_guessed(disk, bx, bare):
+    home(disk, bx)                                             # address: acme/acme-app
+    ctx = records.make_ctx(disk.root, role="dev-lead")
+    with pytest.raises(Refused, match="code host's own form"):
+        R.RepoHomeStore(ctx, "acme-dev", local=disk.tmp / "local" / "c1", folder=disk.folder("c1"))
+    assert disk.files() == {} and not (disk.tmp / "local" / "c1").exists()
+    source = (CORE / "adapters" / "task_store" / "beads" / "repo_home.py").read_text()
+    assert "github.com" not in source.lower()                  # no code host's address in the store

@@ -65,12 +65,15 @@ def check_home(root, repo: str) -> dict:
 
 
 def remote_url(settings: dict) -> str:
-    """The git address to push to: the repo's code host address (owner/name) on GitHub, or a git URL or path
-    given as the address."""
-    address = settings["address"]
+    """The git address to push to, when ``repo_settings`` gives one (a git URL or a path). The store never builds
+    one from a code host's own form (owner/name): which host that is, and its address, is the code host's to
+    say, so such a repo home is refused with nothing written rather than pushed to a guessed place."""
+    address = str(settings.get("address") or "")
     if "://" in address or address.startswith(("/", "git@")):
         return address
-    return f"https://github.com/{address}.git"
+    raise Refused(f"task store home: repo address {address!r} is in the code host's own form, not a git address "
+                  "the store can push to; nothing pushed. Give the repo's git address, until the code host "
+                  "can turn its address into one")
 
 
 class RepoHomeStore(A.BeadsStore):

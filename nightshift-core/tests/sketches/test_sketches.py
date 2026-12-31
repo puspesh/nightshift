@@ -92,7 +92,7 @@ def approve(root, rid):
     S.ok(root, "orchestrator", "number", "give", "R", "--for", rid, "--hash", HASH)
     return S.ok(root, "orchestrator", "ledger", "append", "approval", "--factory", "content",
                 "--source", "card:decision-1", "--hash", HASH, "--set", f"request={rid}",
-                "--set", "for=effect", "--set", "approved_by=owner")["id"]
+                "--set", "for=effect", "--set", "approved_by=owner", "--set", "option=Approve")["id"]
 
 
 def test_a_post_published_by_hand_goes_through_the_same_effect_steps(project):

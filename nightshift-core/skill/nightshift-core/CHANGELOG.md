@@ -4,6 +4,12 @@ Versions of the nightshift-core skill. A major version changes only with a forma
 
 ## Unreleased
 
+### Work stages and releases (plan status-generators v1)
+
+- `ns.py flow` writes `status/flow.json`. It holds the eight work stages (in, triage, queue, plan, build, review, waiting on the owner, live), for all factories and for each one. Each stage has its count, oldest wait, blocked count, limit, 7-day median, finished in the last 24 hours and a state. The file also names the bottleneck. Each stage is counted from the record its owner already writes, and task stages come from the leads' status.json and run record timelines, so the numbers are the same with any task store. Blocked is a flag that counts in the task's stage, never a stage of its own. The limits are the effective `stage_wait_limits`, and a factory's own value wins.
+- `ns.py releases` writes `status/releases.json`: the releases of the last 48 hours, newest first. A release is a done effect whose registry entry has a `release_kind` and whose done evidence shows one, such as a merge whose evidence holds its `deploy`, so a merge that didn't deploy isn't listed. Each release has a P-number (`number give P`), which it keeps across rebuilds and which is never reused. Each entry also gives its check state, its undo, and its host's limits when it went through a host.
+- Only the orchestrator runs either command. `status rebuild` runs both before `page.json`, writes each file only when its content changed, and lists the P-numbers it gave. Neither command exits 9 any more. An end-to-end test from the release zip merges two PRs, one that deployed and one that didn't, and checks that the merges show in both files before and after the reviewer's check.
+
 ## 0.2.0
 
 Stage 2 items finished since 0.1.0, packaged from one commit of the nightshift-core branch. Parts of later plans already merged are listed too; commands they don't build yet still exit 9.

@@ -63,7 +63,7 @@ Each time you wake, do these steps in order. Skip a step whose input hasn't chan
 4. **Announcements.** Run `announce due`, then resend and flag as actions.md, "announce", says. Send the ones asked for in step 5 there too.
 5. **What woke you, urgent first.** In this order:
    1. items marked `now` (actions.md, "Urgency"), and a lead that hasn't taken an urgent item in time (replacement.md);
-   2. the owner's replies and card decisions (replies.md; for a plan card, its `plan check` comes first, as "Recording a reply" says there). For a card decision, write the label of the option the owner tapped, word for word from the wake, into the approval or answer event (`--set option=<label>`): only you see the tap, and the steward checks the label against the card;
+   2. the owner's replies and card decisions (replies.md; for a plan card, its `plan check` comes first, as "Recording a reply" says there). For a card decision, write the label of the option the owner tapped, word for word from the wake, into the approval or answer event (`--set option=<label>`), and give every new card approval its tap as the source, `--source tap:<message id>`, the id of the message the tap arrived as, never the card's id (replies.md, "Recording a reply"). The steward reads that tap and checks both;
    3. requests and reports from leads, the steward and the validator;
    4. new work from the owner or a schedule ("Routing" below);
    5. finished runs ("Finished runs and links" below).

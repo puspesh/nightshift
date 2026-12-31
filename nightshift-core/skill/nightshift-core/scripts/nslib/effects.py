@@ -88,6 +88,7 @@ CHECK_KINDS = ("verified", "failed", "unverifiable", "pending-check")
 FINAL_CHECKS = ("verified", "failed", "unverifiable")
 APPROVAL_FOR = ("effect", "merge", "plan")
 SOURCE_KINDS_FOR_OWNER = ("card", "message", "pr")
+SOURCE_KINDS_FOR_APPROVAL = ("tap",) + SOURCE_KINDS_FOR_OWNER  # a card approval cites its tap
 SOURCE_KINDS_FOR_ANSWER = ("card", "message")
 
 
@@ -329,8 +330,8 @@ def _approval_reasons(root, approval_id: str, factory, effect_type: str, content
     if approval.get("factory") not in (None, factory):
         reasons.append(f"approval is for factory {approval.get('factory')!r}")
     source = approval.get("source") or {}
-    if source.get("kind") not in SOURCE_KINDS_FOR_OWNER:
-        reasons.append("the approval cites no card, message or PR from the owner")
+    if source.get("kind") not in SOURCE_KINDS_FOR_APPROVAL:
+        reasons.append("the approval cites no card, message or PR from the owner, nor their tap on a card")
     elif source.get("kind") == "pr" and not (source.get("pr") and source.get("commit")):
         reasons.append("the approval's PR source has no number and commit")
     elif source.get("kind") != "pr" and not source.get("id"):

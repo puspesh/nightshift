@@ -16,8 +16,10 @@ The core checks (docs/cli.md, "steward and index"):
   straight to that branch is flagged too.
 - ``approvals``: each approval event since the last run is re-checked from
   its cited source. A ``pr:<n>@<commit>`` source is read through the code
-  host; a card or message source can only be read by the steward itself,
-  so it is listed under ``to_confirm`` (roles/steward.md says how). An
+  host; a tap, card or message source can only be read by the steward
+  itself, so it is listed under ``to_confirm`` (roles/steward.md says how).
+  What the steward read of a tap comes back in ``--from`` as ``taps`` and is
+  judged here (``judge_taps``): one that matches is confirmed at once. An
   approval that fails there is a flag naming its ``events``; those leave
   ``to_confirm`` and are ``followed`` through the flag's request until the
   owner's answer settles them (``follow`` below, plan core-follow-ups-4 D2).
@@ -398,11 +400,11 @@ def check_approvals(ctx, ns, since, confirmed=()):
             else:
                 flags.append(_flag("approvals", f"approval {eid} cites a merge the code host doesn't show",
                                    f"{e['path']}: {e.get('source')}", factory))
-        elif src["kind"] in ("card", "message"):
+        elif src["kind"] in ("tap", "card", "message"):
             if eid not in confirmed:
                 entry = {"event": eid, "source": e.get("source"), "path": e["path"]}
-                if src["kind"] == "card" and e.get("option"):
-                    entry["option"] = e["option"]  # checked against the card in step 1 (roles/steward.md)
+                if src["kind"] in ("tap", "card") and e.get("option"):
+                    entry["option"] = e["option"]  # checked in step 1 (roles/steward.md)
                 to_confirm.append(entry)
         else:
             flags.append(_flag("approvals", f"approval {eid} cites a {src['kind']} source, not the owner's word",
@@ -411,6 +413,78 @@ def check_approvals(ctx, ns, since, confirmed=()):
     if to_confirm:
         detail += f"; {len(to_confirm)} to confirm by reading the source"
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {"to_confirm": to_confirm}
+
+
+def _card_problem(ask, number_card, reading):
+    """Why the tapped card isn't the one that asked ``ask``, the approval's request, or None. ``number_card``
+    is the (number, card id) of its ``asked`` event. The card's id, when that event has one, must be the
+    tap's ``decision_id``; without one, the card's question must name the request's number."""
+    number, card = number_card or (None, None)
+    if card:
+        return None if card == reading["decision_id"] else f"it is on another card than request {ask}'s"
+    if number and re.search(rf"(?<![\w-]){re.escape(number)}(?![\w-])", reading["question"]):
+        return None
+    return f"its card doesn't name request {ask} ({number or 'no number given'})"
+
+
+def judge_taps(ctx, since, readings, skip=()) -> tuple[list, list, list]:
+    """(confirmed, failed, unread) for the approvals that cite a tap the steward read (``taps`` in --from).
+
+    ``readings`` maps a tap's message id to what the steward read of it. It is judged for each approval still
+    to confirm: one since ``since`` or in last run's ``to_confirm``, not in ``skip`` and not followed through a
+    request, which only the owner's answer settles. The tap must be the
+    owner's, on the card that asked the approval's request, with the option the event records, and that option
+    must approve. ``confirmed`` lists the event ids that pass; ``failed`` a flag naming its event for each
+    mismatch or missing tap; ``unread`` a flag for each tap that couldn't be read, whose approval stays in
+    ``to_confirm``. A tap no approval cites exits 2."""
+    if not readings:
+        return [], [], []
+    last = records.read_json(Path(ctx.root) / "steward" / "latest.json", None) or {}
+    pending = {t.get("event") for t in last.get("to_confirm") or [] if isinstance(t, dict)}
+    pending |= {e.get("id") for e in ledger.events(ctx.root, kind="approval", since=since)}
+    pending -= {f.get("event") for f in last.get("followed") or [] if isinstance(f, dict)}
+    asked = {e.get("request"): (e.get("number"), e.get("card")) for e in ledger.events(ctx.root, kind="asked")}
+    confirmed, failed, unread, cited = [], [], [], set()
+    for e in ledger.events(ctx.root, kind="approval"):
+        key = _source_key(e.get("source"))
+        tap = key[len("tap:"):] if key and key.startswith("tap:") else None
+        if tap not in readings:
+            continue
+        cited.add(tap)
+        eid, r = e.get("id"), readings[tap]
+        if eid not in pending or eid in skip or e.get("approved_by") not in (None, "owner"):
+            continue
+        evidence = f"{e['path']}: {key}"
+        if r["result"] == "read":
+            problems = [
+                None if r["by_owner"] else "the tap isn't the owner's",
+                _card_problem(e.get("request"), asked.get(e.get("request")), r),
+                None if e.get("option") == r["option"] else "the tapped option isn't the recorded one",
+                None if r["approves"] else "the tapped option doesn't approve",
+            ]
+            problems = [p for p in problems if p]
+            if not problems:
+                confirmed.append(eid)
+                continue
+            what = f"approval {eid} isn't what its tap says: {'; '.join(problems)}"
+            evidence += (f"; recorded option {e.get('option')!r}, tapped {r['option']!r} on card "
+                         f"{r['decision_id']} asking {r['question']!r}")
+        elif r["result"] == "missing":
+            what = f"approval {eid} cites a tap that doesn't exist"
+        else:
+            what = f"approval {eid} cites a tap that couldn't be read"
+        # An unread tap's flag names no factory, like carry_unconfirmed's the next day, so both join one request.
+        unreadable = r["result"] == "unreadable"
+        fl = _flag("approvals", what, evidence, None if unreadable else _approval_factory(ctx, e))
+        fl.update({"_source": key, "_event": eid})
+        if unreadable:
+            unread.append(fl)
+        else:
+            failed.append({**fl, "events": [eid]})
+    unknown = sorted(set(readings) - cited)
+    if unknown:
+        raise UsageError(f"taps in --from: no approval cites {', '.join(unknown)}")
+    return confirmed, failed, unread
 
 
 def _record_files(root: Path):
@@ -1521,16 +1595,16 @@ def requests_per_run(ns) -> int:
 
 
 def _source_key(source):
-    """``message:<id>`` or ``card:<id>`` for a flag about an owner's word, else None."""
+    """``message:<id>``, ``tap:<id>`` or ``card:<id>`` for a flag about an owner's word, else None."""
     try:
         src = ledger.parse_source(source)
     except UsageError:
         return None
-    return f"{src['kind']}:{src['id']}" if src["kind"] in ("card", "message") else None
+    return f"{src['kind']}:{src['id']}" if src["kind"] in ("tap", "card", "message") else None
 
 
 def _groups(flags) -> list:
-    """Flags in request groups, in order: flags of one check about one source (one message or one card)
+    """Flags in request groups, in order: flags of one check about one source (one message, tap or card)
     make one group; any other flag is a group of its own, keyed by its topic as before."""
     groups = {}
     for fl in flags:
@@ -1693,7 +1767,7 @@ def _body(checks, flags, to_confirm, confirmed=(), on_record=(), followed=(), se
 
 def load_own(path, root) -> dict:
     """The steward's own findings for ``steward run --from``: flags, checks, confirmed (approval ids only),
-    confirmed_on_record."""
+    confirmed_on_record, and taps (tap message id -> what the steward read of it)."""
     if not path:
         return {}
     fields, _ = records.load_input(path, None)
@@ -1701,6 +1775,7 @@ def load_own(path, root) -> dict:
     wrong = [e for e, k in ledger.kinds_of(root, out["confirmed"]).items() if k != "approval"]
     if wrong:
         raise UsageError(f"confirmed lists only approval events; not one: {', '.join(wrong)}")
+    out["taps"] = _tap_readings(fields.get("taps") or [])
     for f in fields.get("flags") or []:
         if not isinstance(f, dict) or not f.get("check") or not f.get("what"):
             raise UsageError("each flag in --from needs check and what")
@@ -1720,6 +1795,32 @@ def load_own(path, root) -> dict:
     return out
 
 
+TAP_RESULTS = ("read", "missing", "unreadable")
+
+
+def _tap_readings(value) -> dict:
+    """``taps`` from the findings file, by tap id. Each has ``tap`` and a ``result``; one that was ``read``
+    also has ``by_owner``, ``decision_id``, ``question``, ``option`` and ``approves`` (roles/steward.md, step
+    1). A field left out exits 2, so nothing is confirmed on a reading that doesn't say it was checked."""
+    if not isinstance(value, list) or not all(isinstance(t, dict) for t in value):
+        raise UsageError("taps in --from is a list of readings, each with tap and result")
+    out = {}
+    for t in value:
+        tap = t.get("tap")
+        if not isinstance(tap, str) or not tap.strip() or tap in out:
+            raise UsageError(f"each reading in taps names its own tap, by message id; got {tap!r}")
+        if t.get("result") not in TAP_RESULTS:
+            raise UsageError(f"tap {tap}: result is one of {', '.join(TAP_RESULTS)}")
+        if t["result"] == "read":
+            bad = [k for k in ("by_owner", "approves") if not isinstance(t.get(k), bool)]
+            bad += [k for k in ("decision_id", "question", "option")
+                    if not isinstance(t.get(k), str) or not t[k].strip()]
+            if bad:
+                raise UsageError(f"tap {tap} was read, so it needs {', '.join(bad)}")
+        out[tap] = t
+    return out
+
+
 def _event_ids(fields: dict, key: str) -> list:
     """``confirmed``, ``confirmed_on_record`` or a flag's ``events`` from the findings file: a list of event ids."""
     value = fields.get(key) or []
@@ -1733,15 +1834,15 @@ def _event_ids(fields: dict, key: str) -> list:
 def _check_lists(ctx, confirmed, on_record) -> None:
     """Keep the two lists apart (acceptance check 1 of core-follow-ups-4): a card-sourced event with a
     recorded ``option`` can't be confirmed from its source, since the tap can't be read, so it belongs in
-    ``confirmed_on_record``; and only such an event may be there. Anything else exits 2."""
+    ``confirmed_on_record``; and only such an event may be there. A tap-sourced one goes in neither: the
+    script confirms it from the reading under ``taps``. Anything else exits 2."""
     evs = {e.get("id"): e for e in ledger.events(ctx.root, kind=("approval", "answer"))}
 
     def on_card(e):
-        try:
-            return ledger.parse_source(e.get("source"))["kind"] == "card" and bool(e.get("option"))
-        except UsageError:
-            return False
+        return (_source_key(e.get("source")) or "").startswith("card:") and bool(e.get("option"))
     for eid in confirmed:
+        if eid in evs and (_source_key(evs[eid].get("source")) or "").startswith("tap:"):
+            raise UsageError(f"{eid} cites a tap: list what you read of it under taps, not confirmed")
         if eid in evs and on_card(evs[eid]):
             raise UsageError(f"{eid} rests on a recorded card option: list it under confirmed_on_record, "
                              "not confirmed")
@@ -1780,10 +1881,18 @@ def gather(ctx, since, own, only=None) -> dict:
     confirmed = list(own.get("confirmed") or [])
     on_record = list(own.get("confirmed_on_record") or [])
     _check_lists(ctx, confirmed, on_record)
+    own_flags = list(own.get("flags") or [])
+    named = {ev for fl in own_flags for ev in fl.get("events") or []}
+    tapped, failed, unread = judge_taps(ctx, since, own.get("taps"), named)
+    confirmed += tapped
+    own_flags += failed
     checks, flags, extra = run_checks(ctx, only, since=since, confirmed=confirmed + on_record)
+    if failed or unread:
+        for c in checks:
+            if c["check"] == "approvals" and c["result"] == "pass":
+                c["result"] = "flag"
     checks += own.get("checks") or []
-    own_flags = own.get("flags") or []
-    flags += own_flags
+    flags += own_flags + unread
     fresh = list(extra.get("to_confirm") or [])
     followed, settled, to_confirm = [], [], fresh
     if only is None or "approvals" in only:

@@ -33,6 +33,7 @@ Everything the owner can answer by typing carries its number, which is never reu
 | `approve R-88 4f2c` | approve that request at that hash | an `approval` event |
 | `reject R-88` (optionally with a reason) | no | an `answer` event with `answer: "rejected: <reason>"` |
 | `R-89: <text>` | the answer to a question | an `answer` event with the text |
+| `revoke AR-2` (optionally with a reason) | stop that approval rule now | a `rule` event through `rule revoke` (roles/orchestrator.md, "Approving under a rule") |
 | `done R-90` | the to-do is done | `effect done-by-owner` for an effect, else an `answer` event with `answer: done` |
 | `accept L-412`, `L-414: <new wording>` | doc edits | stage 2: reply that doc edits aren't enabled in this version |
 | `show R-88` | show that request again | nothing. An open request: put its card up again, the same request at the hash it was asked with, as a message if cards fail. A closed one: post the request (`record show ID`, after `number find R-88`) and the event that closed it |
@@ -66,6 +67,16 @@ For a typed reply and a card decision alike:
 6. **Pass it on** by role (actions.md, "Answers"), and run `status rebuild`.
 
 If the owner answers in another agent's thread, that agent cites the message id to you, and you record it the same way, after reading it by id.
+
+## Approvals under a rule
+
+When and how you approve under a rule, sample, suspend and revoke is in roles/orchestrator.md, "Approving under a rule"; this section says only what the owner is told.
+
+- **A plan approved under a rule** is a notice in the next batch, with no R-number, since nothing waits on the owner: "Approved under AR-2: plan posts-week-3 v1 for content, hash 4f2c. Every condition passed."
+- **A sampled approval** is its `fyi` request, sent with the next batch: "R-91 · Approved under AR-2, for your review: plan posts-week-3 v1, hash 4f2c. Nothing waits on you. Reply `reject R-91` with a reason to overturn it." A `reject R-91` is recorded like any rejection (above), and it suspends the rule.
+- **A suspended rule** is told in the next batch: "AR-2 is suspended: <the bad outcome>. Plans it covered come to you on a card until you approve a change that lifts it."
+- **A revoked rule** is echoed at once, as step 5 above says: "Recorded: AR-2 revoked, from your message. Plans it covered come to you on a card."
+- **A rule's text**, for adding or changing a rule or lifting a suspension, goes on the change's card with the exact text, like any loosening change.
 
 ## Withdrawing
 

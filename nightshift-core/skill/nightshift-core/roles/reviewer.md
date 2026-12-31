@@ -21,6 +21,7 @@ asks_when:
 reports:
   - "pass or fail with findings, to its lead"
   - "effect check events, when it is the registry's checker"
+  - "a review ledger event for each plan it reviews"
 ---
 
 ## Instructions
@@ -50,6 +51,15 @@ Read these with [actions.md](../actions.md). How a factory type adds to this rol
 - Report to your lead: `pass` or `fail`, the identifier you reviewed, the round number, and the findings.
 - A pass covers that identifier only. Anything that changes after it needs a new round.
 - This is round N of at most the envelope's `review_rounds` (at most 2, P8). Say so when a fail is the last round, so the lead takes it to the owner.
+
+### Recording a plan review
+
+When your brief asks you to review a plan (its frozen `v<N>/` folder) rather than a task's work, record your verdict yourself as a `review` ledger event. It is the evidence for an approval rule's reviewer condition (docs/formats.md, "Approval rules"), and a lead's note never stands in for it.
+
+- **When.** After every plan review you report, pass or fail, before you report it. A fresh reviewer, started to check a plan another reviewer already passed, writes its own the same way: its event is the evidence that the plan had a fresh reviewer on a different model.
+- **How.** Check that `hash --tree factories/<factory>/plans/<slug>/v<N>` equals the hash in your brief (else the review is void, as in "Before reviewing"), then `ledger append review --factory F --hash H --set plan=<slug>/v<N> --set result=pass|fail`. Only a reviewer of that factory in `status/agents.json` can write it.
+- **Later findings.** For each reviewer only its latest event counts, so a fail you write after a pass overrides it. If you find a problem after passing a plan, write a fail for the same hash and report it.
+- Never write one for a plan you didn't review, for another factory or hash, or for a plan you helped write (P9).
 
 ### Checking an effect
 

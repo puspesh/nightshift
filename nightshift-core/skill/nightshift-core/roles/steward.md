@@ -77,7 +77,10 @@ If `ns.py` can't run, write the report by hand from `templates/records/steward-r
 - **`tool-grants`**: a run record entry using a tool its role isn't granted in the factory's `agents`: an `other_model_calls` entry (by ask-model's own grant rule), a `tool:<name>` in a timeline note, or an intent among its ledger events whose effect acts through a role or connector none of the writer's granted tools has. It compares with the rules in force now and says so when a change was applied after the run started.
 - **`plans-store`**: a task of a plan the lead's status shows `running` or `done` (read from its frozen `work-plan.md`) that the task store lacks, and a task in the store whose plan no status, frozen plan or run record names.
 - **`cleanups`**: branches and draft PRs on a factory's code repos older than 14 days that no open task names, never the default or base branches, listed in one request. It only lists them: the owner deletes each by hand, and no agent deletes them.
-- **`rules`**: approvals under a standing approval rule: one under a rule that wasn't in force or had expired at the time, a bad outcome on a plan approved under a rule still active, and a sampled approval with no request raised. It only reports: suspending is the orchestrator's (`rule suspend`).
+- **`rules`**: approvals under a standing approval rule, read from the ledger. What the orchestrator should have done is in roles/orchestrator.md, "Approving under a rule"; this check finds where it didn't. Each finding is a flag that names the approval event and its evidence, and it only reports: the steward never suspends, revokes, approves or raises the request itself.
+  - **An approval under a rule that wasn't in force or had expired at the approval's time** (by the rule's own ledger events, not its file's status now). The flag asks the orchestrator to put that plan to the owner, who decides whether its work stands.
+  - **A bad outcome on a plan approved under a rule that is still active**: one of the four outcomes orchestrator.md names. The flag asks the orchestrator to run `rule suspend` with that outcome as the source.
+  - **A sampled approval with no request raised for it** (no request whose `evidence` names the approval's event id). The flag asks the orchestrator to raise it.
 
 ### Each run also
 

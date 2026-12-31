@@ -17,7 +17,10 @@ The core checks (docs/cli.md, "steward and index"):
 - ``approvals``: each approval event since the last run is re-checked from
   its cited source. A ``pr:<n>@<commit>`` source is read through the code
   host; a card or message source can only be read by the steward itself,
-  so it is listed under ``to_confirm`` (roles/steward.md says how).
+  so it is listed under ``to_confirm`` (roles/steward.md says how). An
+  approval that fails there is a flag naming its ``events``; those leave
+  ``to_confirm`` and are ``followed`` through the flag's request until the
+  owner's answer settles them (``follow`` below, plan core-follow-ups-4 D2).
 - ``records``: every record file against its template (``record check``).
 - ``checkpoints``: checkpoints at or over 4 KB.
 - ``schedules``: ``status/schedules.json`` against applied changes and the
@@ -1434,7 +1437,52 @@ def raise_requests(ctx, flags) -> int:
     return new
 
 
-def _body(checks, flags, to_confirm, confirmed=(), on_record=()) -> str:
+def follow(ctx, prev, named) -> tuple[list, list, list, list]:
+    """(followed, settled, back, flags) for last run's ``followed`` entries, by their requests' ledger events.
+
+    ``prev`` is last run's ``followed``; ``named`` the event ids a flag names this run, which the caller
+    follows through that flag's request instead. For each other entry, the request's closing event decides:
+    the owner's ``answer`` settles it (listed once, with the answer's id, then dropped); ``withdrawn`` with
+    reason ``joins <id>`` moves it to the joined request, which decides in turn; ``expired`` or any other
+    withdrawal puts it back in ``to_confirm`` with a flag; no closing event carries it. Silence never
+    settles one (decision D2).
+    """
+    closing = {}
+    for e in ledger.events(ctx.root, kind=CLOSED):
+        if e.get("request"):
+            closing[e["request"]] = e
+    sources = None
+    followed, settled, back, flags = [], [], [], []
+    for entry in prev:
+        if not isinstance(entry, dict) or not entry.get("event") or entry["event"] in named:
+            continue
+        eid, req, seen = entry["event"], entry.get("request"), set()
+        e = closing.get(req)
+        while e is not None and e["kind"] == "withdrawn" and str(e.get("reason") or "").startswith("joins ") \
+                and req not in seen:
+            seen.add(req)
+            req = str(e["reason"])[len("joins "):].strip()
+            e = closing.get(req)
+        if e is None or (e["kind"] == "withdrawn" and req in seen):
+            followed.append({"event": eid, "request": req})
+        elif e["kind"] == "answer":
+            settled.append({"event": eid, "request": req, "answer": e["id"]})
+        else:
+            if sources is None:
+                sources = {x.get("id"): x for x in ledger.events(ctx.root, kind=("approval", "answer"))}
+            src = sources.get(eid) or {}
+            # The same entry check_approvals makes, so it is confirmed and carried like any other.
+            item = {"event": eid, "source": src.get("source") or "unknown", "path": src.get("path") or "unknown"}
+            if src.get("option"):
+                item["option"] = src["option"]
+            back.append(item)
+            flags.append(_flag("approvals", f"approval {eid} was never settled",
+                               f"request {req} {e['kind']}" + (f" ({e['reason']})" if e.get("reason") else ""),
+                               src.get("factory")))
+    return followed, settled, back, flags
+
+
+def _body(checks, flags, to_confirm, confirmed=(), on_record=(), followed=(), settled=()) -> str:
     lines = ["## Checks", ""]
     lines += [f"- {c['check']}: {c['result']}" + (f" ({c['detail']})" if c.get("detail") else "") for c in checks]
     lines += ["", "## Flags", ""]
@@ -1449,6 +1497,13 @@ def _body(checks, flags, to_confirm, confirmed=(), on_record=()) -> str:
         lines += ["", "## Approval sources confirmed on record", "",
                   "The card lists the recorded option; the tap itself is the orchestrator's word.", ""]
         lines += [f"- {c}" for c in on_record]
+    if followed:
+        lines += ["", "## Approvals followed through a request", "",
+                  "Flagged; settled only by the owner's answer to the request.", ""]
+        lines += [f"- {f['event']}: request {f['request']}" for f in followed]
+    if settled:
+        lines += ["", "## Approvals settled", ""]
+        lines += [f"- {x['event']}: request {x['request']}, answer {x['answer']}" for x in settled]
     return "\n".join(lines) + "\n"
 
 
@@ -1466,7 +1521,13 @@ def load_own(path, root) -> dict:
         if not isinstance(f, dict) or not f.get("check") or not f.get("what"):
             raise UsageError("each flag in --from needs check and what")
         records.check_name(f["check"], "check")
-        out["flags"].append(_flag(f["check"], str(f["what"]), f.get("evidence"), f.get("factory")))
+        fl = _flag(f["check"], str(f["what"]), f.get("evidence"), f.get("factory"))
+        if f.get("events") is not None:
+            fl["events"] = _event_ids(f, "events")
+            wrong = [e for e, k in ledger.kinds_of(root, fl["events"]).items() if k not in ("approval", "answer")]
+            if wrong:
+                raise UsageError(f"a flag's events are approval or answer events; not one: {', '.join(wrong)}")
+        out["flags"].append(fl)
     for c in fields.get("checks") or []:
         if not isinstance(c, dict) or not c.get("check") or c.get("result") not in ("pass", "flag", "skipped", "error"):
             raise UsageError("each check in --from needs check and a result of pass, flag, skipped or error")
@@ -1476,7 +1537,7 @@ def load_own(path, root) -> dict:
 
 
 def _event_ids(fields: dict, key: str) -> list:
-    """``confirmed`` or ``confirmed_on_record`` from the findings file: a list of event ids."""
+    """``confirmed``, ``confirmed_on_record`` or a flag's ``events`` from the findings file: a list of event ids."""
     value = fields.get(key) or []
     if not isinstance(value, list):
         raise UsageError(f"{key} in --from is a list of event ids")
@@ -1536,9 +1597,21 @@ def run(ctx, since=None, own=None) -> dict:
     _check_lists(ctx, confirmed, on_record)
     checks, flags, extra = run_checks(ctx, since=since, confirmed=confirmed + on_record)
     checks += own.get("checks") or []
-    flags += own.get("flags") or []
-    to_confirm = carry_unconfirmed(ctx, extra.get("to_confirm") or [], confirmed + on_record, flags)
+    own_flags = own.get("flags") or []
+    flags += own_flags
+    # Events a flag names leave to_confirm and are followed through the flag's request (D2).
+    named = [ev for fl in own_flags for ev in fl.get("events") or []]
+    prev = (records.read_json(Path(ctx.root) / "steward" / "latest.json", None) or {}).get("followed") or []
+    followed, settled, back, unsettled = follow(ctx, prev, set(named))
+    flags += unsettled
+    skip = set(named) | {f["event"] for f in followed}
+    fresh = [t for t in extra.get("to_confirm") or [] if t.get("event") not in skip] + back
+    to_confirm = carry_unconfirmed(ctx, fresh, confirmed + on_record + sorted(skip), flags)
     raise_requests(ctx, flags)
+    for fl in own_flags:
+        for ev in fl.get("events") or []:
+            if ev not in {f["event"] for f in followed}:
+                followed.append({"event": ev, "request": fl["request"]})
     from . import audit
     audit_out = audit.build(ctx)
     counts, proposed = auto_proposals(ctx)
@@ -1553,16 +1626,20 @@ def run(ctx, since=None, own=None) -> dict:
         "to_confirm": to_confirm,
         "confirmed": confirmed,
         "confirmed_on_record": on_record,
+        "followed": followed,
+        "settled": settled,
         "proposals": filed,
         "counts_per_action": counts,
         "auto_proposals": proposed,
     }
-    out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm, confirmed, on_record))
+    out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm, confirmed, on_record,
+                                                                   followed, settled))
     from . import index, lessons
     idx = index.build(ctx)
     # Doc edits are drafted in the daily run, before the daily report (learning T3).
     drafts = lessons.draft(ctx)
-    return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "index": idx["path"],
+    return {"report": out["path"], "flags": fields["flags"], "to_confirm": to_confirm, "followed": followed,
+            "settled": settled, "index": idx["path"],
             "audit": audit_out, "proposals": filed, "auto_proposals": proposed, "lessons": drafts}
 
 

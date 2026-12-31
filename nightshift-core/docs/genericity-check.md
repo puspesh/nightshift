@@ -8,9 +8,11 @@ Does the finished core work for a factory that isn't about code? This file answe
 
 | Part | How |
 |---|---|
-| `types/_sketches/content.yaml` | A factory with no repo and no code host: its places are connectors, its plans live in project files, the owner publishes by hand. It brings two effect types of its own. |
+| `types/content/` (was the sketch `types/_sketches/content.yaml`) | A factory with no repo and no code host: its places are connectors, its plans live in project files, the owner publishes by hand. It brings two effect types of its own. |
 | `types/_sketches/website.yaml` | A factory on its own repo with a host and an uptime service: one auto action (rollback), alert and deploy triggers, three effect types of its own. |
-| `tests/sketches/` | Lays both sketches out as one made-up project with the real development type (three factories) and runs the core on it. 11 tests pass; 5 are marked as expected failures, each showing a gap below. |
+| `tests/sketches/` | Lays the content type (with a made-up factory file) and the website sketch out as one made-up project with the real development type (three factories) and runs the core on it. 11 tests pass; 5 are marked as expected failures, each showing a gap below. |
+
+The content sketch was replaced by the real type `types/content/` (content-type T3); the checks below that name it now run against that type plus a made-up factory file.
 
 Each sketch holds a type, the type's own registry, its principle ids and one project's factory.yaml in one file. They are not types to install: role files and principle texts are left out. All names in them are made up.
 
@@ -54,9 +56,9 @@ Outside `adapters/` and `types/development/`, searched in the skill's text, the 
 
 **Kept, because it is written by role or is optional:**
 
-- nightshift.yaml `repos`, `repo_settings` and `commit_author`: optional, used only when a factory has a code host. The content sketch's project needs none of them.
+- nightshift.yaml `repos`, `repo_settings` and `commit_author`: optional, used only when a factory has a code host. The content factory's project needs none of them.
 - The steward's `commits` check and the `pr` branch of its `approvals` check: they run only for a factory that declares the `code_host` role, through adapter operations, and are skipped with a note otherwise (tested).
-- `plan_home.approved_by: merge` and `for: merge`: one of two ways to approve a plan, chosen by the type. The other, a card on a plan in project files, is what the content sketch uses.
+- `plan_home.approved_by: merge` and `for: merge`: one of two ways to approve a plan, chosen by the type. The other, a card on a plan in project files, is what the content type uses.
 - `docs/adapters.md` and `docs/cli.md` name the one code host adapter the core ships, as a pointer to its folder.
 - `nslib/secrets.py` holds token patterns of named providers. A secret scan has to.
 - `nslib/apply.py` reads a type's source repo and commit from the master repo's own checkout. That is about where nightshift's types come from, not about a factory's work, and `type_source` covers a folder that isn't a checkout.
@@ -69,6 +71,6 @@ Outside `adapters/` and `types/development/`, searched in the skill's text, the 
 
 ## Observations for type authors
 
-- A type can't name another factory in `intake.from`, because factory names belong to the project. The factory.yaml adds `factory:<name>` sources. Both sketches do this.
+- A type can't name another factory in `intake.from`, because factory names belong to the project. The factory.yaml adds `factory:<name>` sources. The content factory file and the website sketch both do this.
 - Two factories that take the same intake kind from the same source must mark one primary. Types should use their own intake kinds (`post-request`, `site-change`), so a project with several factories validates without overrides.
 - Strings in config must stay on one line: the core's YAML subset has no folded strings.

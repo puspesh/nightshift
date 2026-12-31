@@ -68,7 +68,8 @@ from types import SimpleNamespace
 from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hashing, ledger, records
 
 CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements",
-          "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store", "cleanups", "rules")
+          "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store", "cleanups", "rules",
+          "incidents")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
 CLOSED = ("answer", "withdrawn", "expired")
@@ -110,6 +111,17 @@ def adapter(ctx, role: str, factory: str | None):
         return module.cli(list(argv), actx)
 
     return man, call
+
+
+def relay_keys(ctx) -> list | None:
+    """The relay's open keys and those closed in the last 7 days (``relay keys``), or None when
+    nightshift.yaml has no relay block (every project until the relay's platform plan)."""
+    from . import relay
+    try:
+        relay.block(ctx.root)
+    except NotFound:
+        return None
+    return relay.keys(ctx)["keys"]
 
 
 # --------------------------------------------------------------------------
@@ -1261,6 +1273,93 @@ def check_rules(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
+def check_incidents(ctx, ns, since):
+    """Open relay keys against each factory's incidents/ and intake/ (plan incidents, S14).
+
+    With a relay block: a key open past GUARD that no lead took, and an incident still open after its key
+    closed (or left the relay's 7 days). Always: an event intake item (not a deploy) past GUARD with no
+    incident, and an incident with no intake item. With no relay block only the second pair runs, and the
+    missing relay is no flag."""
+    from . import flow
+    root = Path(ctx.root)
+    factories = _factories(ctx, ns)
+    flags = []
+    try:
+        keys = relay_keys(ctx)
+    except NsError as exc:
+        keys = None
+        flags.append(_flag("incidents", "couldn't read the relay's keys, so only incidents/ and intake/ were "
+                           "compared", f"{getattr(exc, 'name', type(exc).__name__)}: {exc}"))
+    per = {}
+    for f in factories:
+        fdir = root / "factories" / f
+        intake = [i for i in flow._md_records(fdir / "intake") if i.get("kind") == "event" and i.get("incident_key")]
+        opened = {str(i.get("id")): i for i in flow._md_records(fdir / "incidents")}
+        taken = {}
+        for st in flow._statuses(root, f):
+            for entry in st.get("taken") or []:
+                if isinstance(entry, dict) and entry.get("intake"):
+                    taken.setdefault(entry["intake"], entry.get("decision"))
+        per[f] = (intake, opened, taken)
+
+    untaken = set()
+    if keys is not None:
+        by_id = {k.get("id"): k for k in keys if isinstance(k, dict)}
+        for k in keys:
+            if not isinstance(k, dict) or k.get("closed_at") or k.get("factory") not in per:
+                continue
+            f, kid = k["factory"], k.get("id")
+            intake, opened, taken = per[f]
+            items = [i for i in intake if i.get("incident_key") == kid]
+            deploy = any((i.get("fields") or {}).get("kind") == "deploy" for i in items)
+            done = {taken.get(i.get("id")) for i in items}
+            if "taken" in done or (deploy and "rejected" in done) or kid in opened:
+                continue
+            at = flow._t(k.get("opened_at"))
+            if at and ctx.now - at < GUARD:
+                continue
+            untaken.add((f, kid))
+            where = (f"factories/{f}/intake/{items[0].get('id')}.md: no taken entry in the lead's status" if items
+                     else "no intake item for it")
+            flags.append(_flag("incidents", f"relay key {kid} has been open since {k.get('opened_at')} and no "
+                               f"lead took it", where, f))
+        for f, (intake, opened, taken) in per.items():
+            for kid, i in opened.items():
+                if i.get("state") != "open":
+                    continue
+                k = by_id.get(kid)
+                if k is None or k.get("closed_at"):
+                    why = (f"closed {k.get('closed_at')} ({k.get('closed_by')})" if k is not None
+                           else "is no longer in the relay's keys")
+                    flags.append(_flag("incidents", f"incident {kid} is still open, but its relay key {why}",
+                                       f"factories/{f}/incidents/{records.incident_file_name(kid)}.md", f))
+    n_intake = n_inc = 0
+    for f, (intake, opened, taken) in per.items():
+        n_inc += len(opened)
+        ids_ = {str(i.get("id")) for i in intake}
+        for i in intake:
+            n_intake += 1
+            kid = i.get("incident_key")
+            if (i.get("fields") or {}).get("kind") == "deploy" or kid in opened or (f, kid) in untaken:
+                continue
+            if taken.get(i.get("id")) == "rejected":
+                continue
+            at = flow._t(i.get("triaged_at") or i.get("received_at"))
+            if at and ctx.now - at < GUARD:
+                continue
+            flags.append(_flag("incidents", f"event intake {i.get('id')} (key {kid}) has no incident",
+                               f"factories/{f}/intake/{i.get('id')}.md; no factories/{f}/incidents/"
+                               f"{records.incident_file_name(str(kid))}.md", f))
+        for kid, o in opened.items():
+            if str(o.get("intake")) not in ids_:
+                flags.append(_flag("incidents", f"incident {kid} names intake {o.get('intake')}, which isn't an "
+                                   f"event intake item of {f}",
+                                   f"factories/{f}/incidents/{records.incident_file_name(kid)}.md", f))
+    detail = f"{n_inc} incident(s), {n_intake} event intake item(s) compared"
+    detail += f", {len(keys)} relay key(s) read" if keys is not None else "; no relay block, so no keys read"
+    return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
+
+
 RUNNERS = {
     "commits": check_commits,
     "approvals": check_approvals,
@@ -1276,6 +1375,7 @@ RUNNERS = {
     "plans-store": check_plans_store,
     "cleanups": check_cleanups,
     "rules": check_rules,
+    "incidents": check_incidents,
 }
 
 

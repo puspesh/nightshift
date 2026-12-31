@@ -71,6 +71,19 @@ Versions of the nightshift-core skill. A major version changes only with a forma
   - a rule changed by hand, which is redrafted;
   - the end of the factory withdrawing its pending edits.
 
+### Outages: triage, incidents and the alert path (plan incidents v1)
+
+- The relay calls the alert task once for each new outage, each still-down repeat and the weekly test alert. Each call carries only fixed fields: ids, kinds, times and whether it is a test. The relay counts its own calls against `triage.at_once` and the task's limit. Over a limit, it records the call as refused and keeps the outage open, and the next repeat tries again. Overlapping outages take turns, so a second one is never stuck behind the first.
+- The alert session turns those fields into one line, such as `triage: example-site urgent example-site:inc-4471 down since 2026-12-31T03:11:00Z`, and sends it to the orchestrator by message, or posts it in the project chat if that is all it has. Its own prompt carries the steps and the line format, so it needs no project files. `ns.py triage line` writes the line, and `triage take` reads it back and refuses anything else. `triage take` files one intake event per outage and says whom to wake: the area's standing lead for an urgent line, the queue for the rest, and nobody for a paused factory.
+- The orchestrator reminds itself after 2 minutes, with the first still-down repeat as the fallback. It replaces a lead that hasn't taken the outage, and tells the owner if the new lead doesn't take it either.
+- The lead keeps one incident file per outage, `factories/<name>/incidents/<key>.md`, with `ns.py incident open`, `add` and `close`. Opening it records the intake item as taken. While it is open, the lead adds still-down repeats and logs, by reference only. Closing names the outcome: recovered, rolled back or fixed by a PR.
+- The steward's `incidents` check flags an outage no lead took and an incident left open after its outage ended. With no relay set up, it only compares incidents with intake items. `status rebuild` shows the alert lines taken today, those not yet taken, and the last test alert's result in `status/tools.json`.
+- An end-to-end test from the release zip covers:
+  - the local relay seeing a site go down, with an alert session that has only its prompt;
+  - the hand-over to the standing lead, with a still-down repeat reaching the same lead and incident;
+  - a second outage getting its own alert, and both incidents closed on recovered;
+  - the weekly test alert posted in the chat and logged as a test.
+
 ## 0.2.0
 
 Stage 2 items finished since 0.1.0, packaged from one commit of the nightshift-core branch. Parts of later plans already merged are listed too; commands they don't build yet still exit 9.

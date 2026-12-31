@@ -82,6 +82,7 @@ If `ns.py` can't run, write the report by hand from `templates/records/steward-r
   - **An approval under a rule that wasn't in force or had expired at the approval's time** (by the rule's own ledger events, not its file's status now). The flag asks the orchestrator to put that plan to the owner, who decides whether its work stands.
   - **A bad outcome on a plan approved under a rule that is still active**: one of the four outcomes orchestrator.md names. The flag asks the orchestrator to run `rule suspend` with that outcome as the source.
   - **A sampled approval with no request raised for it** (no request whose `evidence` names the approval's event id). The flag asks the orchestrator to raise it.
+- **`incidents`**: the relay's open keys (`relay keys`) against each factory's `incidents/` and `intake/`. It flags a key open over 30 minutes that no lead took, and an incident still open after its key closed. It also flags an event intake item (not a deploy) with no incident, and an incident whose intake item isn't there. With no `relay` block in nightshift.yaml it compares only `incidents/` with `intake/`, and the missing relay is no flag. A relay it can't read is a flag, and the comparison still runs. Each flag goes to the factory's lead; the steward never opens or closes an incident.
 
 ### Each run also
 

@@ -4,7 +4,7 @@ A rule lets the orchestrator approve a class of similar plans approved on a card
 time. ``rule check`` evaluates, for one plan request, every condition in the rule's ``when``, its
 reviewer condition and every fixed exclusion (checked even when ``when`` leaves it out), each against
 the frozen plan (``v<N>/``) and the request, never by a factory name. ``rule suspend`` records a bad
-outcome: the rule's status becomes ``suspended`` and a ``rule`` ledger event cites the evidence.
+outcome: a ``rule`` ledger event cites the evidence, then the rule's status becomes ``suspended``.
 
 A rule's standing comes from the ledger, never from its file alone: the newest ``rule`` event for its
 id must be ``added`` or ``changed``, cite a change that was applied (status ``active``) and carries
@@ -544,6 +544,40 @@ def check(ctx, rule_id: str, request_id: str) -> dict:
 # --------------------------------------------------------------------------
 # rule suspend
 
+def _stop(ctx, rule_id: str, rule: dict, body: str, path: Path, status: str, last: dict | None,
+          source: dict, reason: str) -> dict:
+    """Put a rule out of force: the ``rule`` event first, since a rule's standing comes from the ledger, then
+    the file's ``status``, which mirrors it. Each half that is already done is left as it is, so a retry
+    finishes a stop that broke off between the two."""
+    from . import ledger
+    logged = last is not None and last.get("action") == status
+    if rule.get("status") == status:
+        text = path.read_text(encoding="utf-8")  # the file is done: only its event is missing
+    else:
+        when = last["written_at"] if logged else records.now_iso(ctx)  # the event's hash is of this exact text
+        text = records.join_front_matter(dict(rule, status=status, written_at=when), body)
+    if logged:
+        eid = last["id"]
+        if hashing.digest(text) != last.get("hash"):
+            raise Refused(f"{rule_id} is already {status} by ledger event {eid}, but rules/{rule_id}.md was edited "
+                          f"since, so its status can't be set from that event; the rule stays out of force")
+    else:
+        eid, _ = ledger.append(ctx, "rule", factory=None, source=source, hash=hashing.digest(text),
+                               fields={"rule": rule_id, "action": status, "reason": reason,
+                                       "short": f"{rule_id} {status}"})
+    if rule.get("status") != status:
+        tmp = path.with_name(f".{path.name}.{_secrets.token_hex(4)}.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    return {"rule": rule_id, "status": status, "event": eid}
+
+
+def _last_event(root, rule_id: str) -> dict | None:
+    from . import ledger
+    evs = [e for e in ledger.events(root, kind="rule") if e.get("rule") == rule_id]
+    return evs[-1] if evs else None
+
+
 def suspend(ctx, rule_id: str, reason: str, source: str) -> dict:
     from . import ledger
     _need_orchestrator(ctx, "rule suspend")
@@ -551,20 +585,16 @@ def suspend(ctx, rule_id: str, reason: str, source: str) -> dict:
         raise UsageError("rule suspend needs --reason")
     src = ledger.parse_source(source)  # a bad source stops it before anything is written
     rule, body, path = read_rule(ctx.root, rule_id)
-    _, why = standing(ctx.root, rule_id)
-    if why:
-        raise Refused(f"{why}; only a rule in force is suspended")
-    if rule.get("status") != "active":
-        raise Refused(f"{rule_id} is {rule.get('status') or 'without a status'}, not active; only an active rule is suspended")
-    fields = dict(rule, status="suspended", written_at=records.now_iso(ctx))
-    text = records.join_front_matter(fields, body)
-    tmp = path.with_name(f".{path.name}.{_secrets.token_hex(4)}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-    eid, _ = ledger.append(ctx, "rule", factory=None, source=src, hash=hashing.digest(text),
-                           fields={"rule": rule_id, "action": "suspended", "reason": str(reason).strip(),
-                                   "short": f"{rule_id} suspended"})
-    return {"rule": rule_id, "status": "suspended", "event": eid}
+    last = _last_event(ctx.root, rule_id)
+    logged = last is not None and last.get("action") == "suspended"
+    if not (logged and rule.get("status") == "active"):  # else the event is written and only the file is left
+        _, why = standing(ctx.root, rule_id)
+        if why:
+            raise Refused(f"{why}; only a rule in force is suspended")
+        if rule.get("status") not in ("active", "suspended"):  # suspended here: only its event is missing
+            raise Refused(f"{rule_id} is {rule.get('status') or 'without a status'}, not active; "
+                          f"only an active rule is suspended")
+    return _stop(ctx, rule_id, rule, body, path, "suspended", last, src, str(reason).strip())
 
 
 # --------------------------------------------------------------------------
@@ -574,8 +604,8 @@ REVOKE_SOURCES = ("card", "message")
 
 
 def revoke(ctx, rule_id: str, reason: str, source: str) -> dict:
-    """The owner's own word to revoke applies at once, as a tightening: ``status: revoked`` and a ``rule``
-    event citing the owner's card or message. A revoked rule comes back only through a new change."""
+    """The owner's own word to revoke applies at once, as a tightening: a ``rule`` event citing the owner's
+    card or message, then ``status: revoked``. A revoked rule comes back only through a new change."""
     from . import ledger
     _need_orchestrator(ctx, "rule revoke")
     if not reason or not str(reason).strip():
@@ -584,18 +614,10 @@ def revoke(ctx, rule_id: str, reason: str, source: str) -> dict:
     if src["kind"] not in REVOKE_SOURCES:
         raise Refused(f"a revoke is the owner's own word: cite their card or message, not {src['kind']}:")
     rule, body, path = read_rule(ctx.root, rule_id)
-    evs = [e for e in ledger.events(ctx.root, kind="rule") if e.get("rule") == rule_id]
-    if rule.get("status") == "revoked" or (evs and evs[-1].get("action") == "revoked"):
+    last = _last_event(ctx.root, rule_id)
+    if rule.get("status") == "revoked" and last is not None and last.get("action") == "revoked":
         raise Refused(f"{rule_id} is already revoked; it comes back only through a new change the owner approves")
-    fields = dict(rule, status="revoked", written_at=records.now_iso(ctx))
-    text = records.join_front_matter(fields, body)
-    tmp = path.with_name(f".{path.name}.{_secrets.token_hex(4)}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, path)
-    eid, _ = ledger.append(ctx, "rule", factory=None, source=src, hash=hashing.digest(text),
-                           fields={"rule": rule_id, "action": "revoked", "reason": str(reason).strip(),
-                                   "short": f"{rule_id} revoked"})
-    return {"rule": rule_id, "status": "revoked", "event": eid}
+    return _stop(ctx, rule_id, rule, body, path, "revoked", last, src, str(reason).strip())
 
 
 # --------------------------------------------------------------------------

@@ -31,7 +31,7 @@ from nslib import NotEnabled, NotFound, NsError, UsageError  # noqa: E402
 # command, or "command subcommand" -> "module:function" (function defaults to cli)
 TABLE = {
     "id": "builtin:id_cli",
-    "hash": "builtin:hash_cli",
+    "hash": "nslib.hashing",
     "record": "nslib.records",
     "ledger": "nslib.ledger",
     "number": "nslib.numbers",
@@ -68,6 +68,7 @@ TABLE = {
     "ask-model": "nslib.other_model",
     "relay": "nslib.relay",
     "triage": "nslib.triage",
+    "incident": "nslib.incidents",
     "flow": "nslib.status:flow_cli",
     "releases": "nslib.releases",
     "report daily": "nslib.report",
@@ -84,7 +85,7 @@ GLOBALS = {"--root": "root", "--role": "role", "--run": "run", "--now": "now"}
 
 
 # --------------------------------------------------------------------------
-# id and hash (T1's modules, glue here)
+# id (T1's module, glue here)
 # --------------------------------------------------------------------------
 
 def id_cli(argv, ctx):
@@ -92,28 +93,6 @@ def id_cli(argv, ctx):
     if len(argv) != 2 or argv[0] != "new":
         raise UsageError("usage: id new <role>")
     return {"id": ids.new_id(argv[1], now=ctx.now)}
-
-
-def hash_cli(argv, ctx):
-    from nslib import hashing
-    if argv[:1] == ["--tree"]:
-        if len(argv) != 2:
-            raise UsageError("usage: hash --tree <dir>")
-        d = Path(argv[1])
-        if not d.is_dir():
-            raise NotFound(f"no such folder: {argv[1]}")
-        h = hashing.digest_tree(d)
-    else:
-        if len(argv) != 1:
-            raise UsageError("usage: hash <path>|-")
-        if argv[0] == "-":
-            h = hashing.digest(sys.stdin.buffer.read())
-        else:
-            p = Path(argv[0])
-            if not p.is_file():
-                raise NotFound(f"no such file: {argv[0]}")
-            h = hashing.digest_file(p)
-    return {"hash": h, "short": hashing.short(h)}
 
 
 # --------------------------------------------------------------------------

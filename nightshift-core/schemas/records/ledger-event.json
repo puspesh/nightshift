@@ -664,6 +664,16 @@
       "type": "boolean",
       "description": "For an approval under a rule: true on every Nth approval under it, in ledger order (the rule's `sample`), which is shown to the owner afterwards."
     },
+    "doc": {
+      "type": "string",
+      "minLength": 1,
+      "description": "For doc-edit events: the doc the edit changes, as the edit names it. lessons apply refuses an edit that names another."
+    },
+    "place": {
+      "type": "string",
+      "minLength": 1,
+      "description": "For doc-edit events: the place in the doc the edit changes, as the edit names it."
+    },
     "old_hash": {
       "$ref": "common.json#/$defs/hash",
       "description": "For doc-edit events: the hash of the edit's old text (of the empty text for add)."

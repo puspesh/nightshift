@@ -33,6 +33,10 @@ def load():
 @pytest.fixture
 def cal(ns_root):
     mod = load()
+    (ns_root / "status").mkdir()
+    (ns_root / "status" / "agents.json").write_text(json.dumps({"agents": [
+        {"role": "content-lead", "kind": "lead", "factory": "content", "state": "running"},
+        {"role": "site-lead", "kind": "lead", "factory": "website", "state": "running"}]}))
 
     def at(now=NOW, role="content-lead"):
         return mod.Calendar(records.make_ctx(ns_root, role=role, now=records.parse_time(now)))

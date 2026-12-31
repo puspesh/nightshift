@@ -775,6 +775,7 @@ KINDS = {
     "checkpoint": ("checkpoint", None, False),
     "steward-report": ("steward-report", None, True),
     "incident": ("incident", True, False),  # written only through ns.py incident (nslib/incidents.py)
+    "calendar-entry": ("calendar-entry", True, True),  # only through ns.py calendar (the files calendar adapter)
 }
 
 
@@ -803,6 +804,8 @@ def _writer_ok(kind, ctx, factory) -> str | None:
         return "only the orchestrator (or the steward, for proposals) files intake items"
     if kind in ("run-record", "task", "incident") and not _lead_of(root, role, factory):
         return f"only the lead of factory {factory!r} (in status/agents.json) writes this"
+    if kind == "calendar-entry" and not _lead_of(root, role, factory):  # ns.py calendar checks its area too
+        return f"only a lead of factory {factory!r} (in status/agents.json) writes its calendars"
     if kind == "steward-report" and rk != "steward":
         return "only the steward writes steward reports"
     if kind == "checkpoint" and rk not in LONG_RUNNING:
@@ -826,6 +829,10 @@ def record_path(kind, fields, ctx, factory) -> Path:
         return root / "factories" / factory / "tasks" / f"{task_file_name(rid)}.md"
     if kind == "incident":
         return root / "factories" / factory / "incidents" / f"{incident_file_name(rid)}.md"
+    if kind == "calendar-entry":
+        from . import calendar
+        return (root / "factories" / factory / "calendars" / calendar.folder(fields["calendar"])
+                / str(fields["start"])[:7] / f"{rid}.md")
     if kind == "checkpoint":
         return root / "agents" / ctx.role / "state.md"
     if kind == "steward-report":
@@ -950,6 +957,7 @@ _PATTERNS = [
     (re.compile(r"^factories/[^/]+/runs/\d{4}-\d{2}/(?P<id>[^/]+)\.md$"), "run-record"),
     (re.compile(r"^factories/[^/]+/tasks/(?P<id>[^/]+)\.md$"), "task"),
     (re.compile(r"^factories/[^/]+/incidents/(?P<id>[^/]+)\.md$"), "incident"),
+    (re.compile(r"^factories/[^/]+/calendars/[^/]+/\d{4}-\d{2}/(?P<id>[^/]+)\.md$"), "calendar-entry"),
     (re.compile(r"^agents/(?P<role>[^/]+)/state\.md$"), "checkpoint"),
     (re.compile(r"^steward/\d{4}-\d{2}-\d{2}(-[2-9]|-[1-9]\d+)?\.md$"), "steward-report"),
     (re.compile(r"^ledger/\d{4}-\d{2}/(?P<id>[^/]+)\.md$"), "ledger-event"),
@@ -1114,6 +1122,9 @@ def cli(argv, ctx) -> dict:
         need_role(ctx)
         if a.kind == "incident":
             raise Refused("an incident is written with ns.py incident open, add and close, never record write")
+        if a.kind == "calendar-entry":
+            raise Refused("a calendar entry is written with ns.py calendar, which checks its scope and its one "
+                          "writer, never record write")
         fields, body = load_input(a.from_path, a.set)
         return write_record(ctx, a.kind, fields, body, factory=a.factory, lead_number=a.lead_number)
     if sub == "append":

@@ -16,6 +16,7 @@
   "goals": [],
   "pending_checks": [],
   "open_requests": [],
+  "unconfirmed_writes": null,
   "readings": [],
   "agents": []
 }

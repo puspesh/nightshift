@@ -179,7 +179,7 @@ An adapter whose database can't live on project files (the shared folder can't f
 
 **Other writers.** The orchestrator at a factory's end (`tasks close --end-change`) and `tasks migrate` write only once the lead has ended or before one starts: the orchestrator raises the lead number (`agents raise-lead`), restores in a new epoch, and writes through the same steps under that number. Two calls in one container (a lead and its subagent) are serialized by the local write lock.
 
-**Home in a repo.** `home: <repo>` keeps the database in that repo instead, pushed after each write; it publishes the tasks to anyone who can read the repo, so the validator refuses it for a repo whose `repo_settings` visibility is `public`, or a name that isn't in `repos`.
+**Home in a repo.** `home: <repo>` changes only where a copy goes: the journal and generations stay in project files, and the repo gets a pushed copy of the database after each write. The copy publishes the tasks to anyone who can read the repo, so the validator refuses this home for a repo whose `repo_settings` visibility is `public`, or a name that isn't in `repos`.
 
 Journal entries, generations and confirm files are never pruned here: a later pruning step the owner approves must never remove a journal entry that a kept generation doesn't cover.
 

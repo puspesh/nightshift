@@ -242,6 +242,11 @@
         "$ref": "common.json#/$defs/id"
       }
     },
+    "unconfirmed_writes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Tasks whose last change no second session has read back yet, counted by `status write` from a task store that confirms its writes (docs/adapters.md, \"Confirming a write\"); left out for any other store."
+    },
     "readings": {
       "type": "array",
       "items": {

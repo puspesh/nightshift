@@ -17,7 +17,9 @@ a task no longer at its base is refused, "changed since you read it". The plan's
 (``t-`` and the id with ``/`` as ``-``), chosen before the write, so a replay makes the same id.
 
 The steps of a write and of a restore are docs/adapters.md's, numbered the same in ``_write`` and ``start``.
-Named points (``HOOK_POINTS``) let the crash tests stop the lead at each step.
+A batch (``batch``: ``tasks from-plan``, migrate, an end) journals each
+write the same way and saves and waits once, at its end. The commands built on the operations are in from_plan.py
+and other_writers.py. Named points (``HOOK_POINTS``) let the crash tests stop the lead at each step.
 
 Only the standard library; ``bd`` is run as a command with a clean environment.
 """
@@ -42,7 +44,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from nslib import CheckFailed, NotFound, Refused, UsageError
+from nslib import CheckFailed, NotEnabled, NotFound, Refused, UsageError
 from nslib import hashing, records
 
 HERE = Path(__file__).resolve().parent
@@ -65,6 +67,11 @@ OWN = {"id", "factory", "stage_since", "blocked", "blocked_on", "history", "upda
        "closed_reason", "labels", "waits_on", "comments", "version"}
 FROZEN = {"plan_task", "done_when", "touches", "checks", "plan", "plan_version", "carried_from", "decision", "stage"}
 BACKUP, VIEW = "backup.tgz", "tasks.jsonl"
+# What a create may carry over from an earlier task (a carried plan row, a migrated task file), from a command built
+# on the operations only: ``tasks create`` still refuses them.
+PRIOR = {"waits_on", "blocked", "blocked_on", "history", "stage_since"}
+# This store's commands beyond the manifest's operations; the core routes them here (docs/cli.md, "tasks").
+ON_TOP = ("start", "confirm", "conflicts", "health", "from-plan", "migrate")
 HOOK_POINTS = (
     "start_window", "before_journal", "journal_part", "after_journal", "after_lead_check", "after_db",
     "gen_part:backup.tgz", "gen_part:tasks.jsonl", "before_manifest", "manifest_part", "after_manifest",
@@ -72,19 +79,19 @@ HOOK_POINTS = (
 )
 
 
-def _load_snapshot():
-    """snapshot.py beside this file, under a name no other adapter's module can take."""
-    name = "ns_task_store_beads_snapshot"
+def _load_beside(stem: str):
+    """A module beside this file, under a name no other adapter's module can take."""
+    name = f"ns_task_store_beads_{stem}"
     if name in sys.modules:
         return sys.modules[name]
-    spec = importlib.util.spec_from_file_location(name, HERE / "snapshot.py")
+    spec = importlib.util.spec_from_file_location(name, HERE / f"{stem}.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
-snap = _load_snapshot()
+snap = _load_beside("snapshot")
 
 
 def bd_id(task_id: str) -> str:
@@ -127,7 +134,7 @@ def apply(task: dict | None, entry: dict) -> dict:
             raise Refused(f"task {entry['task']} already exists (its fixed id); a create is never done twice")
         if entry["base"] is not None:
             raise UsageError("a create has no base")
-        bad = sorted(k for k in f if k in OWN - {"labels", "closed_reason", "factory"})
+        bad = sorted(k for k in f if k in OWN - PRIOR - {"labels", "closed_reason", "factory"})
         if bad:
             raise UsageError(f"create sets these itself: {', '.join(bad)}")
         if not f.get("title"):
@@ -139,11 +146,12 @@ def apply(task: dict | None, entry: dict) -> dict:
             raise UsageError("closed_reason goes only on a task created done (a carried done task)")
         for name in f.get("labels") or []:
             _check_label(name)
-        new = {**f, "id": entry["task"], "stage_since": at, "blocked": False, "waits_on": [],
-               "labels": list(f.get("labels") or []), "comments": []}
+        new = {**f, "id": entry["task"], "stage_since": f.get("stage_since") or at, "blocked": bool(f.get("blocked")),
+               "waits_on": list(f.get("waits_on") or []), "labels": list(f.get("labels") or []), "comments": []}
         new.setdefault("plan_task", entry["task"])
         new.setdefault("depends", [])
-        return _stamp(new, entry, version, "created")
+        origin = f.get("carried_from") or f.get("copied_from")
+        return _stamp(new, entry, version, f"created from {origin}" if origin else "created")
     if task is None:
         raise NotFound(f"no task {entry['task']}")
     if task.get("version") != entry["base"]:
@@ -271,6 +279,7 @@ class BeadsStore:
         self.hooks = hooks or {}
         self.clock = clock or RealClock()
         self.bd = bd
+        self._batch = None  # the open batch, or None
 
     # ---- small helpers ----------------------------------------------------
 
@@ -655,45 +664,86 @@ class BeadsStore:
     # ---- one write --------------------------------------------------------
 
     def _write(self, operation: str, task_id: str, fields: dict, lead_number, base) -> dict:
+        if self._batch is not None:
+            new = self._apply_one(self._batch, operation, task_id, fields, lead_number, base)
+            return {"id": task_id, "task": new, "version": new["version"]}
+        with self.batch(lead_number) as saved:
+            new = self._apply_one(self._batch, operation, task_id, fields, lead_number, base)
+        return {"id": task_id, "task": new, "version": new["version"], **saved}
+
+    @contextmanager
+    def batch(self, lead_number):
+        """Every write inside goes through steps 2 to 6 on its own, journal entry included; steps 7 to 9 (one
+        generation that covers them all, one wait) come once, when the block ends. Yields the dict they fill:
+        ``generation``, ``conflicts`` and the confirm fields, or nothing when no write was made.
+
+        A block that stops early (a refusal, a crash) saves nothing: its complete entries are in the journal and
+        the local database is marked unsaved, so the next call restores and replays them."""
         lead = self.writer(lead_number)                                    # 2. the lead number
         lead_number = int(lead_number)
+        saved = {}
         with self.lock():                                                  # 1. the local lock
             st = self._ready(lead_number, lead)
-            current = self.db_tasks().get(task_id)
-            seq = int(st["next_seq"])
-            entry = snap.entry_for(snap.name(lead_number, st["epoch"], seq), operation, task_id,
-                                   records.need_role(self.ctx), self.now_iso(), check_base(base), fields)
-            new = apply(current, entry)                                    # 3. refused here if not at its base
-            self._hook("before_journal")
-            self._marker(True)
-            st["next_seq"] = seq + 1
-            self._save_state(st)                                           # a seq is never used twice
-            data = snap.canonical(entry)
-            rel = f"{snap.JOURNAL}/{entry['entry']}.json"
-            self.fs.mkdir(snap.JOURNAL)
-            self.fs.create(rel, data, between=lambda: self._hook("journal_part"))   # 4. written once
-            back = self.fs.read(rel)
-            if back is None or hashing.digest(back) != hashing.digest(data):
-                raise CheckFailed(f"journal entry {entry['entry']} didn't read back whole")
-            self._hook("after_journal")
-            try:                                                           # 5. the lead number again
-                self.writer(lead_number)
-                self._orchestrator_check(st, lead_number)
-            except Refused:
-                raise Refused("handed over, not confirmed: read again from the new lead "
-                              f"(entry {entry['entry']} stays in the journal)") from None
-            self._hook("after_lead_check")
-            self._bd_apply(current, new)                                   # 6. the database
-            self._hook("after_db")
+            b = self._batch = {"st": st, "lead": lead_number, "last": None, "writes": 0}
+            try:
+                yield saved
+            finally:
+                self._batch = None
+            if b["last"] is None:
+                return
+            name, seq = b["last"]
             self._moved_on(snap.line(lead_number, st["epoch"]))           # before saving: nothing over newer work
-            m = self._save(st, entry["entry"], seq, None)                  # 7. a new generation
+            try:                                                           # step 5 once more: a batch can take a while
+                if b["writes"] > 1:
+                    self.writer(lead_number)
+                    self._orchestrator_check(st, lead_number)
+            except Refused:
+                raise Refused("handed over, not confirmed: read again from the new lead (nothing saved; entries up "
+                              f"to {name} stay in the journal)") from None
+            m = self._save(st, name, seq, None)                            # 7. a new generation
             self._save_state(st)
             self._marker(False)
-            conflicts = self.conflicts(m["generation"])                    # 9. listed, never applied
-        out = {"id": task_id, "task": new, "version": new["version"], "generation": m["generation"],
-               "conflicts": conflicts}
-        out.update(self._confirm_wait(m["generation"]))                    # 8. close, then confirm
-        return out
+            saved["generation"] = m["generation"]
+            for push in (getattr(self, "pushes", None) or [])[-1:]:        # a repo home's copy of this save
+                saved["pushed"] = push["pushed"]
+                saved.update({"push_error": push["error"]} if push.get("error") else {})
+            saved["conflicts"] = self.conflicts(m["generation"])           # 9. listed, never applied
+        saved.update(self._confirm_wait(saved["generation"]))              # 8. close, then confirm
+
+    def _apply_one(self, b: dict, operation: str, task_id: str, fields: dict, lead_number, base) -> dict:
+        """Steps 2 to 6 of one write, under the batch's lock: the task as it is now in the database."""
+        st = b["st"]
+        self.writer(lead_number)
+        if int(lead_number) != b["lead"]:
+            raise UsageError(f"a batch has one lead number ({b['lead']}), not {lead_number}")
+        current = self.db_tasks().get(task_id)
+        seq = int(st["next_seq"])
+        entry = snap.entry_for(snap.name(b["lead"], st["epoch"], seq), operation, task_id,
+                               records.need_role(self.ctx), self.now_iso(), check_base(base), fields)
+        new = apply(current, entry)                                        # 3. refused here if not at its base
+        self._hook("before_journal")
+        self._marker(True)
+        st["next_seq"] = seq + 1
+        self._save_state(st)                                               # a seq is never used twice
+        data = snap.canonical(entry)
+        rel = f"{snap.JOURNAL}/{entry['entry']}.json"
+        self.fs.mkdir(snap.JOURNAL)
+        self.fs.create(rel, data, between=lambda: self._hook("journal_part"))       # 4. written once
+        back = self.fs.read(rel)
+        if back is None or hashing.digest(back) != hashing.digest(data):
+            raise CheckFailed(f"journal entry {entry['entry']} didn't read back whole")
+        self._hook("after_journal")
+        try:                                                               # 5. the lead number again
+            self.writer(lead_number)
+            self._orchestrator_check(st, b["lead"])
+        except Refused:
+            raise Refused("handed over, not confirmed: read again from the new lead "
+                          f"(entry {entry['entry']} stays in the journal)") from None
+        self._hook("after_lead_check")
+        self._bd_apply(current, new)                                       # 6. the database
+        self._hook("after_db")
+        b["last"], b["writes"] = (entry["entry"], seq), b["writes"] + 1
+        return new
 
     def _confirm_wait(self, gen: str) -> dict:
         if self.confirm_mode == "wait_15s":
@@ -715,13 +765,22 @@ class BeadsStore:
 
     # ---- the operations (docs/adapters.md, task_store) --------------------
 
-    def create(self, fields: dict, lead_number, task_id: str | None = None) -> dict:
+    def create(self, fields: dict, lead_number, task_id: str | None = None, prior: bool = False) -> dict:
+        """``prior``: the caller continues or copies an earlier task, so it may give the PRIOR fields."""
         fields = dict(fields)
+        bad = sorted(k for k in fields if k in PRIOR)
+        if bad and not prior:
+            raise UsageError(f"create sets these itself: {', '.join(bad)}")
         task_id = check_task_id(task_id or fields.pop("id", None))
         if fields.get("factory") not in (None, self.factory):
             raise UsageError(f"this is {self.factory}'s store; its tasks have factory {self.factory}")
         fields["factory"] = self.factory
         return self._write("create", task_id, fields, lead_number, None)
+
+    def check_create(self, task_id, fields: dict) -> None:
+        """Refuse what ``create`` would (``prior`` fields allowed), writing nothing."""
+        name = snap.name(1, snap.new_epoch(self.ctx.now), 1)
+        apply(None, snap.entry_for(name, "create", check_task_id(task_id), "check", self.now_iso(), None, fields))
 
     def update(self, task_id, lead_number, base, stage=None, blocked=None, unblock=False, sets=None, comment=None):
         f = {k: v for k, v in {"stage": stage, "blocked": blocked, "unblock": unblock or None, "sets": sets or None,
@@ -847,6 +906,35 @@ class BeadsStore:
         return out
 
 
+    def health(self) -> dict:
+        """What the steward reports, read-only: the generations and their size, those no second session has
+        confirmed, those that don't check out (``newer`` when readers would otherwise use it), restores that share
+        a parent, the conflicts, and the ``pending`` writes: on the newest save's own line and above what it covers,
+        so the lead's next start applies them."""
+        good, flags = snap.generations(self.fs)
+        current = self.view()["generation"]
+        order = [m["generation"] for m in good]
+        done = snap.confirms(self.fs)
+        bad, unconfirmed = [], [f["generation"] for f in flags]
+        for i, gen in enumerate(order):
+            _, problems = snap.check_files(self.fs, good[i])
+            if problems:
+                bad.append({"generation": gen, "why": "; ".join(problems),
+                            "newer": current is None or i < order.index(current)})
+            elif self.confirm_mode == "second_session" and not any(c.get("result") == "ok" for c in done.get(gen, [])):
+                unconfirmed.append(gen)
+        lost, pending = self.conflicts(), []
+        if good:
+            entries, _ = snap.journal(self.fs)
+            chain = snap.chain(good[0], {m["generation"]: m for m in good})
+            keep = {c["entry"] for c in snap.conflicts(entries, chain, snap.line_of(order[0]), good[0]["covers"])}
+            pending = [c["entry"] for c in lost if c["entry"] not in keep]
+            lost = [c for c in lost if c["entry"] in keep]
+        size = sum(f["size"] for f in (good[0]["files"] if good else []))
+        return {"generation": current, "generations": len(good), "newest_bytes": size, "unconfirmed": unconfirmed,
+                "bad": bad, "shared_parents": snap.shared_parents(good), "conflicts": lost, "pending": pending}
+
+
 # --------------------------------------------------------------------------
 # Settings
 # --------------------------------------------------------------------------
@@ -887,6 +975,27 @@ def test_waits() -> dict | None:
     return {"confirm": s, "wait_15s": s, "arrival": s, "poll": min(POLL_S, max(s / 4, 0.05))}
 
 
+def store_for(ctx, factory: str):
+    """The factory's store for ``services.task_store.home``: project files, or a repo (repo_home.py), which also
+    pushes a copy of each save there."""
+    ts = (_nightshift_yaml(ctx.root).get("services") or {}).get("task_store")
+    if ((ts.get("home") if isinstance(ts, dict) else None) or "project_files") == "project_files":
+        return BeadsStore(ctx, factory, waits=test_waits())
+    if not (HERE / "repo_home.py").is_file() and "ns_task_store_beads_repo_home" not in sys.modules:
+        raise NotEnabled("this version has no repo home for the task store: use home: project_files")
+    return _load_beside("repo_home").store_for(ctx, factory, waits=test_waits())
+
+
+def type_task_kinds(root, factory: str) -> list[str]:
+    """The kinds the factory's type adds, for the core's table check (nslib.plans)."""
+    return _load_beside("from_plan").shared("adapter").type_task_kinds(root, factory)
+
+
+def plan_limits(root, factory: str, area: str | None):
+    """(scope, provides) for the core's table check (nslib.plans)."""
+    return _load_beside("from_plan").shared("adapter").plan_limits(root, factory, area)
+
+
 # --------------------------------------------------------------------------
 # CLI: tasks <subcommand> with this store (ns.py routes here, beads T4)
 # --------------------------------------------------------------------------
@@ -925,7 +1034,15 @@ def cli(argv, ctx) -> dict:
     sub, rest = argv[0], argv[1:]
 
     def store(a):
-        return BeadsStore(ctx, a.factory, waits=test_waits())
+        return store_for(ctx, a.factory)
+
+    def read(a, fn):
+        """A read; the orchestrator confirms what it hasn't yet first, on every call that touches a store."""
+        s = store(a)
+        did = other.confirm_first(s)
+        return {**fn(s), **did}
+
+    other = _load_beside("other_writers")
 
     if sub == "start":
         def b(p):
@@ -959,10 +1076,18 @@ def cli(argv, ctx) -> dict:
                                unblock=a.unblock, sets=records.parse_sets(a.set), comment=a.comment)
     if sub == "close":
         def b(p):
-            _writes(p)
+            _writes(p, base=False)
+            p.add_argument("--base")
             p.add_argument("id")
             p.add_argument("--reason")
+            p.add_argument("--end-change")
         a = _parse("tasks close", rest, b)
+        if a.end_change:
+            if a.lead_number is not None or a.base:
+                raise UsageError("tasks close --end-change takes no --lead-number and no --base")
+            return other.close_for_end(store(a), a.id, a.end_change, a.reason)
+        if not a.base:
+            raise UsageError("tasks close needs --base GENERATION:SEQ, as get returns it")
         return store(a).close(a.id, a.lead_number, _base(a.base), a.reason)
     if sub == "label":
         def b(p):
@@ -985,14 +1110,30 @@ def cli(argv, ctx) -> dict:
             p.add_argument("--blocked", action="store_true")
             p.add_argument("--label")
         a = _parse("tasks list", rest, b)
-        return store(a).list(a.stage, True if a.blocked else None, a.label)
+        return read(a, lambda s: s.list(a.stage, True if a.blocked else None, a.label))
     if sub == "get":
         a = _parse("tasks get", rest, lambda p: p.add_argument("id"))
-        return store(a).get(a.id)
+        return read(a, lambda s: other.with_links(s.get(a.id)))
     if sub == "confirm":
         a = _parse("tasks confirm", rest, lambda p: None)
         return store(a).confirm()
+    if sub == "health":
+        return store(_parse("tasks health", rest, lambda p: None)).health()
     if sub == "conflicts":
         a = _parse("tasks conflicts", rest, lambda p: None)
-        return {"conflicts": store(a).conflicts()}
+        return read(a, lambda s: {"conflicts": s.conflicts()})
+    if sub == "from-plan":
+        def b(p):
+            _writes(p, base=False)
+            p.add_argument("--plan", required=True)
+            p.add_argument("--slug", required=True)
+            p.add_argument("--version", type=int, required=True)
+        a = _parse("tasks from-plan", rest, b)
+        return _load_beside("from_plan").run(store(a), a.plan, a.slug, a.version, a.lead_number)
+    if sub == "migrate":
+        def b(p):
+            _writes(p, base=False)
+            p.add_argument("--dry-run", action="store_true")
+        a = _parse("tasks migrate", rest, b)
+        return other.migrate(store(a), _load_beside("from_plan").own_fields, a.lead_number, a.dry_run)
     raise UsageError(f"unknown subcommand: tasks {sub}")

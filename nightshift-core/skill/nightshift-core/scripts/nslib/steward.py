@@ -71,7 +71,7 @@ from . import NotEnabled, NotFound, NsError, Refused, UsageError, adapters, hash
 
 CHECKS = ("commits", "approvals", "records", "checkpoints", "schedules", "task-actors", "announcements",
           "end-condition", "stale-docs", "handovers", "tool-grants", "plans-store", "cleanups", "rules",
-          "incidents")
+          "incidents", "task-stores")
 MAX_RENEWALS = 2
 GUARD = timedelta(minutes=30)
 CLOSED = ("answer", "withdrawn", "expired")
@@ -106,9 +106,11 @@ def adapter(ctx, role: str, factory: str | None):
     module = adapters.load(folder)
     actx = SimpleNamespace(**vars(ctx))
     actx.adapter, actx.adapter_dir = man, folder
+    on_top = tuple(getattr(module, "ON_TOP", ()))  # commands of its own beyond the operations (docs/cli.md, "tasks")
+    man = {**man, "on_top": on_top}
 
     def call(argv):
-        if not adapters.has_operation(man, argv[0].replace("-", "_")):
+        if argv[0] not in on_top and not adapters.has_operation(man, argv[0].replace("-", "_")):
             raise NotEnabled(f"{role} adapter {name} has no {argv[0].replace('-', '_')} operation")
         return module.cli(list(argv), actx)
 
@@ -579,6 +581,22 @@ def _lead_status_tasks(root: Path, factory: str) -> dict | None:
     return out
 
 
+def _raised_writes(hists: dict):
+    """Whether a store with a local database (docs/adapters.md, "Other writers") may hold this change: the
+    orchestrator's, at a factory's end or a migrate, under a raised lead number no lead had written under."""
+    first: dict = {}
+    for h in (h for hist in hists.values() for h in hist if h.get("actor") != "orchestrator" and h.get("at")):
+        number, at = h.get("lead_number"), records.parse_time(h["at"])
+        first[number] = min(first.get(number, at), at)
+
+    def allowed(h):
+        number = h.get("lead_number")
+        return (h.get("actor") == "orchestrator" and isinstance(number, int) and number >= 2 and bool(h.get("at"))
+                and (number not in first or first[number] >= records.parse_time(h["at"])))
+
+    return allowed
+
+
 def check_task_actors(ctx, ns, since):
     since_t = records.parse_time(since) if since else None
     flags, notes, n = [], [], 0
@@ -595,13 +613,14 @@ def check_task_actors(ctx, ns, since):
             continue
         leads = _leads(ctx, f, r)
         if (man.get("capabilities") or {}).get("records_actor"):
+            hists = {t["id"]: call(["get", t["id"], "--factory", f]).get("history") or [] for t in tasks}
+            allowed = _raised_writes(hists) if "confirm" in man.get("on_top", ()) else lambda h: False
             for t in tasks:
                 n += 1
-                hist = call(["get", t["id"], "--factory", f]).get("history") or []
-                for h in hist:
+                for h in hists[t["id"]]:
                     if since_t and h.get("at") and records.parse_time(h["at"]) < since_t:
                         continue
-                    if h.get("actor") not in leads:
+                    if h.get("actor") not in leads and not allowed(h):
                         flags.append(_flag("task-actors", f"task {t['id']} changed by {h.get('actor')}, not {f}'s lead",
                                            f"task history at {h.get('at')}: {h.get('change')}", f))
         else:
@@ -1096,6 +1115,69 @@ def check_plans_store(ctx, ns, since):
     return {"result": "flag" if flags else "pass", "detail": detail}, flags, {}
 
 
+def _confirming_stores(ctx, ns):
+    """(factory, call) for each factory whose task store has generations to confirm."""
+    for f in _factories(ctx, ns):
+        try:
+            man, call = adapter(ctx, "task_store", f)
+        except NotEnabled:
+            continue
+        if "confirm" in man["on_top"]:
+            yield f, call
+
+
+def confirm_stores(ctx) -> None:
+    """The steward's run reads back every generation no second session has confirmed (docs/adapters.md,
+    "Confirming a write"). A store that can't be read is the ``task-stores`` check's to flag."""
+    for f, call in _confirming_stores(ctx, nightshift(ctx)):
+        try:
+            call(["confirm", "--factory", f])
+        except (NsError, OSError):
+            pass
+
+
+def check_task_stores(ctx, ns, since):
+    """A store with a local database: what its saves in project files show (docs/adapters.md).
+
+    Asks the orchestrator to act on: a generation newer than the one in use that doesn't check out, and
+    conflicts (writes no generation holds) that no earlier report named. The rest are health items (standing
+    flags): generations still unconfirmed, older bad ones, two restores from one parent, writes that wait for the lead's next start, known conflicts."""
+    prev = records.read_json(Path(ctx.root) / "steward" / "latest.json", None) or {}
+    named = str([x.get("evidence") for k in ("flags", "standing") for x in prev.get(k) or []
+                 if isinstance(x, dict) and x.get("check") == "task-stores"])
+    flags, notes = [], []
+
+    def add(f, what, names, standing):
+        fl = _flag("task-stores", what, f"factories/{f}/task-store/: {', '.join(names)}", f)
+        flags.append({**fl, "standing": True} if standing else fl)
+
+    for f, call in _confirming_stores(ctx, ns):
+        try:
+            h = call(["health", "--factory", f])
+        except (NsError, OSError) as exc:
+            flags.append(_flag("task-stores", f"couldn't read {f}'s task store", str(exc), f))
+            continue
+        notes.append(f"{f}: {h['generations']} generation(s), the newest {h['newest_bytes']} bytes")
+        if h["unconfirmed"]:
+            add(f, f"{len(h['unconfirmed'])} save(s) of {f}'s task store are unconfirmed", h["unconfirmed"], True)
+        for newer in (True, False):
+            bad = [f"{b['generation']} ({b['why']})" for b in h["bad"] if b["newer"] == newer]
+            if bad:
+                add(f, f"{len(bad)} save(s) of {f}'s task store, {'newer' if newer else 'older'} than the one in use, "
+                       "don't check out", bad, not newer)
+        if h["shared_parents"]:
+            add(f, f"{f}'s task store was restored twice from one save", [p["parent"] for p in h["shared_parents"]], True)
+        if h["pending"]:
+            add(f, f"{len(h['pending'])} task write(s) of {f} wait for its lead's next start to save them", h["pending"], True)
+        lost = [f"{c['entry']} ({c['operation']} {c['task']})" for c in h["conflicts"]]
+        if lost:
+            add(f, f"{len(lost)} task write(s) in {f}'s journal are in no save: the lead re-applies or drops each",
+                lost, all(c["entry"] in named for c in h["conflicts"]))
+    if not notes and not flags:
+        return {"result": "pass", "detail": "no task store with a local database"}, [], {}
+    return {"result": "flag" if flags else "pass", "detail": "; ".join(notes)}, flags, {}
+
+
 CLEANUP_AGE = timedelta(days=14)
 MAX_LISTED = 20
 
@@ -1478,6 +1560,7 @@ RUNNERS = {
     "cleanups": check_cleanups,
     "rules": check_rules,
     "incidents": check_incidents,
+    "task-stores": check_task_stores,
 }
 
 
@@ -1909,7 +1992,7 @@ def gather(ctx, since, own, only=None) -> dict:
     confirmed = list(own.get("confirmed") or [])
     on_record = list(own.get("confirmed_on_record") or [])
     _check_lists(ctx, confirmed, on_record)
-    own_flags = list(own.get("flags") or [])
+    own_flags = [{k: v for k, v in fl.items() if k != "standing"} for fl in own.get("flags") or []]
     named = {ev for fl in own_flags for ev in fl.get("events") or []}
     tapped, failed, unread = judge_taps(ctx, since, own.get("taps"), named)
     confirmed += tapped
@@ -1963,6 +2046,7 @@ def run(ctx, since=None, own=None) -> dict:
     own = own or {}
     _guard(ctx)
     since = since or last_run_at(ctx)
+    confirm_stores(ctx)
     g = gather(ctx, since, own)
     checks, flags, own_flags, to_confirm = g["checks"], g["flags"], g["own_flags"], g["to_confirm"]
     followed, settled, confirmed, on_record = g["followed"], g["settled"], g["confirmed"], g["on_record"]
@@ -1970,7 +2054,9 @@ def run(ctx, since=None, own=None) -> dict:
     audit_out = audit.build(ctx)
     counts, proposed = auto_proposals(ctx)
     filed, more = work_proposals(ctx)
-    more, standing = split_standing(ctx, more)
+    flags, standing = split_standing(ctx, flags)
+    more, more_standing = split_standing(ctx, more)
+    standing += more_standing
     cap = requests_per_run(nightshift(ctx))
     # What steward check counts: the requests for these flags alone, before the proposals' own flags,
     # which come after them, so they take only places the checks left free.
@@ -2039,11 +2125,12 @@ def cli(argv, ctx) -> dict:
         return run(ctx, a.since, load_own(a.from_, ctx.root))
     only = [x.strip() for x in a.only.split(",") if x.strip()] if a.only else None
     g = gather(ctx, a.since or last_run_at(ctx), {}, only)
-    flags = [{k: v for k, v in f.items() if not k.startswith("_")} for f in g["flags"]]
-    plan = plan_requests(ctx, g["flags"], requests_per_run(nightshift(ctx)))
+    raised, standing = split_standing(ctx, g["flags"])
+    flags = [{k: v for k, v in f.items() if not k.startswith("_")} for f in raised]
+    plan = plan_requests(ctx, raised, requests_per_run(nightshift(ctx)))
     # The run also files work proposals, which this dry run leaves out: it would have to write them.
     result = {"checks": g["checks"], "flags": flags, "to_confirm": g["to_confirm"], "requests": plan["count"],
-              "requests_left_out": "work proposals: steward run files them, and any flags they raise"}
+              "standing": standing, "requests_left_out": "work proposals: steward run files them, and any flags they raise"}
     if flags:
         from . import CheckFailed
         err = CheckFailed(f"{len(flags)} flag(s)")

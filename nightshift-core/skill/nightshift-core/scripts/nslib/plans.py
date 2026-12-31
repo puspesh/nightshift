@@ -267,10 +267,13 @@ def beyond_envelope(plan_env: dict | None, rows: list[dict], factory_env: dict) 
     """What in the plan goes beyond the factory's envelope. A missing table or an unreadable cell
     counts as beyond: a plan that doesn't show it fits asks the owner."""
     out = []
+    sizes = [(r.get("id"), str(r.get("size") or "").strip()) for r in rows]
+    # A cell that isn't exactly S, M or L shows no size, so it can't show it fits (D3 of
+    # core-follow-ups-4): it asks the owner whether or not the factory sets largest_plan.
+    out += [f"task {tid} has size {cell!r}, which isn't S, M or L" for tid, cell in sizes if cell not in SIZES]
     largest = factory_env.get("largest_plan")
     if largest in SIZES:
-        over = sorted({r.get("size") for r in rows if r.get("size") in SIZES
-                       and SIZES.index(r["size"]) > SIZES.index(largest)})
+        over = sorted({cell for _, cell in sizes if cell in SIZES and SIZES.index(cell) > SIZES.index(largest)})
         if over:
             out.append(f"a task of size {', '.join(over)} is over the factory's largest_plan {largest}")
     if plan_env is None:

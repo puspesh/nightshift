@@ -138,9 +138,9 @@ def test_past_the_cap_the_rest_share_one_summary_request(project):
     reqs = requests(project)
     assert out["requests"] == len(reqs) == 6  # the cap of 5, plus one summary
     assert out["requests_without_proposals"] == dry["requests"] == 6
-    [summary] = [r for r in reqs.values() if r["topic"].startswith("steward-more-")]
+    [summary] = [r for r in reqs.values() if r["topic"] == steward.SUMMARY_TOPIC]
     over = [f for f in out["flags"] if f["request"] == summary["id"]]
-    assert f"{len(over)} more flag(s)" in summary["question"] and out["report"] in summary["question"]
+    assert "steward/latest.json" in summary["question"]  # the newest report, never a count (release-fixes T2)
     assert len(over) == 10 - 5
     fields, _ = records.read(project / out["report"])
     assert len([f for f in fields["flags"] if "still unconfirmed" in f["what"]]) == 8  # the report lists all

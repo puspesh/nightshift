@@ -1729,10 +1729,15 @@ def _groups(flags) -> list:
     return list(groups.values())
 
 
+SUMMARY_TOPIC = "steward-more"  # the one summary request: a later run joins the open one (release-fixes T2)
+
+
 def plan_requests(ctx, flags, cap) -> dict:
     """What raise_requests would do, read-only: ``joins`` (groups whose topic has an open request), ``filed``
-    (at most ``cap`` new ones), ``over`` (the rest, which share one summary request), and ``count``, the
-    requests a run files."""
+    (at most ``cap`` new ones), ``over`` (the rest, which share the one summary request), ``summary`` (the
+    open summary request, which ``over`` joins, else None), ``summary_done`` (the open summary request when
+    nothing is over the cap, for the orchestrator to withdraw, else None) and ``count``, the requests a run
+    files."""
     open_ = _open_topics(ctx)
     joins, new = [], []
     for g in _groups(flags):
@@ -1741,7 +1746,20 @@ def plan_requests(ctx, flags, cap) -> dict:
         else:
             new.append(g)
     filed, over = new[:cap], new[cap:]
-    return {"joins": joins, "filed": filed, "over": over, "count": len(filed) + (1 if over else 0)}
+    summary = open_.get(SUMMARY_TOPIC)
+    return {"joins": joins, "filed": filed, "over": over, "summary": summary,
+            "summary_done": summary if not over else None,
+            "count": len(filed) + (1 if over and summary is None else 0)}
+
+
+def summary_flags(ctx) -> list:
+    """A flag when the summary request the last report named in ``summary_done`` is still open: the
+    orchestrator withdraws a request named there (roles/orchestrator.md)."""
+    done = (records.read_json(Path(ctx.root) / "steward" / "latest.json", None) or {}).get("summary_done")
+    if not done or done not in _open_topics(ctx).values():
+        return []
+    return [_flag("summary", "a summary request the last report marked summary_done is still open",
+                  f"request {done}; the orchestrator withdraws it")]
 
 
 def _request_fields(g) -> dict:
@@ -1771,7 +1789,8 @@ def _request_fields(g) -> dict:
 def raise_requests(ctx, flags, cap=None, report=None) -> int:
     """Give each flag a request to the orchestrator; a flag already open keeps its request. Flags about one
     source share one request. At most ``cap`` new requests (steward_requests_per_run); the rest share one
-    summary request that points to the run's report, which lists every flag. Returns the requests filed."""
+    summary request, filed once and joined by later runs while it is open, that points to the steward's
+    newest report, which lists every flag. Returns the requests filed."""
     cap = requests_per_run(nightshift(ctx)) if cap is None else cap
     plan = plan_requests(ctx, flags, cap)
     for g in plan["joins"]:
@@ -1782,22 +1801,23 @@ def raise_requests(ctx, flags, cap=None, report=None) -> int:
         for fl in g["flags"]:
             fl["request"] = rid
     if plan["over"]:
-        n = sum(len(g["flags"]) for g in plan["over"])
-        where = report or "the steward's report for this run"
-        fields = {
-            "short": "Steward: more flags in the report",
-            "kind": "ask-orchestrator",
-            "factory": None,
-            "topic": f"steward-more-{hashing.digest(records.now_iso(ctx))[:8]}",
-            "question": (f"{n} more flag(s) in {len(plan['over'])} group(s) this run, past the {cap} new requests "
-                         f"a run files (steward_requests_per_run). Every flag is listed in {where}."),
-            "why": "The steward files at most a few new requests a run, so the rest wait in one summary.",
-            "urgency": "today",
-            "deadline": None,
-            "safe_default": "none",
-            "blocks": [],
-        }
-        rid = records.write_record(ctx, "request", fields)["id"]
+        rid = plan["summary"]
+        if rid is None:
+            # No count and no run's own path: the file is never edited, and later runs join it.
+            fields = {
+                "short": "Steward: more flags in the report",
+                "kind": "ask-orchestrator",
+                "factory": None,
+                "topic": SUMMARY_TOPIC,
+                "question": ("More flags are waiting than the new requests a run files (steward_requests_per_run). "
+                             "The steward's newest report lists them all, with their count: steward/latest.json."),
+                "why": "The steward files at most a few new requests a run, so the rest wait in one summary.",
+                "urgency": "today",
+                "deadline": None,
+                "safe_default": "none",
+                "blocks": [],
+            }
+            rid = records.write_record(ctx, "request", fields)["id"]
         for g in plan["over"]:
             for fl in g["flags"]:
                 fl["request"] = rid
@@ -2004,6 +2024,8 @@ def gather(ctx, since, own, only=None) -> dict:
                 c["result"] = "flag"
     checks += own.get("checks") or []
     flags += own_flags + unread
+    if only is None:
+        flags += summary_flags(ctx)
     fresh = list(extra.get("to_confirm") or [])
     followed, settled, to_confirm = [], [], fresh
     if only is None or "approvals" in only:
@@ -2063,6 +2085,7 @@ def run(ctx, since=None, own=None) -> dict:
     checks_only = plan_requests(ctx, flags, cap)["count"]
     flags += more
     report = records.rel(ctx, records.record_path("steward-report", {}, ctx, None))
+    plan = plan_requests(ctx, flags, cap)  # what the run does, read before it files anything
     requested = raise_requests(ctx, flags, cap, report)
     for fl in own_flags:
         for ev in fl.get("events") or []:
@@ -2082,6 +2105,7 @@ def run(ctx, since=None, own=None) -> dict:
         "counts_per_action": counts,
         "auto_proposals": proposed,
         "standing": standing,
+        "summary_done": plan["summary_done"],
     }
     out = records.write_record(ctx, "steward-report", fields, _body(checks, flags, to_confirm, confirmed, on_record,
                                                                    followed, settled))
@@ -2093,7 +2117,9 @@ def run(ctx, since=None, own=None) -> dict:
             "followed": followed,
             "settled": settled, "index": idx["path"],
             "audit": audit_out, "proposals": filed, "auto_proposals": proposed, "lessons": drafts,
-            "standing": standing}
+            "standing": standing,
+            "summary": next((g["flags"][0].get("request") for g in plan["over"]), None),
+            "summary_done": plan["summary_done"]}
 
 
 # --------------------------------------------------------------------------
@@ -2130,6 +2156,7 @@ def cli(argv, ctx) -> dict:
     plan = plan_requests(ctx, raised, requests_per_run(nightshift(ctx)))
     # The run also files work proposals, which this dry run leaves out: it would have to write them.
     result = {"checks": g["checks"], "flags": flags, "to_confirm": g["to_confirm"], "requests": plan["count"],
+              "summary": plan["summary"] if plan["over"] else None, "summary_done": plan["summary_done"],
               "standing": standing, "requests_left_out": "work proposals: steward run files them, and any flags they raise"}
     if flags:
         from . import CheckFailed

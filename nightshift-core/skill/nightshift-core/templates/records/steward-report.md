@@ -19,6 +19,7 @@ proposals: []  # required; work proposals filed this run: what, factory, intake,
 counts_per_action: {}  # required; verified runs in a row, keyed <factory>:<action>
 auto_proposals: []  # optional; auto proposals written this run: factory, action, runs, since, request
 standing: []  # optional; standing flags the owner can't act on (no request): each {check, what, factory, evidence, new}; new on the run it first appears or changes
+summary_done: null  # optional; the open summary request once nothing is over steward_requests_per_run: the orchestrator withdraws it
 ---
 
 ## Flags

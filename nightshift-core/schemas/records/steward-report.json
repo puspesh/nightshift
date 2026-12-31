@@ -268,6 +268,10 @@
         }
       }
     },
+    "summary_done": {
+      "description": "Optional. The open summary request (topic steward-more) once nothing in this run is over steward_requests_per_run: the orchestrator withdraws a request named here (roles/orchestrator.md), and the next run flags it if it is still open. Null otherwise.",
+      "oneOf": [{"$ref": "common.json#/$defs/id"}, {"type": "null"}]
+    },
     "standing": {
       "type": "array",
       "items": {

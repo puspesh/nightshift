@@ -130,13 +130,18 @@ test("a repeat inside 5 minutes doesn't fire; a still-down repeat fires once", a
   assert.notEqual(r.fired[1].event, r.fired[0].event);
 });
 
-test("recovered and deploys fire nothing", async () => {
+test("recovered fires nothing; a kept deploy fires once, never urgent", async () => {
   const r = relay({ at_once: 5 });
   await r.post(down());
   await r.post({ ...down(), state: "up" });
-  await r.post({ deploy: "dpl-1", state: "failure", environment: "production" }, "example-host", SECRETS.HOST_SECRET);
   assert.equal(r.fired.length, 1);
   assert.equal(r.fired[0].kind, "down");
+  // Host T2: a kept production deploy fires triage like an alert. host.test.js has the rest.
+  await r.post({ deploy: "dpl-1", state: "failure", environment: "production" }, "example-host", SECRETS.HOST_SECRET);
+  assert.equal(r.fired.length, 2);
+  assert.equal(r.fired[1].kind, "deploy");
+  assert.equal(r.fired[1].severity, "normal");
+  assert.equal(r.fired[1].state, "failure");
 });
 
 test("over triage.at_once the fire is refused: the key stays open, the caller gets an error, the next repeat fires", async () => {

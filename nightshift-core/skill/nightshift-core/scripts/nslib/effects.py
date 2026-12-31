@@ -315,12 +315,24 @@ def _role_kind(root, rules: dict, role: str) -> str | None:
 # Adapters
 
 
+RELAY_ROLES = ("host",)  # service roles agents reach only through the relay (docs/adapters.md, "host")
+
+
+def _manifest_only(service_role: str, name: str) -> bool:
+    """The adapter is installed as a manifest, and no search folder has its adapter.py."""
+    folders = [d / name for d in _adapters.search_dirs(service_role)]
+    return (any((f / "adapter.yaml").is_file() for f in folders)
+            and not any((f / "adapter.py").is_file() for f in folders))
+
+
 def load_adapter(ctx, factory, entry: dict):
     """The adapter module behind an entry's ``through.role``, through the one loader (nslib.adapters).
 
     None when the effect has no service role (done by hand, or through a
-    connector) or no adapter is chosen for the role. A chosen adapter that
-    isn't installed exits 9.
+    connector) or no adapter is chosen for the role, and for a host adapter
+    that holds only its manifest: it is reached through the relay, so it has
+    no hooks. Any other chosen adapter that isn't installed, or has no
+    adapter.py, exits 9, so no role silently loses its hooks.
     """
     service_role = (entry.get("through") or {}).get("role")
     if not service_role:
@@ -329,6 +341,8 @@ def load_adapter(ctx, factory, entry: dict):
         name = _adapters.name_for(ctx, service_role, factory)
     except NotEnabled:
         return None  # none chosen: no hooks
+    if service_role in RELAY_ROLES and _manifest_only(service_role, name):
+        return None
     return _adapters.load(_adapters.find(service_role, name))
 
 

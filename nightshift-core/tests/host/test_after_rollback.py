@@ -26,7 +26,7 @@ sys.path.insert(0, str(CORE / "tests" / "effects"))
 from effects_support import HASH_A, HASH_B, NIGHTSHIFT, NOW, Ctx, Project, fake_adapter  # noqa: E402,F401
 from test_precheck import (ONE_MERGE, SECRETS, STATUS, Site, broken, local, md)  # noqa: E402,F401
 
-from nslib import NotFound, Refused, UsageError, announce, effects, host, ledger, records, status, steward  # noqa: E402
+from nslib import NotEnabled, NotFound, Refused, UsageError, announce, effects, host, ledger, records, status, steward  # noqa: E402
 
 SITE = {"kind": "site", "name": "site", "url": "https://example.com"}
 MERGE_KEY = "repo=app,pr=42,head_commit=9f8e7d6"
@@ -177,6 +177,38 @@ def test_the_hold_is_read_from_the_host_adapters_manifest(ns_root):
     cfg = {**NIGHTSHIFT, "services": {**NIGHTSHIFT["services"], "host": "fake"}}
     (ns_root / "nightshift.yaml").write_text(records.dump_yaml(cfg))
     assert effects._holds_after_rollback(Ctx(ns_root, "dev-lead"), "dev") is False  # the manifest's own value
+
+
+def adapters_in(tmp_path, monkeypatch, *files):
+    """The adapter search pointed at a folder holding only these files."""
+    base = tmp_path / "only-these"
+    base.mkdir()
+    for name in files:
+        (base / name).parent.mkdir(parents=True)
+        (base / name).write_text("adapter: fake\n")
+    monkeypatch.setattr(effects._adapters, "search_dirs", lambda role: [base / role])
+
+
+def test_a_host_adapter_with_only_its_manifest_has_no_hooks_so_a_rollback_is_recorded(ns_root, tmp_path, monkeypatch):
+    """A host is reached through the relay (docs/adapters.md): its folder may hold only adapter.yaml."""
+    w = World(ns_root)
+    cfg = {**NIGHTSHIFT, "factories": ["dev", "web"], "services": {**NIGHTSHIFT["services"], "host": "fake"}}
+    (ns_root / "nightshift.yaml").write_text(records.dump_yaml(cfg))
+    assert w.rollback() and w.promote()  # with the shipped fake host, which has no adapter.py
+    adapters_in(tmp_path, monkeypatch, "host/fake/adapter.yaml")
+    assert effects.load_adapter(Ctx(ns_root, "dev-lead"), "dev", {"through": {"role": "host"}}) is None
+
+
+@pytest.mark.parametrize("role,files", [("code_host", ["code_host/fake/adapter.yaml"]), ("code_host", []), ("host", [])])
+def test_any_other_adapter_without_its_code_still_exits_9(ns_root, tmp_path, monkeypatch, role, files):
+    """A code host with only a manifest, and an adapter with no folder: never a silent loss of the hooks."""
+    Project(ns_root)
+    cfg = {**NIGHTSHIFT, "services": {**NIGHTSHIFT["services"], "host": "fake", "code_host": "fake"}}
+    (ns_root / "nightshift.yaml").write_text(records.dump_yaml(cfg))
+    adapters_in(tmp_path, monkeypatch, *files)
+    with pytest.raises(NotEnabled) as exc:
+        effects.load_adapter(Ctx(ns_root, "dev-lead"), "dev", {"through": {"role": role}})
+    assert exc.value.code == 9
 
 
 def test_ns_reports_the_rollback_freeze_with_exit_3(world, capsys):

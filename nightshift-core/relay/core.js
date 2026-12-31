@@ -188,13 +188,32 @@ function fireLimit(config) {
   return task !== null && task < atOnce ? { max: task, reason: "fire_limit" } : { max: atOnce, reason: "at_once" };
 }
 
+// An open real key that hasn't alerted since its last refusal or failed call (or never fired).
+function waitingKey(k) {
+  if (k.closed_at !== null || k.test) return false;
+  const fires = k.fires || [];
+  return fires.length === 0 || fires[fires.length - 1].result !== "sent";
+}
+
+// When the key's alert last went out, in ms; -Infinity if it never did.
+function lastSent(k) {
+  const sent = (k.fires || []).filter((f) => f.result === "sent");
+  return sent.length ? Date.parse(sent[sent.length - 1].at) : -Infinity;
+}
+
 function planFire(state, key, nowMs, config) {
   if (typeof config.fire !== "function") return null;
   const event = state.events[state.events.length - 1];
   const at = iso(nowMs);
   key.fires = key.fires || [];
   const { max, reason } = fireLimit(config);
-  if (firesInWindow(state, nowMs) >= max) {
+  // The order of the free places: each other open real key that is waiting (no fire yet, or its
+  // latest refused or failed) and whose alert last went out earlier, or never, keeps one place ahead
+  // of this one. So a second outage never waits as long as the first lasts, and outages take turns.
+  // The weekly test alert comes after every waiting real key, so it never takes a real outage's place.
+  const mine = key.test === true ? Infinity : lastSent(key);
+  const ahead = state.keys.filter((k) => k.id !== key.id && waitingKey(k) && lastSent(k) < mine).length;
+  if (firesInWindow(state, nowMs) + ahead >= max) {
     const refused = { event: event.id, at, result: "refused", reason };
     key.fires.push(refused);
     return { ...refused, fields: null };

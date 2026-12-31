@@ -265,3 +265,72 @@ test("step plans the fire but never calls it, and stays pure", () => {
   assert.equal(a.fires.length, 1);
   assert.equal(a.fires[0].result, "sent");
 });
+
+// Round 1 fix: a waiting key gets the next free place before a repeat of a key that already alerted.
+test("two outages at once each get their alert within the next window", async () => {
+  const table = { ...TABLE, monitors: [...TABLE.monitors,
+    { monitor: "example-app-api", factory: "example-app", severity: "normal", target: "https://example.org/api",
+      check: { expect_status: 200, timeout_ms: 1000 } }] };
+  const r = relay(); // at_once unset: 1
+  r.config.table = table;
+  r.probe({ status: 503, ms: 40 });
+  const firedAt = { "example-app-home": [], "example-app-api": [] };
+  for (let m = 5; m <= 70; m += 5) {
+    r.at(T0 + m * MIN);
+    const before = r.fired.length;
+    await r.tick("5m");
+    for (const f of r.fired.slice(before)) firedAt[f.monitor].push(m);
+  }
+  // Both keys opened at 10 minutes; one fires then, the other in the next window, and they take turns.
+  assert.deepEqual(firedAt["example-app-home"], [10, 30, 50, 70]);
+  assert.deepEqual(firedAt["example-app-api"], [20, 40, 60]);
+  for (const k of r.state().keys) assert.equal(k.closed_at, null);
+});
+
+test("with at_once 3 and four outages, the fourth fires in the next window", async () => {
+  const r = relay({ at_once: 3 });
+  const monitors = ["m-1", "m-2", "m-3", "m-4"];
+  r.config.table = { ...TABLE, senders: TABLE.senders, monitors: monitors.map((m) => (
+    { monitor: m, factory: "example-site", severity: "urgent", target: "https://example.com/", sender: "example-watcher" })) };
+  for (const m of monitors) await r.post(down(m, { incident: `inc-${m}` }));
+  assert.deepEqual(r.fired.map((f) => f.monitor), ["m-1", "m-2", "m-3"]);
+  // Repeats every 5 minutes, in order. Once the window frees, one of its 3 places is kept for m-4,
+  // which fires in that window although its repeat comes last; m-3 waits for the one after.
+  for (const t of [5, 10]) {
+    r.at(T0 + t * MIN);
+    for (const m of monitors) await r.post(down(m, { incident: `inc-${m}` }));
+  }
+  assert.deepEqual(r.fired.slice(3).map((f) => [f.monitor, f.kind, f.fired_at]), [
+    ["m-1", "still-down", "2026-12-31T02:10:00Z"], ["m-2", "still-down", "2026-12-31T02:10:00Z"],
+    ["m-4", "still-down", "2026-12-31T02:10:00Z"]]);
+  r.at(T0 + 20 * MIN);
+  for (const m of monitors) await r.post(down(m, { incident: `inc-${m}` }));
+  // m-3, refused last window, has a place kept in this one; m-4 comes after the window fills, and waits.
+  assert.deepEqual(r.fired.slice(6).map((f) => f.monitor), ["m-1", "m-2", "m-3"]);
+});
+
+test("the weekly test alert goes after a waiting real key", async () => {
+  const r = relay({ at_once: 1 });
+  r.at(T0 + 1 * MIN);
+  await r.post(down("example-site-home"));
+  r.at(T0 + 2 * MIN);
+  assert.equal((await r.post(down("example-site-api", { incident: "inc-2" }))).status, 429); // api waits
+  r.at(T0 + 12 * MIN); // the window is free again, and the api key is still waiting
+  const out = await r.tick("weekly");
+  assert.deepEqual([out.fired, out.refused], [0, 2]);
+  assert.ok(r.state().keys.filter((k) => k.test).every((k) => k.fires[0].result === "refused"));
+  assert.equal((await r.post(down("example-site-api", { incident: "inc-2" }))).status, 200); // its repeat fires
+  assert.equal(r.fired.at(-1).monitor, "example-site-api");
+});
+
+test("a key gives way only when the free places are needed by keys waiting ahead of it", async () => {
+  const r = relay({ at_once: 5 });
+  r.answer("fail");
+  await r.post(down("example-site-api", { incident: "inc-2" })); // a failed call: the api key waits
+  r.answer("ok");
+  await r.post(down("example-site-home")); // free places left: the home key fires
+  r.at(T0 + 5 * MIN);
+  await r.post(down("example-site-home")); // 2 calls in the window, 1 waiting ahead: still a place
+  assert.deepEqual(r.fired.map((f) => [f.monitor, f.kind]), [["example-site-home", "down"], ["example-site-home", "still-down"]]);
+});
+

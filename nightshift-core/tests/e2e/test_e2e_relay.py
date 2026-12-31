@@ -4,15 +4,14 @@ key through ``ns.py relay keys`` from the packaged skill (relay, acceptance chec
 The project is set up with ``/factory init`` from the unpacked zip, its nightshift.yaml carrying a
 ``relay`` block that the validator passes. No relay is deployed (R-14), so the local relay
 (tests/relay/local_relay.py) runs ``relay/core.js`` in its place, and the block's address is pointed at it
-for the calls: the one line of the project this test changes by hand. The local relay is given a probe,
-the sixth thing relay/SHIM.md says a shim gives, which sends the route table's made-up https target to a
-small local site the test turns up and down. Every token, secret and address here is made up.
+for the calls: the one line of the project this test changes by hand. The local relay's probe (relay/SHIM.md,
+"A probe") sends the route table's made-up https target to a small local site the test turns up and down
+(``targets``). Every token, secret and address here is made up.
 """
 
 from __future__ import annotations
 
 import http.server
-import json
 import re
 import sys
 import threading
@@ -23,7 +22,6 @@ from e2e_support import CORE, Project, block, build_and_unpack, fm
 from test_scenario import NIGHTSHIFT, PRINCIPLES
 
 sys.path.insert(0, str(CORE / "tests" / "relay"))
-import local_relay  # noqa: E402
 from local_relay import LocalRelay  # noqa: E402
 
 VERSION = (CORE / "relay" / "VERSION").read_text().strip()
@@ -39,15 +37,6 @@ TABLE = {
 RELAY_BLOCK = f"relay:\n  version: \"{VERSION}\"\n  url: https://relay.example.invalid\n  routes: [health, keys, uptime]\n"
 PLATFORMS = re.compile(r"(?i)cloudflare|vercel|netlify|aws|lambda|durable object|uptimerobot|better ?stack|pingdom")
 
-# The probe a shim gives (relay/SHIM.md, 6): it requests the address and resolves to { status, ms }, or
-# rejects on a timeout or no answer. Here the made-up https target is sent to the local site (TARGETS).
-PROBE = """const config = { table: conf.table, secret: (name) => conf.secrets[name],
-  probe: async (url, timeoutMs) => {
-    const started = Date.now();
-    const res = await fetch(TARGETS[url], { signal: AbortSignal.timeout(timeoutMs) });
-    return { status: res.status, ms: Date.now() - started };
-  } };"""
-PLAIN = "const config = { table: conf.table, secret: (name) => conf.secrets[name] };"
 
 
 class Site:
@@ -87,12 +76,9 @@ def site():
 
 
 @pytest.fixture
-def relay(site, monkeypatch):
-    """The local relay, given the probe a platform shim gives."""
-    assert local_relay.SERVER.count(PLAIN) == 1
-    probe = PROBE.replace("TARGETS[url]", f"({json.dumps({TARGET: site.url})})[url]")
-    monkeypatch.setattr(local_relay, "SERVER", local_relay.SERVER.replace(PLAIN, probe))
-    with LocalRelay(TABLE, SECRETS, now="2026-12-30T12:00:00Z") as r:
+def relay(site):
+    """The local relay, its probe sending the made-up target to the local site."""
+    with LocalRelay(TABLE, SECRETS, now="2026-12-30T12:00:00Z", targets={TARGET: site.url}) as r:
         yield r
 
 
@@ -199,7 +185,7 @@ def test_the_contract_names_no_platform_and_shim_md_names_what_one_gives():
     for f in (CORE / "relay").rglob("*.js"):
         assert not PLATFORMS.search(f.read_text()), f
     shim = (CORE / "relay" / "SHIM.md").read_text()
-    assert "## The six things a shim provides" in shim
-    for thing in ("Requests in and out", "A store", "The clock", "A timer", "Secrets", "A probe"):
+    assert "## The seven things a shim provides" in shim
+    for thing in ("Requests in and out", "A store", "The clock", "A timer", "Secrets", "A probe", "A fire"):
         assert f"**{thing}" in shim, thing
     assert "read-after-write" in shim and "compare-and-set" in shim
